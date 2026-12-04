@@ -14,15 +14,17 @@
     <div class="topbar-inner">
       <div class="header-left">
         <h1>CRYPTO CANARY</h1>
-        <a id="system-status" class="badge" href="#metric-proof">LOADING</a>
+        <a id="system-status" class="badge" href="#canaries">No Signal</a>
         <span class="header-field">Tip <span id="tip" class="mono">–</span></span>
       </div>
+      <nav aria-label="Monitor views">
+        <div id="view-tabs" class="view-tabs" role="tablist" aria-label="Monitor views">
+          <button type="button" role="tab" id="tab-overview" aria-controls="overview" aria-selected="true">Overview</button>
+          <button type="button" role="tab" id="tab-wallet" aria-controls="wallet" aria-selected="false" tabindex="-1">Check Wallet</button>
+          <button type="button" role="tab" id="tab-canaries" aria-controls="canaries" aria-selected="false" tabindex="-1">Canaries &amp; Triage</button>
+        </div>
+      </nav>
       <div class="header-right">
-        <nav class="jump-links" aria-label="Dashboard sections">
-          <a href="#wallet-section">Wallet Check</a>
-          <a href="#verdicts-section">Live Verdicts</a>
-          <a href="#registry-section">Registry</a>
-        </nav>
         <span id="stream-status" class="stream" role="status"><i></i><span>Connecting</span></span>
         <button id="header-action" class="button alerts-button" type="button" aria-haspopup="dialog">
           <i class="alerts-dot" aria-hidden="true" hidden></i>Alerts
@@ -33,17 +35,100 @@
   </header>
 
   <main class="workspace">
-    <dl class="metrics panel" aria-label="Monitor metrics">
-      <div><dt>Global BTC Security</dt><dd id="metric-btc-security" class="metric-value">–</dd><dd id="metric-btc-exposed" class="metric-detail">–</dd></div>
-      <div><dt>Exposed BTC Supply</dt><dd id="metric-exposed-total" class="metric-value">–</dd><dd id="metric-exposed-split" class="metric-detail">–</dd></div>
-      <div><dt>Monitored Canaries</dt><dd id="metric-value" class="metric-value">–</dd><dd id="metric-value-sub" class="metric-detail">–</dd></div>
-      <div><dt>Tier 6 Proof Canaries</dt><dd id="metric-proof" class="metric-value">–</dd><dd id="metric-proof-sub" class="metric-detail">–</dd></div>
-    </dl>
+    <div id="overview" class="view" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
+      <section class="confidence-bar" aria-label="Heuristic confidence">
+        <div class="confidence-level">
+          <h2 id="confidence-label" aria-live="polite">No Signal</h2>
+          <ol id="confidence-steps" aria-label="Confidence scale">
+            <li aria-current="step">No Signal</li><li>Low</li><li>Elevated</li><li>High</li>
+          </ol>
+        </div>
+        <div class="confidence-data">
+          <ul class="confidence-gates" aria-label="Confidence gates">
+            <li>Proof canaries <strong id="gate-proof">–</strong></li>
+            <li>Control index <strong id="gate-control">–</strong></li>
+            <li>Lost &amp; Patoshi <strong id="gate-lost">–</strong></li>
+          </ul>
+          <details class="confidence-rules"><summary>Rules</summary>
+            <dl id="confidence-rules-list"></dl>
+            <p id="rules-unavailable">Thresholds unavailable.</p>
+          </details>
+        </div>
+      </section>
 
-    <div class="analytics exposure-grid">
+      <dl class="metrics panel" aria-label="Monitor metrics">
+        <div><dt>Unexposed at Rest</dt><dd id="metric-btc-security" class="metric-value">64.10%</dd><dd id="metric-btc-exposed" class="metric-detail">12.90M BTC</dd></div>
+        <div><dt>Public Key Exposed</dt><dd id="metric-exposed-total" class="metric-value">35.90%</dd><dd id="metric-exposed-split" class="metric-detail">7.22M BTC</dd></div>
+        <div class="canary-kpi"><dt><a href="#canaries">Proof Canaries Tripped <span aria-hidden="true">↗</span></a></dt>
+          <dd id="metric-proof" class="metric-value">– / –</dd>
+          <dd id="metric-value-sub" class="metric-detail" title="Estimated P(break) for the latest assessed move"></dd></div>
+      </dl>
+
+      <section class="panel flagship" aria-labelledby="supply-history-title">
+        <header class="flagship-head">
+          <h2 id="supply-history-title">Bitcoin Quantum-Safe Supply</h2>
+          <p id="peak-summary">Peak 69.36% (Jul 2023, #800k) -&gt; 64.10% (-5.26 pp)</p>
+        </header>
+        <div class="history-toolbar">
+          <div id="history-modes" class="segments" role="group" aria-label="Supply history view">
+            <button type="button" data-mode="security" aria-pressed="true">% Secure vs Exposed</button>
+            <button type="button" data-mode="mechanisms" aria-pressed="false">Reuse vs Structural</button>
+            <button type="button" data-mode="zoom" aria-pressed="false">2025-2026 Zoom</button>
+          </div>
+          <button id="copy-citation" class="button" type="button" aria-live="polite" disabled>Copy citation</button>
+        </div>
+        <div class="flagship-body">
+          <div class="history-column">
+            <div class="chart-caption"><h3>Share of circulating Bitcoin</h3><span id="checkpoint-count" class="mono"></span></div>
+            <dl id="history-readout" class="history-readout" aria-label="Selected checkpoint" hidden></dl>
+            <div id="supply-history" class="chart supply-history"><p class="empty">Loading supply history…</p></div>
+            <div id="history-legend" class="exposure-legend"></div>
+            <footer class="history-foot"><span>Hover to inspect · Click to pin</span><p id="history-summary"></p></footer>
+          </div>
+          <section class="drivers-column" aria-labelledby="drivers-title">
+            <h3 id="drivers-title">Exposed Supply Change Since Jul 2023</h3>
+            <p id="drivers-net">+1.27M exposed vs. +682k mined (1.9x issuance)</p>
+            <div id="peak-drivers"></div>
+            <p id="drivers-reuse" class="driver-takeaway">87% net address reuse (+1.10M BTC). Reversible without a soft fork.</p>
+          </section>
+        </div>
+      </section>
+
+      <div class="activity-row">
+        <section id="recent-pulse-panel" class="panel pulse-panel" aria-labelledby="pulse-title">
+          <div class="panel-head">
+            <h2 id="pulse-title">Recent Activity</h2>
+            <div id="pulse-modes" class="segments" role="group" aria-label="Tracker time range">
+              <button type="button" data-mode="days_30" aria-pressed="true">30d</button>
+              <button type="button" data-mode="days_90" aria-pressed="false">90d</button>
+              <button type="button" data-mode="hours" aria-pressed="false">15 Blocks</button>
+            </div>
+          </div>
+          <div id="pulse-readout" class="pulse-readout">
+            <dl id="pulse-summary" class="pulse-summary"></dl>
+            <button id="pulse-refresh" type="button" class="button" hidden>Refresh</button>
+            <p id="pulse-detail" class="pulse-detail mono" role="status" hidden></p>
+            <p id="pulse-status" class="pulse-status" role="status">Loading recent activity…</p>
+          </div>
+          <div class="pulse-chart-wrap">
+            <div id="pulse-chart" class="chart"></div>
+          </div>
+          <p id="pulse-legend" class="pulse-legend" hidden>Weekly change in exposed BTC</p>
+        </section>
+
+        <section id="overview-control-dial-panel" class="panel dial-panel" aria-labelledby="dial-title">
+          <header class="panel-head"><h2 id="dial-title">Control Index</h2><span class="muted">Ref model</span></header>
+          <div id="control-dial"><p class="empty">Loading control index…</p></div>
+          <footer class="dial-foot">
+            <p>Exposed vs. same-age hidden wake-up ratio. Owners move both; theft hits exposed only.</p>
+            <a href="#control-title">Quarterly chart</a>
+          </footer>
+        </section>
+      </div>
+
       <section class="panel exposure-card" aria-labelledby="heatmap-title">
         <div class="panel-head">
-          <h2 id="heatmap-title">Global Bitcoin Security Heatmap</h2>
+          <h2 id="heatmap-title">Exposure Breakdown</h2>
           <div id="heatmap-modes" class="segments" role="group" aria-label="Heatmap grouping">
             <button type="button" data-mode="wealth" aria-pressed="true">Wealth Tiers</button>
             <button type="button" data-mode="script" aria-pressed="false">Script Types</button>
@@ -54,149 +139,156 @@
         <footer class="exposure-foot">
           <p id="exposure-snapshot" hidden></p>
           <details class="methodology exposure-methodology">
-            <summary>Methodology &amp; accounting</summary>
-            <p>About 1.5B Bitcoin addresses have ever revealed a key, 18.83M exposed addresses held BTC at the snapshot, and Crypto Canary indexes 162,740 selected BTC and ETH records.</p>
+            <summary>Methodology (v1.2)</summary>
+            <p>1.5B addresses have revealed a key. At the snapshot, 18.83M exposed addresses held BTC.</p>
             <ul id="exposure-methodology-notes"></ul>
           </details>
         </footer>
       </section>
-      <section class="panel exposure-card" aria-labelledby="supply-history-title">
+      <form id="overview-wallet-form" class="quick-wallet panel" autocomplete="off">
+        <label class="sr-only" for="overview-address">Public BTC or ETH address</label>
+        <input id="overview-address" type="text" placeholder="Check any BTC or ETH public address (read-only, not stored)" autocapitalize="off" spellcheck="false" required>
+        <button class="button primary" type="submit">Check</button>
+      </form>
+    </div>
+
+    <div id="wallet" class="view" role="tabpanel" aria-labelledby="tab-wallet" tabindex="0" hidden>
+      <section id="wallet-section" class="panel wallet-panel" aria-labelledby="wallet-title">
         <div class="panel-head">
-          <h2 id="supply-history-title">Bitcoin Quantum-Safe Supply Over Time</h2>
-          <div id="history-modes" class="segments" role="group" aria-label="Supply history view">
-            <button type="button" data-mode="security" aria-pressed="true">% Secure vs Exposed</button>
-            <button type="button" data-mode="mechanisms" aria-pressed="false">Reuse vs Structural</button>
-            <button type="button" data-mode="zoom" aria-pressed="false">2025-2026 Zoom</button>
+          <div class="wallet-heading">
+            <h2 id="wallet-title">Wallet Check</h2>
+            <span class="wallet-trust">Public address only. Read-only, not stored.</span>
+          </div>
+          <div id="wallet-samples" class="wallet-samples" role="group" aria-label="Check a public sample address">
+            <button type="button" class="text-button" data-sample="eth-hidden">Sample: Unused ETH</button>
+            <button type="button" class="text-button" data-sample="btc-reused">Sample: Reused BTC</button>
+            <button type="button" class="text-button" data-sample="eth-reused">Sample: Exposed ETH</button>
           </div>
         </div>
-        <dl id="history-readout" class="history-readout" aria-label="Selected checkpoint" hidden></dl>
-        <div id="supply-history" class="chart supply-history"><p class="empty">Loading supply history…</p></div>
-        <div id="history-legend" class="exposure-legend"></div>
-        <footer class="exposure-foot">
-          <p id="history-summary"></p>
-          <button id="copy-citation" class="button" type="button" aria-live="polite" disabled>Copy citation</button>
-        </footer>
+        <div class="wallet-body">
+          <form id="wallet-check" class="wallet-controls" aria-describedby="wallet-disclosure wallet-recipient" autocomplete="off">
+            <div class="wallet-paste">
+              <label for="wallet-address" class="sr-only">Public Bitcoin or Ethereum address</label>
+              <input id="wallet-address" type="text" placeholder="BTC or ETH public address"
+                autocomplete="off" autocapitalize="off" spellcheck="false">
+              <button type="submit" class="button primary" id="wallet-submit">Check</button>
+            </div>
+            <div class="wallet-connect" role="group" aria-label="Share a public address from a browser wallet">
+              <button id="wallet-connect-eth" type="button" class="button">Connect ETH</button>
+              <button id="wallet-connect-btc" type="button" class="button">Connect BTC</button>
+            </div>
+            <label class="wallet-consent"><input id="wallet-live" type="checkbox">
+              <span id="wallet-disclosure">Include live balance &amp; spend count via mempool.space (BTC) or ethereum.publicnode.com (ETH)</span>
+            </label>
+            <span id="wallet-recipient" class="wallet-recipient">Registry check via Crypto Canary</span>
+          </form>
+          <p id="wallet-status" class="wallet-status" role="status"></p>
+          <div id="wallet-result" class="wallet-result" hidden></div>
+          <div id="wallet-footer" class="wallet-footer" hidden>
+            <div id="wallet-notices" class="wallet-notices" hidden></div>
+            <button id="wallet-clear" type="button" class="button">Clear</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel wallet-reference" aria-labelledby="reference-title">
+        <div class="panel-head"><h2 id="reference-title">Address Exposure Reference</h2></div>
+        <div class="table-wrap"><table aria-labelledby="reference-title">
+          <thead><tr><th scope="col">Address type</th><th scope="col">Exposure</th><th scope="col">Rule</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Bitcoin Native SegWit <small>bc1q single-sig · 0 spends</small></th><td><span class="badge clear">Unexposed at rest</span></td><td>The first spend reveals the public key.</td></tr>
+            <tr><th scope="row">Bitcoin Reused Address <small>bc1q / 1... / 3... · ≥1 spend</small></th><td><span class="badge watch">Exposed by reuse</span></td><td>A prior spend revealed the key or redeem script.</td></tr>
+            <tr><th scope="row">Bitcoin Taproot <small>bc1p</small></th><td><span class="badge break">Structurally exposed</span></td><td>The output contains the tweaked public key.</td></tr>
+            <tr><th scope="row">Ethereum EOA <small>0x...</small></th><td><span class="badge clear">Unexposed at nonce 0</span> · <span class="badge watch">Exposed if nonce &gt; 0</span></td><td>The public key is recoverable from an outgoing signature.</td></tr>
+          </tbody>
+        </table></div>
       </section>
     </div>
 
-    <section id="wallet-section" class="panel wallet-panel" aria-labelledby="wallet-title">
-      <div class="panel-head">
-        <div class="wallet-heading">
-          <h2 id="wallet-title">Wallet Quantum Safety Check</h2>
-          <span class="wallet-trust">Public address only · Zero signatures · Zero seed phrases · Never stored</span>
+    <div id="canaries" class="view" role="tabpanel" aria-labelledby="tab-canaries" tabindex="0" hidden>
+      <section id="verdicts-section" class="panel" aria-labelledby="feed-title">
+        <div class="panel-head">
+          <h2 id="feed-title">Triage Feed</h2>
+          <form id="simulate" class="simulate">
+            <span>Simulate:</span>
+            <label for="scenario" class="sr-only">Signal scenario</label>
+            <select id="scenario" name="scenario">
+              <option value="nums_keypath_break">NUMS Key-Path Break</option>
+              <option value="p2pk_benign_rotation">P2PK Benign Rotation</option>
+              <option value="puzzle_150_solve">Puzzle #150 Solve</option>
+              <option value="puzzle_creator_sweep">Puzzle Creator Sweep</option>
+              <option value="eth_lost_eoa_move">ETH Lost EOA</option>
+            </select>
+            <button class="button" type="submit">Run</button>
+          </form>
         </div>
-        <div id="wallet-samples" class="wallet-samples" role="group" aria-label="Check a public sample address">
-          <button type="button" class="text-button" data-sample="eth-hidden">Sample: Safe ETH</button>
-          <button type="button" class="text-button" data-sample="btc-reused">Sample: Reused BTC</button>
-          <button type="button" class="text-button" data-sample="eth-reused">Sample: Exposed ETH</button>
-        </div>
-      </div>
-      <div class="wallet-body">
-        <form id="wallet-check" class="wallet-controls" aria-describedby="wallet-disclosure wallet-recipient" autocomplete="off">
-          <div class="wallet-paste">
-            <label for="wallet-address" class="sr-only">Public Bitcoin or Ethereum address</label>
-            <input id="wallet-address" type="text" placeholder="Paste a public BTC (bc1q / bc1p / 1 / 3) or ETH (0x) address…"
-              autocomplete="off" autocapitalize="off" spellcheck="false">
-            <button type="submit" class="button primary" id="wallet-submit">Check Address</button>
-          </div>
-          <div class="wallet-connect" role="group" aria-label="Share a public address from a browser wallet">
-            <button id="wallet-connect-eth" type="button" class="button">Connect ETH</button>
-            <button id="wallet-connect-btc" type="button" class="button">Connect BTC</button>
-          </div>
-          <label class="wallet-consent"><input id="wallet-live" type="checkbox">
-            <span id="wallet-disclosure">Include live balance &amp; spend count via mempool.space (BTC) or ethereum.publicnode.com (ETH)</span>
-          </label>
-          <span id="wallet-recipient" class="wallet-recipient">Registry check via Crypto Canary</span>
-        </form>
-        <p id="wallet-status" class="wallet-status" role="status"></p>
-        <div id="wallet-result" class="wallet-result" hidden></div>
-        <div id="wallet-footer" class="wallet-footer" hidden>
-          <div id="wallet-notices" class="wallet-notices" hidden></div>
-          <button id="wallet-clear" type="button" class="button">Clear</button>
-        </div>
-      </div>
-    </section>
-
-    <section id="verdicts-section" class="panel" aria-labelledby="feed-title">
-      <div class="panel-head">
-        <h2 id="feed-title">Live Triage &amp; Verdict Feed</h2>
-        <form id="simulate" class="simulate">
-          <span>Sandbox test:</span>
-          <label for="scenario" class="sr-only">Signal scenario</label>
-          <select id="scenario" name="scenario">
-            <option value="nums_keypath_break">NUMS Key-Path Break</option>
-            <option value="p2pk_benign_rotation">P2PK Benign Rotation</option>
-            <option value="puzzle_150_solve">Puzzle #150 Solve</option>
-            <option value="puzzle_creator_sweep">Puzzle Creator Sweep</option>
-            <option value="eth_lost_eoa_move">ETH Lost EOA</option>
-          </select>
-          <button class="button" type="submit">Simulate Signal</button>
-        </form>
-      </div>
-      <div class="table-wrap">
-        <table class="feed-table" aria-labelledby="feed-title">
-          <thead><tr><th scope="col">Time / Block</th><th scope="col">Tier</th><th scope="col" class="num">Amount</th><th scope="col">Verdict</th><th scope="col" class="num">P(Break)</th><th scope="col">Spend Fingerprints</th><th scope="col">Proof</th></tr></thead>
-          <tbody id="feed-rows"><tr><td colspan="7" class="empty">Loading events…</td></tr></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="registry-section" class="panel" aria-labelledby="registry-title">
-      <form id="address-lookup" class="lookup-bar" aria-describedby="lookup-notice">
-        <h2 id="lookup-title">Address Lookup</h2>
-        <label for="lookup-query" class="sr-only">BTC or ETH address, prefix, or label</label>
-        <input id="lookup-query" name="q" type="search" maxlength="256" autocomplete="off" spellcheck="false"
-          placeholder="Search a public address, prefix, or label" required>
-        <label for="lookup-chain" class="sr-only">Chain</label>
-        <select id="lookup-chain" name="chain"><option value="">All</option><option>BTC</option><option>ETH</option></select>
-        <button class="button primary" type="submit">Search</button>
-        <button id="lookup-clear" class="button" type="button">Clear</button>
-        <span id="lookup-count" class="lookup-count mono" hidden></span>
-        <span id="lookup-notice" class="sr-only">Search sends the query and chain filter to Crypto Canary to check its address index.</span>
-      </form>
-      <p id="lookup-status" class="lookup-status" role="status" hidden></p>
-      <div id="lookup-results" class="table-wrap" hidden></div>
-
-      <div class="panel-head">
-        <h2 id="registry-title">Canary Registry Matrix</h2>
-        <div class="registry-tools">
-          <div id="filters" class="filters" role="group" aria-label="Filter tiers">
-            <button type="button" data-filter="all" aria-pressed="true">All</button>
-            <button type="button" data-filter="proof" aria-pressed="false">Proof (0,6)</button>
-            <button type="button" data-filter="lost" aria-pressed="false">Lost BTC (1)</button>
-            <button type="button" data-filter="satoshi" aria-pressed="false">Satoshi/Patoshi (2,3)</button>
-            <button type="button" data-filter="exposed" aria-pressed="false">Exposed (7)</button>
-            <button type="button" data-filter="eth" aria-pressed="false">Lost-ETH (ETH)</button>
-          </div>
-          <label for="registry-search" class="sr-only">Search registry</label>
-          <input id="registry-search" type="search" placeholder="Search registry">
-        </div>
-      </div>
-      <div class="table-wrap">
-        <table class="registry-table" aria-labelledby="registry-title">
-          <thead><tr><th scope="col">Tier</th><th scope="col">Classification</th><th scope="col">Proof Basis</th><th scope="col" class="num">Count</th><th scope="col" class="num">Balance</th><th scope="col" class="num">USD</th><th scope="col">Status</th></tr></thead>
-          <tbody id="registry-rows"><tr><td colspan="7" class="empty">Loading registry…</td></tr></tbody>
-        </table>
-      </div>
-    </section>
-
-    <div class="analytics">
-      <section class="panel" aria-labelledby="control-title">
-        <div class="panel-head"><h2 id="control-title">Exposed vs. Hidden Control Index</h2><span id="control-current" class="badge mono">–</span></div>
-        <div id="control-chart" class="chart"><p class="empty">Loading control index…</p></div>
-        <div class="chart-legend"><span><i class="legend-band"></i>Normal band</span><span><i class="legend-line"></i><span id="control-series-key">Reference ratio</span></span><span><i class="legend-threshold"></i>Break threshold</span></div>
-        <details id="control-methodology" class="methodology" hidden><summary>Methodology</summary><p></p></details>
-      </section>
-      <section class="panel" aria-labelledby="puzzle-title">
-        <div class="panel-head"><h2 id="puzzle-title">Bitcoin Puzzle Speedometer</h2><span class="muted">Log scale</span></div>
         <div class="table-wrap">
-          <table class="puzzle-table" aria-labelledby="puzzle-title">
-            <thead><tr><th scope="col">Puzzle</th><th scope="col">Difficulty</th><th scope="col" class="num">GPU-years</th><th scope="col" class="num">GPU cost</th><th scope="col" class="num">Bounty</th></tr></thead>
-            <tbody id="puzzle-rows"><tr><td colspan="5" class="empty">Loading puzzle ladder…</td></tr></tbody>
+          <table class="feed-table" aria-labelledby="feed-title">
+            <thead><tr><th scope="col">Time / Block</th><th scope="col">Tier</th><th scope="col" class="num">Amount</th><th scope="col">Verdict</th><th scope="col" class="num">P(Break)</th><th scope="col">Spend Fingerprints</th><th scope="col">Proof</th></tr></thead>
+            <tbody id="feed-rows"><tr><td colspan="7" class="empty">Loading events…</td></tr></tbody>
           </table>
         </div>
-        <div class="puzzle-note"><strong>Single solve</strong> Individual puzzle movement <span aria-hidden="true">·</span> <strong>Creator sweep</strong> Multiple puzzle outputs move together<p><strong>Model</strong> 200 GPUs x 5 mo for #135; 2^2.5x per 5 bits at $3,000/GPU-yr</p></div>
       </section>
+
+      <section id="registry-section" class="panel" aria-labelledby="registry-title">
+        <header class="panel-head"><h2 id="registry-title">Canary Registry</h2>
+          <span id="registry-indexed" class="index-count mono">162,740 indexed BTC + ETH addresses</span></header>
+        <form id="address-lookup" class="lookup-bar" aria-describedby="lookup-notice">
+          <h2 id="lookup-title">Address Lookup</h2>
+          <label for="lookup-query" class="sr-only">BTC or ETH address, prefix, or label</label>
+          <input id="lookup-query" name="q" type="search" maxlength="256" autocomplete="off" spellcheck="false"
+            placeholder="Search a public address, prefix, or label" required>
+          <label for="lookup-chain" class="sr-only">Chain</label>
+          <select id="lookup-chain" name="chain"><option value="">All</option><option>BTC</option><option>ETH</option></select>
+          <button class="button primary" type="submit">Search</button>
+          <button id="lookup-clear" class="button" type="button">Clear</button>
+          <span id="lookup-count" class="lookup-count mono" hidden></span>
+          <span id="lookup-notice" class="sr-only">Search sends the query and chain filter to Crypto Canary to check its address index.</span>
+        </form>
+        <p id="lookup-status" class="lookup-status" role="status" hidden></p>
+        <div id="lookup-results" class="table-wrap" hidden></div>
+
+        <div class="panel-head">
+          <h3>Registry tiers</h3>
+          <div class="registry-tools">
+            <div id="filters" class="filters" role="group" aria-label="Filter tiers">
+              <button type="button" data-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-filter="proof" aria-pressed="false">Proof (0,6)</button>
+              <button type="button" data-filter="lost" aria-pressed="false">Lost BTC (1)</button>
+              <button type="button" data-filter="satoshi" aria-pressed="false">Satoshi/Patoshi (2,3)</button>
+              <button type="button" data-filter="exposed" aria-pressed="false">Exposed (7)</button>
+              <button type="button" data-filter="eth" aria-pressed="false">Lost-ETH (ETH)</button>
+            </div>
+            <label for="registry-search" class="sr-only">Search registry</label>
+            <input id="registry-search" type="search" placeholder="Search registry">
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="registry-table" aria-labelledby="registry-title">
+            <thead><tr><th scope="col">Tier</th><th scope="col">Classification</th><th scope="col">Proof Basis</th><th scope="col" class="num">Count</th><th scope="col" class="num">Balance</th><th scope="col" class="num">USD</th><th scope="col">Status</th></tr></thead>
+            <tbody id="registry-rows"><tr><td colspan="7" class="empty">Loading registry…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="analytics">
+        <section class="panel" aria-labelledby="control-title">
+          <div class="panel-head"><div><h2 id="control-title" tabindex="-1">Control Index</h2><p class="subtitle">Exposed vs. same-age hidden ratio, quarterly ref model</p></div><span id="control-current" class="badge mono">–</span></div>
+          <div id="control-chart" class="chart"><p class="empty">Loading control index…</p></div>
+          <div class="chart-legend"><span><i class="legend-band"></i>Normal band</span><span><i class="legend-line"></i><span id="control-series-key">Reference ratio</span></span><span><i class="legend-threshold"></i>Anomaly threshold</span></div>
+          <details id="control-methodology" class="methodology" hidden><summary>Methodology</summary><p></p></details>
+        </section>
+        <section class="panel" aria-labelledby="puzzle-title">
+          <div class="panel-head"><div><h2 id="puzzle-title">Bitcoin Puzzles</h2><p class="subtitle">#71-#160 · 2^2.5x work per 5 bits</p></div><span class="muted">Log scale</span></div>
+          <div class="table-wrap">
+            <table class="puzzle-table" aria-labelledby="puzzle-title">
+              <thead><tr><th scope="col">Puzzle</th><th scope="col">Difficulty</th><th scope="col" class="num">GPU-years</th><th scope="col" class="num">GPU cost</th><th scope="col" class="num">Bounty</th></tr></thead>
+              <tbody id="puzzle-rows"><tr><td colspan="5" class="empty">Loading puzzle ladder…</td></tr></tbody>
+            </table>
+          </div>
+          <p class="puzzle-note">Model: 200 GPUs for 5 months at #135 · $3,000/GPU-year</p>
+        </section>
+      </div>
     </div>
   </main>
 
@@ -214,10 +306,10 @@
           <label>Alert threshold<select name="min_severity"><option value="INFO">All Moves (INFO+)</option><option value="WATCH">WATCH+</option><option value="HIGH">HIGH+</option><option value="CODE_BLACK">CODE_BLACK Only</option></select></label>
         </div>
         <fieldset class="delivery-fields">
-          <legend>Optional Delivery Channels</legend>
+          <legend>Delivery channels</legend>
           <div class="fields">
             <label>Webhook URL <span class="muted">(HMAC-SHA256 signed)</span><input name="webhook_url" type="url" placeholder="https://…" autocomplete="off"></label>
-            <label>ntfy.sh topic <span class="muted">(instant mobile alerts via ntfy)</span><input name="ntfy_topic" type="text" maxlength="64" placeholder="Your topic name" autocomplete="off" spellcheck="false" pattern="[A-Za-z0-9_\-]+"></label>
+            <label>ntfy.sh topic<input name="ntfy_topic" type="text" maxlength="64" placeholder="Your topic name" autocomplete="off" spellcheck="false" pattern="[A-Za-z0-9_\-]+"></label>
           </div>
         </fieldset>
         <div class="form-actions"><button class="button primary" type="submit">Save Preferences</button></div>

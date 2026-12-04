@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from dataclasses import replace
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from unittest.mock import patch
 
@@ -20,6 +20,7 @@ from backend.exposure_analytics import circulating_satoshis, exposure_correction
 
 COUNTS = {"0": 7996, "1": 29, "2": 11, "3": 21915, "4": 2656, "5": 12375,
           "6": 81, "7": 115423, "ETH-0": 2246, "ETH-1": 2, "ETH-2": 6}
+PUBLIC_P11_COUNT = 117423
 TOTAL = 162740
 RAIN_LOHMUS = "0x2B6eD29A95753C3Ad948348e3e7b1A251080Ffb9"
 RAIN_LOHMUS_TYPO = "0x2B6eD29A957C3Ad948348e3e7b1A251080Ffb9"
@@ -75,19 +76,109 @@ class CanaryV2Tests(unittest.TestCase):
         status = self.client.get("/api/status").json()
         self.assertEqual(status["total_records"], 45063)
         self.assertEqual(status["db_indexed_addresses"], TOTAL)
-        self.assertEqual({tier["tier"]: tier["count"] for tier in status["tiers"]}, COUNTS)
+        self.assertEqual({tier["tier"]: tier["count"] for tier in status["tiers"]}, {**COUNTS, "7": PUBLIC_P11_COUNT})
         self.assertEqual(status["global_exposure_summary"], self.client.get("/api/exposure").json()["global_summary"])
+        tier7 = next(tier for tier in status["tiers"] if tier["tier"] == "7")
+        self.assertEqual(tier7["public_browse_total"], PUBLIC_P11_COUNT)
+        self.assertEqual(tier7["subtiers"][0]["count"], PUBLIC_P11_COUNT)
+        self.assertEqual(tier7["exposed_addresses_ge1btc"], 151742)
+        tier4 = next(tier for tier in status["tiers"] if tier["tier"] == "4")
+        withheld = next(tier for tier in tier4["subtiers"] if tier["subtier"] == "4B")
+        self.assertEqual(withheld, dict(subtier="4B", label="Private Tier 4B stealth ladder",
+                                        redacted=True, count=2000, btc=withheld["btc"],
+                                        usd=withheld["usd"], note=PRIVATE_NOTE))
         all_items = self.client.get("/api/tiers/7", params={"limit": 4}).json()
         page = self.client.get("/api/tiers/7A", params={"limit": 2, "offset": 2}).json()
-        self.assertEqual(all_items["total"], COUNTS["7"])
+        self.assertEqual(all_items["total"], PUBLIC_P11_COUNT)
+        self.assertEqual(page["total"], PUBLIC_P11_COUNT)
         self.assertEqual(page["items"], all_items["items"][2:])
         self.assertEqual(all_items["items"][0]["address"], BINANCE)
-        self.assertEqual(self.client.get("/api/tiers/7", params={"offset": COUNTS["7"]}).json()["items"], [])
+        self.assertEqual(self.client.get("/api/tiers/7", params={"offset": PUBLIC_P11_COUNT}).json()["items"], [])
         for tier, query in (("7", "34XP4V"), ("ETH-1", "rain lohmus"), ("ETH-0", "Web3 Foundation")):
             with self.subTest(tier=tier):
                 result = self.client.get(f"/api/tiers/{tier}", params={"q": query}).json()
                 self.assertEqual(result["total"], 1)
                 self.assertEqual(result["items"][0]["tier"], tier)
+
+    def test_status_confidence_assessment(self):
+        default = self.client.get("/api/status").json()["confidence_assessment"]
+        scale = [
+            (0, "NO_SIGNAL", "No Signal", "clear"),
+            (1, "LOW_CONFIDENCE", "Low Confidence", "watch"),
+            (2, "ELEVATED_CONFIDENCE", "Elevated Confidence", "watch"),
+            (3, "HIGH_CONFIDENCE", "High Confidence", "break"),
+        ]
+        fields = ("level", "code", "label", "tone")
+        self.assertEqual([tuple(entry[key] for key in fields) for entry in default["scale"]], scale)
+        self.assertEqual(tuple(default[key] for key in fields), scale[0])
+        self.assertEqual(default["summary"], "No canary tripped across 81 proof canaries, "
+                         "1.04x control ratio, and 21,944 lost/Patoshi anchors.")
+        self.assertEqual([(gate["id"], gate["value"], gate["state"]) for gate in default["gates"]],
+                         [("proof", "0 / 81", "clear"), ("control", "1.04x", "clear"),
+                          ("lost_patoshi", "0 anomalies", "clear")])
+
+        cases = (
+            # Ratio, stored event (tier, verdict, probability, simulated), expected level.
+            (1.99, ("5A", "OWNER", 0.149, False), 0),
+            (1.04, ("6A", "BREAK", 0.9999, True), 0),
+            (1.04, ("3A", "HIGH", 0.85, True), 0),
+            (2.0, None, 1),
+            (2.99, None, 1),
+            (1.04, ("6A", "WATCH", 0.08, False), 1),
+            (1.04, ("3A", "OWNER", 0.15, False), 1),
+            (3.0, ("5A", "WATCH", 0.49, False), 2),
+            (2.0, ("2A", "HIGH", 0.49, False), 2),
+            (1.04, ("5A", "WATCH", 0.50, False), 2),
+            (1.04, ("5A", "OWNER", 0.8499, False), 2),
+            (1.04, ("5A", "HIGH", 0.85, False), 3),
+            (3.0, ("0B", "BREAK", 0.50, False), 3),
+            (1.04, ("6B", "HIGH", 0.95, False), 3),
+        )
+        state = self.app.state
+        control = state.registry.get_control_index()
+        event_id = "test-confidence-event"
+        for ratio, event, expected_level in cases:
+            with self.subTest(ratio=ratio, event=event):
+                if event:
+                    tier, verdict, probability, simulated = event
+                    state.db.save_event(dict(id=event_id, created_at="2026-01-01T00:00:00Z",
+                                             created_at_ts=1767225600, is_simulated=simulated,
+                                             tier=tier, verdict=verdict, p_break=probability))
+                try:
+                    with patch.object(state.registry, "get_control_index", return_value={**control, "current_ratio": ratio}):
+                        assessment = self.client.get("/api/status").json()["confidence_assessment"]
+                    self.assertEqual(tuple(assessment[key] for key in fields), scale[expected_level])
+                    self.assertEqual(assessment["gates"][1]["value"], f"{ratio:.2f}x")
+                    if event and simulated:
+                        self.assertEqual(assessment, default)
+                    if event and tier in {"0B", "6B"}:
+                        self.assertEqual(assessment["gates"][0]["value"], "1 / 81")
+                        self.assertEqual(assessment["gates"][0]["state"], "break")
+                    if event and tier == "3A" and not simulated:
+                        self.assertEqual(assessment["gates"][2]["value"], "1 anomaly")
+                        self.assertEqual(assessment["gates"][2]["state"], "watch")
+                finally:
+                    if event:
+                        with state.db.connect() as connection:
+                            connection.execute("DELETE FROM events WHERE id = ?", (event_id,))
+
+    def test_public_tier7_is_p11_minus_public_curated_tiers(self):
+        with self.settings.p11_addresses_path.open(newline="", encoding="utf-8-sig") as stream:
+            p11_balances = {row["address"].strip(): Decimal(row["balance_btc"])
+                            for row in csv.DictReader(stream) if Decimal(row["balance_btc"]) >= 1}
+        p11_addresses = set(p11_balances)
+        self.assertEqual(len(p11_addresses), 151742)
+        registry = self.app.state.registry
+        public_curated_addresses = {item["address"] for item in registry.curated_items() if item["subtier"] != "4B"}
+        browse = registry.get_tier_records("7", limit=len(p11_addresses))
+        public_tier7_addresses = {item["address"] for item in browse["items"]}
+        self.assertEqual(browse["total"], PUBLIC_P11_COUNT)
+        self.assertEqual(len(browse["items"]), len(public_tier7_addresses))
+        self.assertTrue(public_tier7_addresses == p11_addresses - public_curated_addresses,
+                        "Public Tier 7 must equal P11 minus public curated tiers")
+        status = json.loads(self.client.get("/api/status").content, parse_float=Decimal)
+        tier7 = next(tier for tier in status["tiers"] if tier["tier"] == "7")
+        self.assertEqual(tier7["btc"], sum(p11_balances[address] for address in public_tier7_addresses))
 
     def test_opsec_across_tiers_and_lookup(self):
         address, record_id, p11_balance, p11_script = self.query("""
@@ -97,24 +188,32 @@ class CanaryV2Tests(unittest.TestCase):
         public_p11 = self.lookup(BINANCE)[0]
         self.client.post("/api/alerts/preferences", json={"min_severity": "WATCH"})
         headers = {"X-API-Key": "former-account-token"}
-        for tier in ("4B", "4", "7"):
+        for tier in ("4B", "4"):
             result = self.client.get(f"/api/tiers/{tier}", params={"q": address, "include_private": True},
                                      headers=headers)
             self.assertEqual(result.headers["cache-control"], "private, no-store")
-            self.assertEqual(result.json()["redacted"], tier != "7")
+            self.assertTrue(result.json()["redacted"])
             self.assertEqual(result.json()["items"], [])
             self.assertEqual(result.json()["total"], 2000 if tier == "4B" else 0)
-            if tier != "7":
-                self.assertEqual(result.json()["note"], PRIVATE_NOTE)
+            self.assertEqual(result.json()["note"], PRIVATE_NOTE)
         response = self.client.get("/api/lookup", params={"q": address.swapcase(), "include_private": True},
                                    headers=headers)
         self.assertEqual(response.headers["cache-control"], "private, no-store")
-        usd = round(p11_balance * 49342.39, 2)
+        usd = float((Decimal(str(p11_balance)) * Decimal("49342.39")).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP))
         expected = {**public_p11, "address": address, "id": address, "balance_native": p11_balance,
                     "btc": p11_balance, "balance_usd": usd, "usd": usd, "script_type": p11_script}
+        self.assertEqual(expected["source"], "p11_risq_addresses_ge1btc_2026-12-04.csv")
         self.assertEqual(response.json()["matches"], [expected])
-        for q in (address[:-1], record_id):
-            self.assertTrue(all(row["address"] != address for row in self.lookup(q)))
+        self.assertIn(expected, self.lookup(address[:-1]))
+        self.assertTrue(all(row["address"] != address for row in self.lookup(record_id)))
+        for tier in ("7", "7A"):
+            result = self.client.get(f"/api/tiers/{tier}", params={"q": address.swapcase()}).json()
+            self.assertFalse(result["redacted"])
+            self.assertEqual(result["total"], 1)
+            self.assertEqual(result["items"], [expected])
+            result = self.client.get(f"/api/tiers/{tier}", params={"q": record_id}).json()
+            self.assertEqual(result["items"], [])
 
     def test_private_address_without_p11_and_source_cache_invalidation(self):
         address = self.query("SELECT address FROM canary_addresses WHERE is_private LIMIT 1")[0][0]
@@ -132,11 +231,14 @@ class CanaryV2Tests(unittest.TestCase):
                 response = client.get("/api/lookup", params={"q": address}).json()
                 self.assertEqual(response["matches"], [])
                 self.assertEqual(response["total_indexed"], 47318)
+                browse = client.get("/api/tiers/7").json()
+                self.assertEqual([row["address"] for row in browse["items"]], [BINANCE])
             with settings.p11_addresses_path.open("a", newline="") as stream:
                 csv.writer(stream).writerow((2, address, 25, "pubkey"))
             with TestClient(create_app(settings)) as client:
                 matches = client.get("/api/lookup", params={"q": address}).json()["matches"]
                 self.assertEqual([(row["tier"], row["btc"]) for row in matches], [("7", 25)])
+                self.assertEqual(client.get("/api/tiers/7A", params={"q": address}).json()["items"], matches)
                 rain, = client.get("/api/lookup", params={"q": RAIN_LOHMUS}).json()["matches"]
                 self.assertEqual(rain["live_block"], 26559525)
             settings.lost_eth_audit_path.parent.mkdir()
@@ -282,6 +384,37 @@ class CanaryV2Tests(unittest.TestCase):
         status = json.loads(self.client.get("/api/status").content, parse_float=Decimal)
         self.assertEqual(status["total_eth"], sum(t["eth"] for t in status["tiers"] if t.get("chain") == "ETH"))
         self.assertEqual(status["total_eth"], Decimal("1039022.207782"))
+
+    def test_post_peak_drivers_reconcile(self):
+        data = json.loads(self.client.get("/api/exposure").content, parse_float=Decimal)
+        post_peak = data["post_peak_drivers"]
+        peak = max(data["history"], key=lambda point: point["secure_pct"])
+        self.assertEqual((post_peak["peak_block"], post_peak["peak_date"], post_peak["peak_secure_pct"]),
+                         (800000, "2023-07-24", Decimal("69.36")))
+        self.assertEqual(peak["block_height"], post_peak["peak_block"])
+        self.assertEqual(post_peak["peak_supply_btc"], peak["circulating_btc"])
+        self.assertEqual(post_peak["peak_exposed_btc"], Decimal("5955827.30960153"))
+        self.assertEqual(post_peak["delta_secure_pp"], Decimal("-5.26"))
+        self.assertEqual(post_peak["delta_exposed_btc"], 1266298)
+        self.assertEqual(post_peak["delta_supply_btc"], 681800)
+        self.assertEqual(post_peak["issuance_multiple"], Decimal("1.86"))
+        self.assertEqual((post_peak["halving_block"], post_peak["halving_date"], post_peak["halving_label"]),
+                         (840000, "2024-04-20", "Apr 2024 halving (3.125 BTC)"))
+        self.assertEqual([(row["id"], row["delta_btc"], row["category"]) for row in post_peak["drivers"]], [
+            ("p2wpkh_reuse", 1386139, "reuse"),
+            ("p2wsh_reuse", 336283, "reuse"),
+            ("p2tr", 181952, "structural"),
+            ("p2pk", -19237, "safe_shift"),
+            ("legacy_reuse", -618874, "safe_shift"),
+        ])
+        self.assertEqual(post_peak["p2ms_delta_btc"], Decimal("33.79162651"))
+        driver_delta = sum(row["delta_btc"] for row in post_peak["drivers"])
+        self.assertAlmostEqual(driver_delta + post_peak["p2ms_delta_btc"], post_peak["delta_exposed_btc"], delta=2)
+        self.assertEqual(post_peak["net_reuse_btc"], 1103548)
+        self.assertEqual(post_peak["net_reuse_share_pct"], Decimal("87.1"))
+        self.assertEqual(post_peak["headline_takeaway"],
+                         "87% of the post-2023 drop is self-inflicted address reuse. "
+                         "Exchanges and holders can push Bitcoin back above 70% without a soft fork.")
 
     def test_halving_and_p11_correction_boundaries(self):
         self.assertEqual(circulating_satoshis(0), 0)

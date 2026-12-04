@@ -3,6 +3,8 @@
 import asyncio
 import hashlib
 import hmac
+import json
+import os
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,6 +21,7 @@ from backend.config import Settings, load_or_create_keys
 from backend.db import Database, DeviceAlreadyRegistered, utc_iso
 from backend.exposure_analytics import load_exposure
 from backend.push_service import PushService, SSEHub, notification_url, sanitize_topic
+from backend.recent_pulse import RecentPulse
 from backend.registry_loader import PRIVATE_NOTE, RegistryStore
 from backend.seed_events import build_seed_events
 
@@ -35,6 +38,18 @@ PRIVATE_TOTAL_FIELDS = (
     "tier", "subtier", "label", "count", "total", "btc", "total_btc",
     "usd", "total_usd", "status", "proof_strength", "exposure_class", "value_btc",
 )
+CONFIDENCE_SCALE = [
+    dict(level=0, code="NO_SIGNAL", label="No Signal", tone="clear",
+         rule="0 proof-canary hits, control ratio < 2.0x, 0 anomalous lost/Patoshi verdicts"),
+    dict(level=1, code="LOW_CONFIDENCE", label="Low Confidence", tone="watch",
+         rule="Control ratio 2.0x to 2.99x, single WATCH verdict (P(break) 0.15-0.49), or puzzle mass-move"),
+    dict(level=2, code="ELEVATED_CONFIDENCE", label="Elevated Confidence", tone="watch",
+         rule="Control ratio >= 3.0x, multi-owner exposed sweep (P(break) 0.50-0.84), or unattributed Tier 1A/2A/3A move"),
+    dict(level=3, code="HIGH_CONFIDENCE", label="High Confidence", tone="break",
+         rule="Tier 0A/0B impossible spend, Tier 6A NUMS key-path spend, single #150+ puzzle solve, or corroborated P(break) >= 0.85"),
+]
+PROOF_TIERS = {"0A", "0B", "6A", "6B"}
+LOST_PATOSHI_TIERS = {"1", "1A", "1B", "3", "3A", "3B", "ETH", "ETH-0", "ETH-1", "ETH-2", "ETH-2A"}
 SCENARIOS = {
     "nums_keypath_break": {
         "tier": "6A", "chain": "BTC", "btc_amount": 19701, "block_height": None,
@@ -146,6 +161,67 @@ def _normalize_legacy_event(event, keys):
     return verdict_engine.sign_event(event, keys) if verified else {**event, "oracle": None}
 
 
+def _confidence_assessment(db, registry_summary):
+    proof_hits = elevated_hits = watch_hits = high_probability_hits = anomalies = 0
+    with db.connect() as connection:
+        for row in connection.execute("SELECT payload_json FROM events WHERE is_simulated = 0"):
+            event = json.loads(row["payload_json"])
+            if event.get("is_simulated"):
+                continue
+            tier = str(event.get("subtier") or event.get("tier", "")).upper()
+            verdict = event.get("verdict")
+            p_break = float(event.get("p_break") or 0)
+            high_probability = p_break >= 0.85
+            proof = tier in PROOF_TIERS and (verdict == "BREAK" or high_probability)
+            elevated = verdict == "HIGH" or 0.50 <= p_break < 0.85
+            watch = verdict == "WATCH" or 0.15 <= p_break < 0.50
+            proof_hits += proof
+            elevated_hits += elevated
+            watch_hits += watch
+            high_probability_hits += high_probability
+            anomalies += tier in LOST_PATOSHI_TIERS and (high_probability or elevated or watch)
+
+    control_ratio = float(registry_summary["control_ratio"]["current"])
+    control_level = 2 if control_ratio >= 3.0 else 1 if control_ratio >= 2.0 else 0
+    if proof_hits or high_probability_hits:
+        level = 3
+    elif elevated_hits or control_level == 2:
+        level = 2
+    elif watch_hits or control_level == 1:
+        level = 1
+    else:
+        level = 0
+
+    proof_count = registry_summary["proof_canaries_count"]
+    tier_counts = {tier["tier"]: tier["count"] for tier in registry_summary["tiers"]}
+    lost_btc = tier_counts["1"]
+    patoshi = tier_counts["3"]
+    eth = registry_summary["eth_watch"]["count"]
+    control_value = f"{control_ratio:.2f}x"
+    if level == 0:
+        summary = (f"No canary tripped across {proof_count:,} proof canaries, {control_value} control ratio, "
+                   f"and {lost_btc + patoshi:,} lost/Patoshi anchors.")
+    else:
+        summary = (f"Heuristic assessment based on a {control_value} control ratio and stored signals "
+                   f"({proof_hits:,} proof, {high_probability_hits:,} with P(break) >= 0.85, "
+                   f"{elevated_hits:,} elevated, and {watch_hits:,} watch).")
+
+    gates = [
+        dict(id="proof", label="Proof canaries", value=f"{proof_hits:,} / {proof_count:,}",
+             state="break" if proof_hits else "clear",
+             detail="Tier 0 burns, 6A NUMS key-path, 6B puzzles #140-#160"),
+        dict(id="control", label="Control index", value=control_value,
+             state=CONFIDENCE_SCALE[control_level]["tone"],
+             detail="Exposed vs. same-age hidden wake-ups (normal 0.5x-2.0x, ref model)"),
+        dict(id="lost_patoshi", label="Lost & Patoshi",
+             value=f"{anomalies:,} {'anomaly' if anomalies == 1 else 'anomalies'}",
+             state="watch" if anomalies else "clear",
+             detail=f"{patoshi:,} Patoshi + {lost_btc:,} lost BTC + {eth:,} ETH"),
+    ]
+    return {**{key: CONFIDENCE_SCALE[level][key] for key in ("level", "code", "label", "tone")},
+            "summary": summary, "gates": gates, "scale": CONFIDENCE_SCALE}
+
+
 def _alert_profile(request):
     return request.app.state.db.profile(request.cookies.get(ALERT_COOKIE))
 
@@ -182,6 +258,9 @@ def create_app(settings=None):
         application.state.keys = keys
         application.state.registry = registry
         application.state.exposure = exposure
+        application.state.recent_pulse = RecentPulse(
+            exposure["history"], db, live_approved=os.getenv("CANARY_RECENT_PULSE_LIVE_APPROVED") == "1",
+        )
         application.state.hub = SSEHub()
         application.state.push = PushService(db, keys, config.vapid_subject)
         try:
@@ -238,6 +317,7 @@ def create_app(settings=None):
             "oracle_public_key_b64": state.keys["oracle_public_b64"],
             "global_exposure_summary": exposure,
             "db_indexed_addresses": state.registry.index.total_rows,
+            "confidence_assessment": _confidence_assessment(state.db, summary),
         }
 
     @application.get("/api/tiers/{tier}")
@@ -261,6 +341,10 @@ def create_app(settings=None):
     @application.get("/api/exposure")
     def exposure(request: Request):
         return request.app.state.exposure
+
+    @application.get("/api/recent-pulse")
+    async def recent_pulse(request: Request, live: bool = True):
+        return await request.app.state.recent_pulse.report(live)
 
     @application.post("/api/wallet-check")
     async def wallet_check(request: Request, response: Response):

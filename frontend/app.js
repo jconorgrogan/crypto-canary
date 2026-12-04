@@ -6,7 +6,6 @@ const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const hundredths = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const compactBtc = new Intl.NumberFormat("en-US", { notation: "compact", minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const compactEth = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 3 });
 const compactDelta = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1, signDisplay: "exceptZero" });
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const utc = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -22,6 +21,7 @@ const signedJson = new WeakMap();
 
 const state = {
   summary: null,
+  control: null,
   alertSettings: null,
   browserPush: false,
   pushDevicesCount: null,
@@ -31,6 +31,8 @@ const state = {
   exposure: null,
   heatmapMode: "wealth",
   historyMode: "security",
+  pulseMode: "days_30",
+  pulse: null,
   pinnedBlock: null,
   indexedCount: null,
   filter: "all",
@@ -61,7 +63,7 @@ function button(text, handler, className = "button") {
 }
 
 function tone(value) {
-  if (["ALL_CLEAR", "INTACT", "NORMAL", "OWNER", "CUSTODY", "SOLVED", "VALID"].includes(value)) return "clear";
+  if (["INTACT", "NORMAL", "OWNER", "CUSTODY", "SOLVED", "VALID"].includes(value)) return "clear";
   if (["HIGH", "BREAK", "CODE_BLACK", "INVALID"].includes(value)) return "break";
   if (["WATCH", "CREATOR"].includes(value)) return "watch";
   return "info";
@@ -163,30 +165,43 @@ function renderIndexedCount() {
   counter.hidden = !Number.isFinite(count);
   counter.textContent = counter.hidden ? "" : format(count) + " indexed";
   if (!counter.hidden) {
-    byId("metric-value-sub").textContent = format(count) + " indexed · BTC & ETH mainnet";
+    byId("registry-indexed").textContent = format(count) + " indexed BTC + ETH addresses";
   }
+}
+
+const confidenceLabels = ["No Signal", "Low Confidence", "Elevated Confidence", "High Confidence"];
+
+function renderConfidence(assessment) {
+  const valid = Number.isInteger(assessment?.level) && assessment.level >= 0 && assessment.level < confidenceLabels.length;
+  const level = valid ? assessment.level : 0;
+  const current = (valid && assessment.label) || confidenceLabels[level];
+  document.body.dataset.confidence = level;
+  byId("system-status").textContent = current;
+  byId("confidence-label").textContent = current;
+  Array.from(byId("confidence-steps").children).forEach((step, index) => {
+    if (index === level) step.setAttribute("aria-current", "step");
+    else step.removeAttribute("aria-current");
+  });
+
+  const gates = Array.isArray(assessment?.gates) ? assessment.gates : [];
+  const gateValue = (id) => gates.find((gate) => gate.id === id)?.value;
+  const proof = gateValue("proof") ?? (format(state.summary?.proof_break_events) + " / " + format(state.summary?.proof_canaries_count));
+  byId("metric-proof").textContent = proof;
+  byId("gate-proof").textContent = proof.replace(/\s*\/\s*/g, "/");
+  byId("gate-control").textContent = gateValue("control") ?? ratio(state.summary?.control_ratio?.current);
+  byId("gate-lost").textContent = gateValue("lost_patoshi") ?? missing;
+  const scale = Array.isArray(assessment?.scale) ? assessment.scale : [];
+  byId("confidence-rules-list").replaceChildren(...scale.map((item) =>
+    append(el("div"), el("dt", "", item.level + " · " + item.label), el("dd", "", item.rule))));
+  byId("rules-unavailable").hidden = scale.length > 0;
 }
 
 function renderStatus() {
   const summary = state.summary;
-  const status = summary.status;
-  byId("system-status").textContent = label(status);
-  byId("system-status").className = "badge " + tone(status);
-  document.body.dataset.status = tone(status);
-  const explanation = format(summary.proof_break_events) + " recorded breaks across " + format(summary.proof_canaries_count) + " monitored proof canaries";
-  byId("system-status").title = explanation;
-  byId("system-status").setAttribute("aria-label", label(status) + ". " + explanation);
+  renderConfidence(summary.confidence_assessment);
   byId("tip").textContent = "#" + format(summary.tip_height);
-  const btc = format(summary.total_btc, compactBtc);
-  const eth = format(summary.total_eth, compactEth);
-  byId("metric-value").replaceChildren(btc, el("span", "unit", " BTC + "), eth, el("span", "unit", " ETH"));
-  byId("metric-value").title = nativeAmount(summary.total_btc, "BTC") + " + " + nativeAmount(summary.total_eth, "ETH");
   renderIndexedCount();
   renderSecurityMetric(state.exposure?.global_summary ?? summary.global_exposure_summary);
-  if (Number.isFinite(number(summary.proof_canaries_count))) {
-    byId("metric-proof").replaceChildren(format(summary.proof_canaries_count), el("span", "unit", " Active"));
-  }
-  byId("metric-proof-sub").textContent = format(summary.proof_break_events) + " recorded breaks · Ed25519 signed";
 }
 
 let statusRequest = 0;
@@ -255,6 +270,8 @@ function eventAmount(event) {
 
 function renderEvents() {
   const records = [...state.events.values()].sort((a, b) => eventTime(b.event) - eventTime(a.event));
+  const latest = records.find(({ event }) => hasVerdict(event) && !event.is_simulated && !event.simulated)?.event;
+  byId("metric-value-sub").textContent = latest ? "Latest move: " + label(latest.verdict) + " " + probability(latest.p_break) : "";
   // Retain a compact rolling window while keeping older events in the server's history.
   for (const { event } of records.slice(50)) state.events.delete(String(event.id));
   byId("feed-rows").replaceChildren(...(records.length
@@ -612,13 +629,67 @@ function deltaBtc(summary) {
   return format(summary.ytd_delta_exposed_btc, compactDelta).replace(/K$/, "k");
 }
 
+// Snapshot #978,177 supports older exposure responses without the driver breakdown.
+const snapshotDrivers = {
+  peak_block: 800000, peak_secure_pct: 69.36,
+  halving_block: 840000, halving_date: "2024-04-20",
+  delta_secure_pp: -5.26, delta_exposed_btc: 1266298, delta_supply_btc: 681800,
+  issuance_multiple: 1.86, net_reuse_share_pct: 87.1, net_reuse_btc: 1103548,
+  drivers: [
+    { label: "bc1q single-sig reuse (P2WPKH)", delta_btc: 1386139, category: "reuse" },
+    { label: "bc1q multisig reuse (P2WSH)", delta_btc: 336283, category: "reuse" },
+    { label: "Taproot adoption (bc1p / P2TR)", delta_btc: 181952, category: "structural" },
+    { label: "Satoshi-era P2PK", delta_btc: -19237, category: "safe_shift" },
+    { label: "Legacy 1.../3... reuse", delta_btc: -618874, category: "safe_shift" }
+  ]
+};
+
+function driverAmount(value) {
+  const magnitude = Math.abs(value);
+  const amount = magnitude >= 1e6 ? (magnitude / 1e6).toFixed(2) + "M"
+    : magnitude >= 1e3 ? Math.round(magnitude / 1e3) + "k" : format(magnitude);
+  return (value < 0 ? "-" : "+") + amount;
+}
+
+function renderDrivers(data) {
+  const container = byId("peak-drivers");
+  const amounts = data.drivers.map((row) => row.delta_btc);
+  const left = Math.abs(Math.min(0, ...amounts));
+  const range = left + Math.max(0, ...amounts) || 1;
+  const zero = 100 * left / range;
+  container.style.setProperty("--zero", zero + "%");
+  const rows = data.drivers.map((driver) => {
+    const amount = driver.delta_btc;
+    const value = el("strong", "num", driverAmount(amount) + " BTC");
+    value.title = format(amount) + " BTC";
+    const caption = append(el("div", "driver-caption"), el("span", "", driver.label), value);
+    const track = el("div", "driver-track");
+    track.setAttribute("aria-hidden", "true");
+    const bar = el("i", "swatch " + (amount < 0 ? "secure" : driver.category));
+    bar.style.left = (zero + 100 * Math.min(0, amount) / range) + "%";
+    bar.style.width = 100 * Math.abs(amount) / range + "%";
+    track.append(bar);
+    return append(el("div", "driver-row"), caption, track);
+  });
+  container.replaceChildren(...rows);
+  const net = driverAmount(data.delta_exposed_btc);
+  byId("drivers-net").textContent = net + " exposed vs. " + driverAmount(data.delta_supply_btc)
+    + " mined (" + ratio(data.issuance_multiple, 1) + " issuance)";
+  byId("drivers-reuse").textContent = percent(data.net_reuse_share_pct, whole) + " net address reuse ("
+    + driverAmount(data.net_reuse_btc) + " BTC). Reversible without a soft fork.";
+}
+
 function renderSecurityMetric(summary) {
   if (!summary) return;
-  byId("metric-btc-security").replaceChildren(percent(summary.secure_pct), el("span", "unit", " Secure"));
-  byId("metric-btc-exposed").textContent = format(summary.secure_btc, compactBtc) + " BTC unexposed · " + percent(summary.exposed_pct) + " exposed";
-  byId("metric-exposed-total").replaceChildren(format(summary.exposed_btc, compactBtc), el("span", "unit", " BTC"));
-  byId("metric-exposed-split").textContent = format(summary.exposed_reuse_btc, compactBtc) + " reuse · "
-    + format(summary.exposed_structural_btc, compactBtc) + " structural · " + deltaBtc(summary) + " YTD";
+  const drivers = state.exposure?.post_peak_drivers ?? snapshotDrivers;
+  const change = number(summary.secure_pct) - drivers.peak_secure_pct;
+  byId("peak-summary").textContent = "Peak " + percent(drivers.peak_secure_pct) + " (Jul 2023, #"
+    + format(drivers.peak_block / 1000) + "k) -> " + percent(summary.secure_pct) + " ("
+    + (change > 0 ? "+" : "") + format(change, hundredths) + " pp)";
+  byId("metric-btc-security").textContent = percent(summary.secure_pct);
+  byId("metric-btc-exposed").textContent = format(summary.secure_btc, compactBtc) + " BTC";
+  byId("metric-exposed-total").textContent = percent(summary.exposed_pct);
+  byId("metric-exposed-split").textContent = format(summary.exposed_btc, compactBtc) + " BTC";
 }
 
 function methodologyNotes(value) {
@@ -725,11 +796,14 @@ function renderHistorySummary(summary) {
 
 function snapshotCitation(exposure) {
   const s = exposure.global_summary;
+  const drivers = exposure.post_peak_drivers ?? snapshotDrivers;
   return "Crypto Canary (Exposure snapshot #" + format(exposure.snapshot_block) + ", " + exposure.snapshot_utc.slice(0, 10)
     + ", v1.2): " + percent(s.secure_pct) + " Quantum-Safe (" + format(s.secure_btc, compactBtc) + " BTC), "
     + percent(s.exposed_pct) + " Exposed (" + format(s.exposed_btc, compactBtc) + " BTC; "
     + percent(s.exposed_reuse_pct) + " reuse, " + percent(s.exposed_structural_pct) + " structural; "
-    + deltaBtc(s) + " BTC YTD).";
+    + deltaBtc(s) + " BTC YTD). Since the July 2023 peak of " + percent(drivers.peak_secure_pct)
+    + " secure at block #" + format(drivers.peak_block) + ", exposed supply rose by "
+    + format(drivers.delta_exposed_btc) + " BTC against " + format(drivers.delta_supply_btc) + " BTC issued.";
 }
 
 let citationTimer;
@@ -751,6 +825,7 @@ const historyMonth = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: 
 function renderHistory() {
   if (!state.exposure) return;
   const container = byId("supply-history");
+  if (!container.clientWidth) return;
   const readout = byId("history-readout");
   const legend = byId("history-legend");
   const zoom = state.historyMode === "zoom";
@@ -762,6 +837,7 @@ function renderHistory() {
     .filter((entry) => Number.isFinite(entry.date)
       && (!zoom || entry.date >= Date.UTC(2025, 0, 1) && entry.date < Date.UTC(2027, 0, 1)))
     .sort((a, b) => number(a.block_height) - number(b.block_height));
+  byId("checkpoint-count").textContent = format(checkpoints.length) + " checkpoints";
   legend.replaceChildren();
   readout.hidden = !checkpoints.length;
   if (!checkpoints.length) {
@@ -770,19 +846,30 @@ function renderHistory() {
   }
   const first = checkpoints[0];
   const last = checkpoints.at(-1);
-  const width = Math.max(260, container.clientWidth - 20);
+  const width = container.clientWidth - 20;
+  const security = state.historyMode === "security";
+  const drivers = state.exposure.post_peak_drivers ?? snapshotDrivers;
+  const peak = security && checkpoints.find((entry) => entry.block_height === drivers.peak_block);
+  const compact = width < 510;
   const left = 43;
-  const right = width - 108;
-  const top = 16;
-  const bottom = 192;
+  const right = width - (security && !compact ? 158 : 95);
+  const top = 27;
+  const bottom = 210;
   const x = (entry) => left + (right - left) * (entry.date - first.date) / (last.date - first.date || 1);
   const y = (pct) => bottom - (bottom - top) * pct / 100;
 
   const chart = svg("svg", {
-    viewBox: "0 0 " + width + " 224",
+    viewBox: "0 0 " + width + " 240",
     role: "group",
     "aria-label": "Bitcoin supply exposure by checkpoint. Use arrow keys to inspect checkpoints. Click or press Enter to pin or unpin."
   });
+  if (peak) {
+    chart.append(svg("rect", { class: "reversal-band", x: x(peak), y: top, width: right - x(peak), height: bottom - top }));
+    const halvingX = x({ date: Date.parse(drivers.halving_date) });
+    const marker = svg("line", { class: "halving-marker", x1: halvingX, x2: halvingX, y1: top, y2: bottom });
+    marker.append(svg("title", {}, "Apr 2024 halving · Block #" + format(drivers.halving_block)));
+    chart.append(marker, svg("text", { class: "halving-label", x: halvingX, y: top - 8, "text-anchor": "end" }, "Apr 2024 halving"));
+  }
   for (const value of [0, 25, 50, 75, 100]) {
     chart.append(svg("line", { class: value === 0 ? "baseline" : "gridline", x1: left, x2: right, y1: y(value), y2: y(value) }),
       svg("text", { x: left - 6, y: y(value) + 3, "text-anchor": "end" }, value + "%"));
@@ -827,16 +914,22 @@ function renderHistory() {
       }
     }
     if (points.length) runs.push(points);
-    const paths = runs.map((run) => "M" + run.join(" L"));
+    const split = key === "secure" && peak;
+    const primaryRuns = split ? runs.map((run) => run.filter(([position]) => position <= x(peak))).filter((run) => run.length) : runs;
+    const linePath = (run) => "M" + run.join(" L");
     if (key === "secure") {
       const gradient = svg("linearGradient", { id: "secure-wash", x1: "0%", x2: "0%", y1: "0%", y2: "100%" });
       gradient.append(svg("stop", { offset: "0%", "stop-color": "#0D6E57", "stop-opacity": 0.10 }),
         svg("stop", { offset: "100%", "stop-color": "#0D6E57", "stop-opacity": 0 }));
       chart.append(append(svg("defs"), gradient));
-      const area = runs.map((run, i) => paths[i] + " L" + run.at(-1)[0] + "," + bottom + " L" + run[0][0] + "," + bottom + " Z");
+      const area = primaryRuns.map((run) => linePath(run) + " L" + run.at(-1)[0] + "," + bottom + " L" + run[0][0] + "," + bottom + " Z");
       chart.append(svg("path", { d: area.join(" "), fill: "url(#secure-wash)" }));
     }
-    chart.append(svg("path", { class: "history-line " + key, d: paths.join(" ") }));
+    chart.append(svg("path", { class: "history-line " + key, d: primaryRuns.map(linePath).join(" ") }));
+    if (split) {
+      const reversal = runs.map((run) => run.filter(([position]) => position >= x(peak))).filter((run) => run.length);
+      chart.append(svg("path", { class: "history-line reversal", d: reversal.map(linePath).join(" ") }));
+    }
     const value = number(last[key + "_pct"]);
     if (Number.isFinite(value)) endpoints.push({ key, name, value, endY: y(value), labelY: y(value) });
     legend.append(exposureKey(key, name, Number.isFinite(value) ? value.toFixed(1) + "%" : missing));
@@ -848,8 +941,23 @@ function renderHistory() {
     endpoints[1].labelY = midpoint + 8;
   }
   for (const { key, name, value, endY, labelY } of endpoints) {
-    chart.append(svg("circle", { class: "endpoint " + key, cx: right, cy: endY, r: 3.2 }),
-      svg("text", { class: "end-label " + key, x: right + 8, y: labelY + 4 }, value.toFixed(1) + "% " + name));
+    const reversed = peak && key === "secure";
+    const color = reversed ? "reversal" : key;
+    const change = reversed ? " (" + (value - peak.secure_pct).toFixed(2) + " pp)" : "";
+    const text = svg("text", { class: "end-label " + color, x: right + 7, y: labelY + 4 }, value.toFixed(1) + "% " + name);
+    if (change) text.append(svg("tspan", compact ? { x: right + 7, dy: 14 } : {}, change));
+    chart.append(svg("circle", { class: "endpoint " + color, cx: right, cy: endY, r: 3.2 }), text);
+  }
+  if (peak) {
+    const px = x(peak);
+    const py = y(peak.secure_pct);
+    const boxWidth = 136;
+    const boxX = Math.max(4, px - boxWidth + 8);
+    chart.append(svg("line", { class: "peak-leader", x1: px, x2: px, y1: py - 17, y2: py }),
+      svg("rect", { class: "peak-badge", x: boxX, y: py - 36, width: boxWidth, height: 20, rx: 2 }),
+      svg("text", { class: "peak-label", x: boxX + boxWidth / 2, y: py - 22, "text-anchor": "middle" },
+        "Peak " + peak.secure_pct.toFixed(1) + "% (Jul 2023)"),
+      svg("circle", { class: "peak-dot", cx: px, cy: py, r: 3.5 }));
   }
 
   const crosshair = svg("line", { class: "history-crosshair", y1: top, y2: bottom });
@@ -862,16 +970,24 @@ function renderHistory() {
   const cells = fields.map(() => el("dd", "mono"));
   series.forEach(([key], i) => cells[i + 1].classList.add(key));
   readout.replaceChildren(...fields.map((name, i) => append(el("div"), el("dt", "", name), cells[i])));
+  const pin = button("Pin", togglePin, "checkpoint-pin");
+  const checkpointText = el("span");
+  cells[0].append(checkpointText, pin);
   let selected;
   function show(index) {
     selected = index;
     const entry = checkpoints[index];
     const date = entry.date_est + (entry.date_basis === "halving_interpolated" ? " est." : "");
     const checkpoint = "Block #" + format(entry.block_height) + " · " + date;
-    const data = [checkpoint + (state.pinnedBlock === entry.block_height ? " (pinned)" : ""),
+    const pinned = state.pinnedBlock === entry.block_height;
+    pin.textContent = pinned ? "Unpin" : "Pin";
+    pin.setAttribute("aria-label", (pinned ? "Unpin " : "Pin ") + checkpoint);
+    pin.setAttribute("aria-pressed", String(pinned));
+    const data = [checkpoint,
       ...series.map(([key]) => percent(entry[key + "_pct"])),
       format(entry.exposed_btc, hundredths), format(entry.exposed_addresses)];
-    cells.forEach((cell, i) => { cell.textContent = data[i]; });
+    checkpointText.textContent = checkpoint;
+    cells.slice(1).forEach((cell, i) => { cell.textContent = data[i + 1]; });
     target.setAttribute("aria-valuenow", index + 1);
     target.setAttribute("aria-valuetext", fields.map((name, i) => name + " " + data[i]).join(", "));
     const position = x(entry);
@@ -935,12 +1051,212 @@ async function loadExposure() {
   renderExposureMethodology(exposure);
   if (!exposure.global_summary) throw new Error("Missing exposure summary");
   state.exposure = exposure;
+  renderDrivers(exposure.post_peak_drivers ?? snapshotDrivers);
   const summary = exposure.global_summary;
   renderSupply(exposure);
   renderHeatmap();
   renderHistory();
   renderHistorySummary(summary);
   renderSecurityMetric(summary);
+}
+
+const pulseDay = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
+const pulseYear = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
+const pulseTime = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "2-digit", month: "short",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+const pulseWhole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0, signDisplay: "exceptZero" });
+const pulsePp = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" });
+let pulseLoading = false;
+let pulseError = "";
+
+function pulseRange(start, end) {
+  if (!Number.isFinite(end)) return format(start, pulseYear);
+  if (!Number.isFinite(start) || start === end) return pulseYear.format(end);
+  const sameYear = new Date(start).getUTCFullYear() === new Date(end).getUTCFullYear();
+  return (sameYear ? pulseDay : pulseYear).format(start) + " to " + pulseYear.format(end);
+}
+
+function pulseStat(name, value) {
+  return append(el("div"), el("dt", "", name), append(el("dd", "mono"), value));
+}
+
+function pulseWithUnit(value, formatter, unit) {
+  return Number.isFinite(number(value)) ? format(value, formatter) + " " + unit : missing;
+}
+
+function pulseTrips(value) {
+  return pulseWithUnit(value, whole, number(value) === 1 ? "canary trip" : "canary trips");
+}
+
+function pulseBlockDetail(block, totalBreaks) {
+  const height = "#" + format(block.height);
+  const time = timestamp(block.timestamp);
+  const utcTime = Number.isFinite(time) ? pulseTime.format(time) + " UTC" : block.time_utc ?? missing;
+  return [height, utcTime, "TXs " + format(block.tx_count), "Size " + pulseWithUnit(block.size_mb, hundredths, "MB"),
+    "Median fee " + pulseWithUnit(block.median_fee_sat_vb, hundredths, "sat/vB"),
+    pulseTrips(block.canary_breaks ?? (number(totalBreaks) === 0 ? 0 : null))];
+}
+
+function pulseWeeklySummary(windowData, weeks, selected) {
+  const rising = windowData.positive_weeks;
+  const count = windowData.total_weeks;
+  const exposed = selected ? selected.delta_exposed_btc : windowData.net_exposed_btc;
+  const secure = selected ? selected.delta_secure_pp : windowData.net_secure_pp;
+  return [
+    pulseStat(selected ? "Selected week" : "Window", pulseRange(
+      selected?.start ?? weeks[0].start, selected?.end ?? weeks.at(-1).end)),
+    pulseStat("Net exposed", pulseWithUnit(exposed, pulseWhole, "BTC")),
+    pulseStat("Secure change", pulseWithUnit(secure, pulsePp, "pp")),
+    pulseStat("Weeks rising", format(rising) + " / " + format(count))
+  ];
+}
+
+function pulseBlockSummary(windowData, blocks, totalBreaks) {
+  const live = windowData.source === "mempool.space";
+  const verified = windowData.source === "audit_snapshot";
+  const sourceLabel = live ? "Live via mempool.space" : verified ? "Verified audit blocks" : "Source unavailable";
+  return [
+    pulseStat("Source", badge(sourceLabel, live ? "clear" : "")),
+    pulseStat("Tip height", "#" + format(windowData.tip_height ?? blocks.at(-1).height)),
+    pulseStat("Window transactions", pulseWithUnit(windowData.total_txs, whole, "TXs")),
+    pulseStat("Canary status", pulseTrips(totalBreaks))
+  ];
+}
+
+function renderPulseStatus() {
+  const status = byId("pulse-status");
+  byId("pulse-refresh").setAttribute("aria-disabled", String(pulseLoading));
+  status.textContent = pulseLoading ? (state.pulse ? "Refreshing block activity…" : "Loading recent activity…")
+    : pulseError || (!byId("pulse-chart").firstChild ? "No activity available for this window." : "");
+  status.hidden = !status.textContent;
+}
+
+async function loadPulse() {
+  if (pulseLoading) return;
+  pulseLoading = true;
+  pulseError = "";
+  renderPulseStatus();
+  try {
+    state.pulse = await api("/api/recent-pulse");
+    renderPulse();
+  } catch {
+    pulseError = state.pulse ? "Refresh unavailable. Showing previously loaded activity." : "Recent activity unavailable.";
+  } finally {
+    pulseLoading = false;
+    renderPulseStatus();
+  }
+}
+
+function renderPulse() {
+  const mode = state.pulseMode;
+  const hours = mode === "hours";
+  const container = byId("pulse-chart");
+  const summary = byId("pulse-summary");
+  const detail = byId("pulse-detail");
+  const legend = byId("pulse-legend");
+  if (!container.clientWidth) return;
+  byId("pulse-refresh").hidden = !hours;
+  const windowData = state.pulse?.[mode] ?? {};
+  const rows = hours ? windowData.blocks : windowData.points;
+  const records = Array.isArray(rows) ? rows : [];
+  const items = hours
+    ? records.filter((entry) => Number.isFinite(number(entry?.height))).sort((a, b) => a.height - b.height).slice(-15)
+    : records.filter((entry) => Number.isFinite(number(entry?.delta_exposed_btc)))
+      .map((entry) => ({ ...entry, start: timestamp(entry.from_date), end: timestamp(entry.to_date) }))
+      .filter((entry) => Number.isFinite(entry.end)).sort((a, b) => a.end - b.end);
+  legend.hidden = hours || !items.length;
+  detail.hidden = !hours || !items.length;
+  if (!items.length) {
+    summary.replaceChildren();
+    detail.replaceChildren();
+    container.replaceChildren();
+    renderPulseStatus();
+    return;
+  }
+
+  const focusedIndex = container.contains(document.activeElement)
+    ? Number(document.activeElement.getAttribute("data-pulse-index")) : -1;
+  const minWidth = items.length * (hours ? 18 : 53) + (hours ? 28 : 54);
+  const width = Math.max(container.clientWidth, minWidth);
+  const left = hours ? 14 : 42;
+  const right = width - (hours ? 14 : 12);
+  const top = 22;
+  const bottom = 137;
+  const slot = (right - left) / items.length;
+  const values = items.map((entry) => hours ? number(entry.tx_count) : number(entry.delta_exposed_btc));
+  const max = Math.max(0, ...values.filter(Number.isFinite)) || 1;
+  const min = hours ? 0 : Math.min(0, ...values);
+  const y = (value) => bottom - (bottom - top) * (value - min) / (max - min);
+  const baseline = y(0);
+  const totalBreaks = windowData.canary_breaks;
+  const chart = svg("svg", { viewBox: "0 0 " + width + " 176", role: "group",
+    "aria-label": hours ? "Recent Bitcoin blocks, oldest first. Bar height represents transaction count when available."
+      : "Weekly net change in exposed Bitcoin. Focus a bar to inspect its week." });
+  chart.style.minWidth = minWidth + "px";
+  for (let step = 0; step <= 4; step++) {
+    const gridY = top + (bottom - top) * step / 4;
+    chart.append(svg("line", { class: "pulse-grid", x1: left, x2: right, y1: gridY, y2: gridY }));
+  }
+  const zeroLine = svg("line", { class: "pulse-zero", x1: left, x2: right, y1: baseline, y2: baseline });
+  if (!hours) chart.append(svg("text", { class: "pulse-axis", x: left - 6, y: baseline + 3, "text-anchor": "end" }, "0 BTC"));
+
+  let hover = -1;
+  let focus = -1;
+  let active = -1;
+  const targets = [];
+  function showSelection() {
+    if (container.firstChild !== chart) return;
+    const next = hover >= 0 ? hover : focus;
+    targets[active]?.classList.remove("is-active");
+    targets[next]?.classList.add("is-active");
+    active = next;
+    if (hours) {
+      detail.replaceChildren(...pulseBlockDetail(items[active] ?? items.at(-1), totalBreaks)
+        .map((part) => el("span", "", part)));
+    } else {
+      summary.replaceChildren(...pulseWeeklySummary(windowData, items, items[active]));
+    }
+  }
+
+  const tickEvery = hours ? Math.ceil(55 / slot) : 1;
+  items.forEach((entry, index) => {
+    const value = values[index];
+    const label = hours ? "#" + format(entry.height) : pulseDay.format(entry.end);
+    const position = Number.isFinite(value) ? y(value) : baseline - 42;
+    const isBelow = value < 0;
+    const height = Math.max(1, Math.abs(baseline - position));
+    const center = left + slot * (index + .5);
+    const barWidth = Math.min(hours ? 35 : 64, slot * (hours ? .65 : .58));
+    const fill = hours ? (number(entry.canary_breaks) > 0 ? "var(--red-bar)" : "var(--green)")
+      : isBelow ? "var(--green)" : value > 30000 ? "var(--red-bar)" : value > 0 ? "var(--amber-bar)" : "var(--strong)";
+    const description = hours ? pulseBlockDetail(entry, totalBreaks).join(" · ")
+      : [pulseRange(entry.start, entry.end), pulseWithUnit(value, pulseWhole, "BTC"),
+        pulseWithUnit(entry.delta_secure_pp, pulsePp, "pp") + " secure change"].join(" · ");
+    const target = svg("g", { class: "pulse-target", role: "img", tabindex: 0, "data-pulse-index": index, "aria-label": description });
+    const barTop = isBelow ? baseline : Math.min(position, baseline - 1);
+    target.append(svg("rect", { class: "pulse-slot", x: left + slot * index + 1, y: 2, width: slot - 2, height: 172 }),
+      svg("rect", { class: "pulse-bar", x: center - barWidth / 2, y: barTop, width: barWidth, height, rx: 1, fill }));
+    if (!hours) target.append(svg("text", { class: "pulse-value", x: center, y: position + (isBelow ? 13 : -6), "text-anchor": "middle" },
+      compactDelta.format(value).replace(/K$/, "k")));
+    if ((items.length - 1 - index) % tickEvery === 0) {
+      target.append(svg("text", { class: "pulse-axis", x: Math.min(width - 25, Math.max(25, center)), y: 169, "text-anchor": "middle" }, label));
+    }
+    target.addEventListener("pointerenter", () => { hover = index; showSelection(); });
+    target.addEventListener("pointerleave", () => { hover = -1; showSelection(); });
+    target.addEventListener("focus", () => { hover = -1; focus = index; showSelection(); });
+    target.addEventListener("blur", () => { focus = -1; showSelection(); });
+    targets.push(target);
+    chart.append(target);
+  });
+  if (!hours) {
+    zeroLine.setAttribute("pointer-events", "none");
+    chart.append(zeroLine);
+  }
+  container.replaceChildren(chart);
+  if (hours) summary.replaceChildren(...pulseBlockSummary(windowData, items, totalBreaks));
+  showSelection();
+  targets[focusedIndex]?.focus({ preventScroll: true });
+  renderPulseStatus();
 }
 
 let lookupVersion = 0;
@@ -1003,21 +1319,61 @@ async function searchLookup(form) {
   }
 }
 
+function renderControlDial(value) {
+  const current = number(value);
+  const available = Number.isFinite(current) && current >= 0;
+  const band = !available ? "Ratio unavailable" : current < 0.5 ? "Below normal"
+    : current < 2 ? "Normal band" : current < 3 ? "Watch band" : "Anomaly band";
+  const reading = available ? ratio(current) : missing;
+  const dial = svg("svg", { viewBox: "0 0 280 178", role: "img", "aria-label": "Control index: " + reading + ", " + band });
+  const cx = 140;
+  const cy = 124;
+  const radius = 92;
+  function point(ratioValue, distance) {
+    const angle = Math.PI * (1 - ratioValue / 4);
+    return [cx + distance * Math.cos(angle), cy - distance * Math.sin(angle)];
+  }
+
+  for (const [start, end, color] of [[0, 0.5, "--line"], [0.5, 2, "--green"], [2, 3, "--amber-bar"], [3, 4, "--red-bar"]]) {
+    const path = "M " + point(start, radius) + " A " + radius + " " + radius + " 0 0 1 " + point(end, radius);
+    dial.append(svg("path", { d: path, fill: "none", stroke: "var(" + color + ")", "stroke-width": 9 }));
+  }
+  for (const [tick, name] of [[0, "0x"], [0.5, "0.5x"], [2, "2.0x"], [3, "3.0x"], [4, "4x"]]) {
+    const [x, y] = point(tick, radius + 23);
+    dial.append(svg("text", { class: "dial-tick", x, y: y + 3, "text-anchor": "middle" }, name));
+  }
+  if (available) {
+    const [x, y] = point(Math.min(4, current), radius - 8);
+    dial.append(svg("line", { x1: cx, y1: cy, x2: x, y2: y, stroke: "var(--ink)", "stroke-width": 2.5 }),
+      svg("circle", { cx, cy, r: 4, fill: "var(--ink)" }));
+  }
+  dial.append(svg("text", { class: "dial-reading", x: cx, y: 151, "text-anchor": "middle" }, reading),
+    svg("text", { class: "dial-band", x: cx, y: 170, "text-anchor": "middle" }, band));
+  byId("control-dial").replaceChildren(dial);
+}
+
 async function loadControl() {
-  const control = await api("/api/control-index");
-  const series = control.series
+  state.control = await api("/api/control-index");
+  renderControlDial(state.control.current_ratio);
+  renderControl();
+}
+
+function renderControl() {
+  const control = state.control;
+  const container = byId("control-chart");
+  if (!control || !container.clientWidth) return;
+  const series = (control.series ?? [])
     .filter((item) => Number.isFinite(number(item.ratio)));
   const methodology = byId("control-methodology");
   methodology.hidden = !control.methodology;
   methodology.querySelector("p").replaceChildren(numeralText(el("span"), control.methodology ?? ""));
-  const container = byId("control-chart");
   byId("control-current").textContent = ratio(control.current_ratio ?? series.at(-1)?.ratio);
   byId("control-series-key").textContent = control.status === "REFERENCE_BASELINE" ? "Reference baseline" : "Observed ratio";
   if (!series.length) {
     container.replaceChildren(el("p", "empty", "No quarterly observations"));
     return;
   }
-  const width = 600;
+  const width = container.clientWidth - 20;
   const height = 198;
   const left = 40;
   const right = width - 32;
@@ -1403,20 +1759,20 @@ async function updatePush(enabled) {
 }
 
 const walletVerdicts = new Map([
-  ["SAFE_AT_REST", ["QUANTUM-SAFE AT REST", "clear"]],
-  ["EXPOSED_REUSE", ["EXPOSED BY REUSE", "watch"]],
-  ["EXPOSED_INDEXED", ["EXPOSED IN REGISTRY", "watch"]],
-  ["EXPOSED_STRUCTURAL", ["STRUCTURALLY EXPOSED", "break"]],
-  ["EMPTY_DO_NOT_REUSE", ["EMPTY · DO NOT REUSE", ""]],
-  ["CONTRACT_CHECK_SIGNERS", ["SMART CONTRACT", "info"]],
-  ["UNKNOWN_OFFLINE", ["LIVE ACTIVITY UNKNOWN", ""]]
+  ["SAFE_AT_REST", ["Unexposed at rest", "clear"]],
+  ["EXPOSED_REUSE", ["Exposed by reuse", "watch"]],
+  ["EXPOSED_INDEXED", ["Registry records exposure", "watch"]],
+  ["EXPOSED_STRUCTURAL", ["Structurally exposed", "break"]],
+  ["EMPTY_DO_NOT_REUSE", ["Empty · do not reuse", ""]],
+  ["CONTRACT_CHECK_SIGNERS", ["Smart contract", "info"]],
+  ["UNKNOWN_OFFLINE", ["Format valid", ""]]
 ]);
 const walletSamples = new Map([
   ["eth-hidden", "0x2B6eD29A95753C3Ad948348e3e7b1A251080Ffb9"],
   ["btc-reused", "34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo"],
   ["eth-reused", "0xB3764761E297D6f121e79C32A65829Cd1dDb4D32"]
 ]);
-const walletScamWarning = 'Never enter a 12 or 24-word seed phrase or sign any "quantum-upgrade" transaction.';
+const walletScamWarning = "Keep your seed phrase private. This check requires no signature.";
 const walletInput = byId("wallet-address");
 let walletOperation;
 
@@ -1468,58 +1824,38 @@ function renderWalletCheck(result, address) {
   const localOnly = registrySource && result.live_lookup_requires_approval;
   let source = result.live_source;
   if (registrySource) source = localOnly ? "Local registry" : "Local registry · live provider unavailable";
-  const unchecked = localOnly ? "Not queried (local check)" : "Unavailable";
+  const unchecked = localOnly ? "Not queried" : "Unavailable";
   const fields = [["Chain", chain], ["Script type", result.script_type],
     [chain === "ETH" ? "Native ETH balance" : "Balance", displayBalance]];
-  if (chain === "ETH") {
-    let nonce = result.nonce;
-    if (nonce != null && !result.is_contract) {
-      nonce = "Nonce " + format(nonce) + (nonce === 0 ? " · No outgoing tx indicated" : " · Public key revealed by prior outgoing tx");
-    }
-    fields.push(["Account nonce", nonce]);
-  } else {
-    fields.push(["Prior outgoing spends", result.outgoing_count]);
-  }
-  fields.push(["Public key status", keyStatus ?? "Unverified"]);
+  fields.push(chain === "ETH" ? ["Nonce", result.nonce] : ["Prior spends", result.outgoing_count]);
+  fields.push(["Public key", keyStatus ?? "Unverified"]);
   const telemetry = append(el("dl", "wallet-telemetry"), ...fields.map(([name, value]) =>
     append(el("div"), el("dt", "", name), el("dd", "", value ?? unchecked))));
-  const explanation = append(el("section", "wallet-explanation"), el("h3", "", "What This Means"));
-  for (const message of [result.why_summary, result.reassurance]) {
-    if (message) explanation.append(el("p", "", message));
-  }
-  const headline = {
-    SAFE_AT_REST: "No on-chain key exposure identified.",
-    EXPOSED_REUSE: "Prior spending revealed this address’s key or script.",
-    EXPOSED_INDEXED: "The registry records public key exposure.",
-    EXPOSED_STRUCTURAL: "Taproot outputs publish a key when funded.",
-    EMPTY_DO_NOT_REUSE: "This address has no remaining native balance.",
-    CONTRACT_CHECK_SIGNERS: "Review the accounts authorized to sign.",
-    UNKNOWN_OFFLINE: localOnly ? "Live activity has not been checked." : "Live activity could not be verified."
-  }[result.safety_status];
-  const header = append(el("div", "wallet-verdict"), badge(verdict, style), el("strong", "", headline),
-    el("span", "source-pill", source));
+  const header = append(el("div", "wallet-verdict"), badge(verdict, style), el("span", "wallet-source", source));
   if (result.live_lookup_requires_approval) {
-    header.append(button("Run Live Check via " + walletProvider(chain), () => checkWalletAddress(address, true)));
+    header.append(button("Check via " + walletProvider(chain), () => checkWalletAddress(address, true)));
   }
-  const body = append(el("div", "wallet-diagnostics"), append(el("div"), telemetry, explanation));
-  const options = el("ol");
-  for (const option of result.options ?? []) {
-    if (!option?.title) continue;
-    const item = append(el("li"), el("strong", "", option.title));
-    if (option.detail) item.append(el("p", "", option.detail));
-    options.append(item);
-  }
-  if (options.children.length) {
-    body.append(append(el("section", "wallet-options"), el("h3", "", "Practical Next Steps"), options));
-  }
+  const summary = append(el("section"), el("h3", "", "Summary"), telemetry);
+  const freshAddress = chain === "ETH" ? "Use a fresh address for ETH deposits." : "Use a fresh receiving address for BTC.";
+  const nextSteps = {
+    SAFE_AT_REST: [chain === "ETH" ? "Use a separate account for outgoing transactions." : freshAddress],
+    EXPOSED_REUSE: [freshAddress, "Verify the destination on your device before signing."],
+    EXPOSED_INDEXED: [freshAddress, "Review the address history in your wallet."],
+    EXPOSED_STRUCTURAL: ["For a hash-protected output, use a fresh single-sig bc1q address."],
+    EMPTY_DO_NOT_REUSE: chain === "ETH" ? [freshAddress, "Check token balances before retiring the address."] : [freshAddress],
+    CONTRACT_CHECK_SIGNERS: ["Review signer addresses and the signing threshold.", "Check recovery and upgrade permissions."],
+    UNKNOWN_OFFLINE: ["Check balance and outgoing activity in your wallet or node."]
+  };
+  const options = append(el("ul"), ...nextSteps[result.safety_status].map((step) => el("li", "", step)));
+  const body = append(el("div", "wallet-diagnostics"), summary,
+    append(el("section", "wallet-options"), el("h3", "", "Next steps"), options));
   const container = byId("wallet-result");
-  container.dataset.tone = style || "info";
   container.replaceChildren(header, body);
   const notices = byId("wallet-notices");
   notices.textContent = walletScamWarning;
   notices.hidden = false;
   container.hidden = false;
-  walletStatus(verdict + ". " + headline + " Source: " + source, true);
+  walletStatus(verdict + ". Source: " + source, true);
 }
 
 function walletProvider(chain) {
@@ -1561,9 +1897,7 @@ async function checkWalletAddress(address, live) {
   renderWalletCheck(result ?? {
     ...shape,
     safety_status: "UNKNOWN_OFFLINE",
-    live_source: "Local format check",
-    why_summary: "The address matches a supported format. The live check is unavailable, so its checksum, balance, history and exposure are unverified.",
-    options: [{ title: "Try again later", detail: "Run a live check before making a decision about moving funds." }]
+    live_source: "Local format check"
   }, address);
 }
 
@@ -1642,16 +1976,101 @@ bindModes(byId("history-modes"), (mode) => {
   renderHistory();
 });
 
-if (window.ResizeObserver) {
-  let historyWidth;
-  const resize = new ResizeObserver(([entry]) => {
-    const width = Math.floor(entry.contentRect.width);
-    if (width === historyWidth) return;
-    historyWidth = width;
+bindModes(byId("pulse-modes"), (mode) => {
+  state.pulseMode = mode;
+  byId("pulse-chart").scrollLeft = 0;
+  renderPulse();
+});
+byId("pulse-refresh").addEventListener("click", () => {
+  if (state.pulseMode === "hours") loadPulse();
+});
+
+const viewTabs = Array.from(byId("view-tabs").querySelectorAll('[role="tab"]'));
+
+function switchTab(name) {
+  const selected = viewTabs.find((tab) => tab.getAttribute("aria-controls") === name);
+  if (!selected) return;
+  for (const tab of viewTabs) {
+    const active = tab === selected;
+    byId(tab.getAttribute("aria-controls")).hidden = !active;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+  }
+  if (location.hash !== "#" + name) history.pushState(null, "", "#" + name);
+  if (name === "overview") {
     renderHistory();
-  });
-  resize.observe(byId("supply-history"));
+    renderPulse();
+  }
+  if (name === "canaries") renderControl();
 }
+
+function routeHash() {
+  const target = byId(location.hash.slice(1));
+  const panel = target?.closest('[role="tabpanel"]');
+  const name = panel?.id ?? "overview";
+  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  switchTab(name);
+  if (panel && target !== panel) {
+    target.focus({ preventScroll: true });
+    target.scrollIntoView();
+  }
+}
+
+for (const [index, tab] of viewTabs.entries()) {
+  tab.addEventListener("click", () => {
+    switchTab(tab.getAttribute("aria-controls"));
+    window.scrollTo(0, 0);
+  });
+  tab.addEventListener("keydown", (event) => {
+    const last = viewTabs.length - 1;
+    const next = { ArrowLeft: index ? index - 1 : last, ArrowRight: index === last ? 0 : index + 1,
+      Home: 0, End: last }[event.key];
+    if (next == null) return;
+    event.preventDefault();
+    viewTabs[next].focus();
+    viewTabs[next].click();
+  });
+}
+
+window.addEventListener("hashchange", routeHash);
+for (const link of document.querySelectorAll('a[href="#canaries"]')) {
+  link.addEventListener("click", (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    byId("tab-canaries").click();
+    byId("tab-canaries").focus();
+  });
+}
+
+if (window.ResizeObserver) {
+  const renderers = new Map([
+    [byId("supply-history"), renderHistory],
+    [byId("control-chart"), renderControl],
+    [byId("pulse-chart"), renderPulse]
+  ]);
+  const widths = new Map();
+  const resize = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      const width = entry.contentRect.width;
+      if (width > 0 && width !== widths.get(entry.target)) renderers.get(entry.target)();
+      widths.set(entry.target, width);
+    }
+  });
+  for (const container of renderers.keys()) resize.observe(container);
+} else {
+  window.addEventListener("resize", renderPulse);
+}
+
+byId("overview-wallet-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const address = byId("overview-address").value;
+  event.currentTarget.reset();
+  byId("wallet-live").checked = false;
+  switchTab("wallet");
+  window.scrollTo(0, 0);
+  walletInput.focus();
+  checkWalletAddress(address, false);
+});
 
 byId("address-lookup").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -1687,7 +2106,10 @@ byId("wallet-clear").addEventListener("click", () => {
   walletStatus("Address and result cleared.");
   walletInput.focus();
 });
-window.addEventListener("pagehide", () => resetWalletCheck(true));
+window.addEventListener("pagehide", () => {
+  resetWalletCheck(true);
+  byId("overview-wallet-form").reset();
+});
 
 byId("header-action").addEventListener("click", openAlerts);
 for (const close of document.querySelectorAll(".close-dialog")) {
@@ -1793,11 +2215,13 @@ function refreshEvents() {
   });
 }
 
+routeHash();
+renderDrivers(snapshotDrivers);
 connectStream();
 refreshEvents();
 loadStatus().catch(() => {
   if (state.summary) return;
-  byId("system-status").textContent = "STATUS UNAVAILABLE";
+  renderConfidence(null);
   byId("registry-rows").replaceChildren(emptyRow(7, "Registry unavailable"));
 });
 loadAlertSettings().catch(() => {});
@@ -1808,8 +2232,12 @@ setInterval(() => {
       [...state.events.values()].some(({ event }) => !hasVerdict(event))) refreshEvents();
 }, 30000);
 
-loadControl().catch(() => byId("control-chart").replaceChildren(el("p", "empty", "Control index unavailable")));
+loadControl().catch(() => {
+  renderControlDial(null);
+  byId("control-chart").replaceChildren(el("p", "empty", "Control index unavailable"));
+});
 loadPuzzles().catch(() => byId("puzzle-rows").replaceChildren(emptyRow(5, "Puzzle ladder unavailable")));
+loadPulse();
 loadExposure().catch(() => {
   byId("supply-map").replaceChildren(el("p", "empty", "Global Bitcoin exposure unavailable"));
   byId("supply-history").replaceChildren(el("p", "empty", "Supply history unavailable"));

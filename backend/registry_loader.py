@@ -124,7 +124,8 @@ class RegistryStore:
             ("ETH-1", "Lost-ETH Key Losses", "ETH", "MIXED", "WATCH", None),
             ("ETH-2", ETH_EXPOSED_LABEL, "ETH", ETH_EXPOSED_CLASS, "WATCH", "ETH-2A"),
         ):
-            total = self.index.totals.get(tier, dict(count=0, native=0, usd=0))
+            total = (self.index.public_p11_total if tier == "7"
+                     else self.index.totals.get(tier, dict(count=0, native=0, usd=0)))
             balances = dict(count=total["count"], balance_native=total["native"], usd=total["usd"],
                             btc=total["native"] if chain == "BTC" else None,
                             eth=total["native"] if chain == "ETH" else None)
@@ -133,6 +134,9 @@ class RegistryStore:
             if subtier:
                 entry["subtiers"].append(dict(subtier=subtier, label=P11_LABEL if tier == "7" else label,
                                               redacted=False, **balances))
+            if tier == "7":
+                entry.update(public_browse_total=total["count"],
+                             note="Browse covers P11 addresses holding at least 1 BTC outside public curated tiers.")
             if tier == "ETH-2":
                 entry.update(proof_strength=ETH_EXPOSED_PROOF, snapshot_block=ETH_EXPOSED_BLOCK)
             yield entry

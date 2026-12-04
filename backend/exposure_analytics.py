@@ -3,18 +3,21 @@
 import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from fractions import Fraction
 
 SATOSHIS = 100_000_000
 HALVING_INTERVAL = 210_000
 FIRST_WEEKLY_HEIGHT = 910582
-# UTC dates of the Genesis block, block 100,000, and the mainnet halving blocks.
+APRIL_2024_HALVING = (840000, datetime(2024, 4, 20, tzinfo=UTC))
+# UTC dates of Genesis, mainnet halvings, and historical checkpoints.
 BLOCK_DATE_ANCHORS = (
     (0, datetime(2009, 1, 3, tzinfo=UTC)),
     (100000, datetime(2010, 12, 29, tzinfo=UTC)),
     (210000, datetime(2012, 11, 28, tzinfo=UTC)),
     (420000, datetime(2016, 7, 9, tzinfo=UTC)),
     (630000, datetime(2020, 5, 11, tzinfo=UTC)),
-    (840000, datetime(2024, 4, 20, tzinfo=UTC)),
+    (800000, datetime(2023, 7, 24, tzinfo=UTC)),
+    APRIL_2024_HALVING,
 )
 SCRIPT_DETAILS = {
     "P2WPKH": ("p2wpkh_reuse", "P2WPKH Reuse", "reuse", "Operational reuse", "HIGH"),
@@ -102,6 +105,62 @@ def _history_point(block, anchors):
                 secure_btc=_btc(supply - exposed), secure_pct=_pct(supply - exposed, supply),
                 exposed_pct=exposed_pct, structural_pct=structural_pct,
                 reuse_pct=round(exposed_pct - structural_pct, 2), exposed_addresses=int(block["total_addresses"]))
+
+
+def _exposed_share(block):
+    height = int(block["block_height"])
+    exposed = _sats(block["total_btc"]) - exposure_correction_satoshis(height)
+    return Fraction(exposed, circulating_satoshis(height))
+
+
+def _post_peak_drivers(blocks, history, supply, exposed):
+    peak, point = min(zip(blocks, history), key=lambda pair: _exposed_share(pair[0]))
+    latest = blocks[-1]
+    peak_height = point["block_height"]
+    peak_supply = circulating_satoshis(peak_height)
+    peak_correction = exposure_correction_satoshis(peak_height)
+    peak_exposed = _sats(peak["total_btc"]) - peak_correction
+    delta_supply = supply - peak_supply
+    delta_exposed = exposed - peak_exposed
+    delta_correction = exposure_correction_satoshis(int(latest["block_height"])) - peak_correction
+
+    def delta(component):
+        key = "total_btc_due_to_" + component
+        return _sats(latest[key]) - _sats(peak[key])
+
+    legacy_reuse = delta("pubkeyhash_reuse") + delta("scripthash_reuse")
+    drivers = [
+        ("p2wpkh_reuse", "bc1q single-sig reuse (P2WPKH)", delta("witness_v0_keyhash_reuse"),
+         "reuse", "Modern SegWit reuse"),
+        ("p2wsh_reuse", "bc1q multisig reuse (P2WSH)", delta("witness_v0_scripthash_reuse"),
+         "reuse", "Vault / exchange reuse"),
+        ("p2tr", "Taproot adoption (bc1p / P2TR)", delta("taproot_script_type"),
+         "structural", "Pubkey in output script"),
+        ("p2pk", "Satoshi-era P2PK", delta("p2pk_script_type") - delta_correction,
+         "safe_shift", "Not the driver"),
+        ("legacy_reuse", "Legacy 1.../3... reuse", legacy_reuse, "safe_shift", "Migrated to bc1q"),
+    ]
+    p2ms_delta = delta("multisig_script_type")
+    if sum(driver[2] for driver in drivers) + p2ms_delta != delta_exposed:
+        raise ValueError("P11 post-peak drivers do not reconcile with the exposure delta")
+    net_reuse = delta("address_reuse_all")
+    net_reuse_share = _pct(net_reuse, delta_exposed, 1)
+    halving_height, halving_date = APRIL_2024_HALVING
+    return dict(
+        peak_block=peak_height, peak_date=point["date_est"], peak_secure_pct=point["secure_pct"],
+        peak_exposed_btc=_btc(peak_exposed, 8), peak_supply_btc=_btc(peak_supply, 8),
+        delta_secure_pp=round(100 * (peak_exposed / peak_supply - exposed / supply), 2),
+        delta_exposed_btc=round(delta_exposed / SATOSHIS), delta_supply_btc=_btc(delta_supply, 8),
+        issuance_multiple=round(delta_exposed / delta_supply, 2) if delta_supply else 0.0,
+        halving_block=halving_height, halving_date=halving_date.date().isoformat(),
+        halving_label="Apr 2024 halving (3.125 BTC)",
+        drivers=[dict(id=key, label=label, delta_btc=round(change / SATOSHIS), category=category, note=note)
+                 for key, label, change, category, note in drivers],
+        p2ms_delta_btc=_btc(p2ms_delta, 8),
+        net_reuse_btc=round(net_reuse / SATOSHIS), net_reuse_share_pct=net_reuse_share,
+        headline_takeaway=f"{net_reuse_share:.0f}% of the post-{point['date_est'][:4]} drop is self-inflicted "
+                          "address reuse. Exchanges and holders can push Bitcoin back above 70% without a soft fork.",
+    )
 
 
 def _wealth_heatmap(rows, correction, exposed):
@@ -207,4 +266,4 @@ def load_exposure(metrics_path, census_path):
                 methodology_notes=[*METHODOLOGY_REVISIONS, accounting],
                 ever_revealed_addresses_est=1_500_000_000,
                 wealth_heatmap=_wealth_heatmap(wealth, correction, exposed), script_heatmap=script_heatmap,
-                history=history)
+                history=history, post_peak_drivers=_post_peak_drivers(blocks, history, supply, exposed))

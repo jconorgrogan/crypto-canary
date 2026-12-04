@@ -10,7 +10,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 P11_LABEL = "Non-Quantum-Secure Exposed BTC (>=1 BTC)"
 P11_EXPOSURE = "EXPOSED_NON_QUANTUM_SAFE"
-P11_SOURCE = "Project Eleven Risq List"
+P11_SOURCE = "p11_risq_addresses_ge1btc_2026-12-04.csv"
 ETH_SOURCE = "Lost Eth.csv"
 ETH_USD = Decimal("1511.39")
 ETH_LEGACY_BLOCK = 26559525
@@ -55,7 +55,7 @@ P11_SCRIPTS = {
     "witness_v1_taproot": "P2TR", "multisig": "P2MS",
 }
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 SCHEMA = """
 CREATE TABLE canary_addresses (
     address TEXT NOT NULL PRIMARY KEY,
@@ -76,6 +76,7 @@ CREATE TABLE canary_addresses (
     is_private INTEGER NOT NULL DEFAULT 0,
     also_in_p11 INTEGER NOT NULL DEFAULT 0,
     p11_balance_native REAL,
+    p11_balance_usd REAL,
     p11_script_type TEXT,
     balance_block_height INTEGER,
     nonce INTEGER,
@@ -87,9 +88,11 @@ CREATE TABLE canary_addresses (
 """
 INDEXES = (
     "CREATE INDEX idx_canary_addr_lower ON canary_addresses(address_lower)",
-    "CREATE INDEX idx_canary_tier ON canary_addresses(tier, is_private, balance_native DESC)",
+    "CREATE INDEX idx_canary_tier ON canary_addresses(tier, is_private, balance_native DESC, address)",
     "CREATE INDEX idx_canary_chain ON canary_addresses(chain, tier)",
     "CREATE INDEX idx_canary_subtier ON canary_addresses(subtier, balance_native DESC)",
+    """CREATE INDEX idx_canary_p11_overlap ON canary_addresses(p11_balance_native DESC, address)
+       WHERE is_private = 1 AND also_in_p11 = 1""",
 )
 INSERT = """
 INSERT INTO canary_addresses (
@@ -102,6 +105,7 @@ INSERT_P11 = INSERT + """
 ON CONFLICT(address) DO UPDATE SET
     also_in_p11 = CASE WHEN canary_addresses.tier = '7' THEN 0 ELSE 1 END,
     p11_balance_native = excluded.balance_native,
+    p11_balance_usd = excluded.balance_usd,
     p11_script_type = excluded.script_type
 """
 
@@ -109,6 +113,17 @@ PUBLIC_COLUMNS = """
 address, chain, tier, subtier, record_id, label, script_type, exposure_class,
 exposure, balance_native, balance_usd, status, source, notes, balance_block_height, nonce,
 crypto_class, live_eth, live_block, proof_strength
+"""
+
+# Public curated rows take precedence. Private overlaps use only the P11 snapshot fields.
+PUBLIC_VIEW = f"""
+CREATE VIEW public_canary_addresses AS
+SELECT {PUBLIC_COLUMNS}, address_lower FROM canary_addresses WHERE is_private = 0
+UNION ALL
+SELECT address, 'BTC', '7', '7A', address, '{P11_LABEL}', p11_script_type, '{P11_EXPOSURE}',
+       1, p11_balance_native, p11_balance_usd, 'EXPOSED', '{P11_SOURCE}', '', NULL, NULL,
+       NULL, NULL, NULL, NULL, address_lower
+FROM canary_addresses WHERE is_private = 1 AND also_in_p11 = 1
 """
 
 
@@ -131,6 +146,11 @@ def _curated_rows(registry):
 
 def _usd(balance, price):
     return float((balance * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def _indexed_total(row, price):
+    native = Decimal(row["units"] or 0).scaleb(-8)
+    return dict(count=row["count"], native=float(native), usd=_usd(native, price))
 
 
 def _p11_rows(path, usd_reference):
@@ -275,8 +295,9 @@ class CanaryIndex:
                         raise RuntimeError("Canary index sources changed during ingestion")
                     connection.execute("INSERT INTO canary_index_metadata VALUES (?, ?)",
                                        (signature, json.dumps(totals)))
-        self.totals = totals
-        self.total_rows = sum(tier["count"] for tier in totals.values())
+        self.totals = totals["tiers"]
+        self.public_p11_total = totals["public_p11"]
+        self.total_rows = sum(tier["count"] for tier in self.totals.values())
 
     @staticmethod
     def _signature(sources, optional):
@@ -308,9 +329,11 @@ class CanaryIndex:
         return None
 
     def _build(self, connection, settings, registry):
+        connection.execute("DROP VIEW IF EXISTS public_canary_addresses")
         connection.execute("DROP TABLE IF EXISTS canary_addresses")
         connection.execute("DROP TABLE IF EXISTS canary_index_metadata")
         connection.execute(SCHEMA)
+        connection.execute(PUBLIC_VIEW)
         connection.execute("CREATE TABLE canary_index_metadata (signature TEXT PRIMARY KEY, totals TEXT)")
         connection.executemany(INSERT, _curated_rows(registry))
         connection.executemany(INSERT, _eth_rows(settings.lost_eth_path, settings.lost_eth_audit_path))
@@ -324,10 +347,13 @@ class CanaryIndex:
                    sum(CAST(round(balance_native * 100000000) AS INTEGER)) AS units
             FROM canary_addresses GROUP BY tier, chain
         """):
-            native = Decimal(row["units"] or 0).scaleb(-8)
             price = ETH_USD if row["chain"] == "ETH" else self.usd_reference
-            totals[row["tier"]] = dict(count=row["count"], native=float(native), usd=_usd(native, price))
-        return totals
+            totals[row["tier"]] = _indexed_total(row, price)
+        public_p11 = connection.execute("""
+            SELECT count(*) AS count, sum(CAST(round(balance_native * 100000000) AS INTEGER)) AS units
+            FROM public_canary_addresses WHERE tier = '7'
+        """).fetchone()
+        return dict(tiers=totals, public_p11=_indexed_total(public_p11, self.usd_reference))
 
     def _connect(self, *, read_only=False):
         target = self.path.resolve().as_uri() + "?mode=ro" if read_only else self.path
@@ -337,9 +363,8 @@ class CanaryIndex:
 
     def tier_records(self, tier, include_private, limit, q, offset):
         field = "tier" if len(tier) == 1 or re.fullmatch(r"ETH-\d+", tier) else "subtier"
+        table = "canary_addresses" if include_private and tier not in {"7", "7A"} else "public_canary_addresses"
         where = f"{field} = :tier"
-        if not include_private:
-            where += " AND is_private = 0"
         query = q.strip().lower()
         if query:
             where += """ AND (
@@ -351,12 +376,12 @@ class CanaryIndex:
         with closing(self._connect(read_only=True)) as connection:
             connection.execute("BEGIN")
             total = connection.execute(
-                f"SELECT count(*) FROM canary_addresses WHERE {where}", params
+                f"SELECT count(*) FROM {table} WHERE {where}", params
             ).fetchone()[0]
             if offset >= total:
                 return total, []
             rows = connection.execute(f"""
-                SELECT {PUBLIC_COLUMNS} FROM canary_addresses WHERE {where}
+                SELECT {PUBLIC_COLUMNS} FROM {table} WHERE {where}
                 ORDER BY balance_native DESC, address LIMIT :limit OFFSET :offset
             """, params)
             return total, [_item(row) for row in rows]
@@ -365,44 +390,23 @@ class CanaryIndex:
         if not query:
             return []
         query_lower = query.lower()
-        filters = ["is_private = 0"]
-        if chain:
-            filters.append("chain = :chain")
-        scope = "".join(f"{condition} AND " for condition in filters)
+        scope = "chain = :chain AND " if chain else ""
         params = dict(q=query_lower, end=query_lower + chr(0x10FFFF), chain=chain, limit=limit)
         with closing(self._connect(read_only=True)) as connection:
             connection.execute("BEGIN")
             exact = connection.execute(f"""
-                SELECT {PUBLIC_COLUMNS} FROM canary_addresses INDEXED BY idx_canary_addr_lower
+                SELECT {PUBLIC_COLUMNS} FROM public_canary_addresses
                 WHERE {scope} address_lower = :q
                 ORDER BY balance_native DESC, address LIMIT :limit
             """, params).fetchall()
             if exact:
                 return [_item(row) for row in exact]
-            if chain in (None, "BTC"):
-                # An exact address can qualify through P11. Fetch only the P11 fields.
-                matches = connection.execute("""
-                    SELECT address, p11_balance_native, p11_script_type FROM canary_addresses
-                    WHERE address_lower = :q AND is_private = 1 AND also_in_p11 = 1
-                    ORDER BY p11_balance_native DESC, address LIMIT :limit
-                """, params).fetchall()
-                if matches:
-                    return [self._p11_match(row) for row in matches]
             if exact_only:
                 return []
             rows = connection.execute(f"""
-                SELECT {PUBLIC_COLUMNS} FROM canary_addresses WHERE {scope}
+                SELECT {PUBLIC_COLUMNS} FROM public_canary_addresses WHERE {scope}
                 ((address_lower >= :q AND address_lower < :end) OR instr(lower(label), :q))
                 ORDER BY balance_native DESC, address LIMIT :limit
             """, params)
             return [_item(row) for row in rows]
 
-    def _p11_match(self, row):
-        address = row["address"]
-        btc = row["p11_balance_native"]
-        usd = _usd(Decimal(str(btc)), self.usd_reference)
-        return dict(id=address, address=address, chain="BTC", tier="7", subtier="7A",
-                    label=P11_LABEL, script_type=row["p11_script_type"], exposure=True,
-                    exposure_class=P11_EXPOSURE, balance_native=btc, balance_usd=usd,
-                    btc=btc, eth=None, usd=usd, status="EXPOSED", source=P11_SOURCE,
-                    notes="", balance_block_height=None, nonce=None)
