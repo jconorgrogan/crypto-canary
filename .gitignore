@@ -1,0 +1,6 @@
+data/*.db
+data/*.db-*
+data/keys.json
+__pycache__/
+*.pyc
+.pytest_cache/
