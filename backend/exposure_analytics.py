@@ -1,0 +1,210 @@
+"""Bitcoin exposure history and census for the local P11 snapshot."""
+
+import json
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+SATOSHIS = 100_000_000
+HALVING_INTERVAL = 210_000
+FIRST_WEEKLY_HEIGHT = 910582
+# UTC dates of the Genesis block, block 100,000, and the mainnet halving blocks.
+BLOCK_DATE_ANCHORS = (
+    (0, datetime(2009, 1, 3, tzinfo=UTC)),
+    (100000, datetime(2010, 12, 29, tzinfo=UTC)),
+    (210000, datetime(2012, 11, 28, tzinfo=UTC)),
+    (420000, datetime(2016, 7, 9, tzinfo=UTC)),
+    (630000, datetime(2020, 5, 11, tzinfo=UTC)),
+    (840000, datetime(2024, 4, 20, tzinfo=UTC)),
+)
+SCRIPT_DETAILS = {
+    "P2WPKH": ("p2wpkh_reuse", "P2WPKH Reuse", "reuse", "Operational reuse", "HIGH"),
+    "P2PK": ("p2pk", "P2PK (Satoshi / Early)", "structural", "Structural pubkey in script", "CRITICAL"),
+    "P2PKH": ("p2pkh_reuse", "P2PKH Reuse", "reuse", "Operational reuse", "HIGH"),
+    "P2SH": ("p2sh_reuse", "P2SH Reuse", "reuse", "Operational reuse (often multisig)", "MEDIUM"),
+    "P2WSH": ("p2wsh_reuse", "P2WSH Reuse", "reuse", "Operational reuse (often multisig)", "MEDIUM"),
+    "P2TR": ("p2tr", "P2TR Taproot", "structural", "Structural tweaked x-only pubkey", "HIGH"),
+    "P2MS": ("p2ms", "Bare Multisig (P2MS)", "structural", "Structural pubkeys in script", "MEDIUM"),
+}
+CORRECTION_NOTE = (
+    "P11 exposure is reduced by 50 BTC for Genesis, plus 100 BTC for the "
+    "BIP-30 duplicate coinbases from block 91,880 onward."
+)
+METHODOLOGY_REVISIONS = (
+    dict(version="v1.1", date="2026-06-15", title="Nested-SegWit Witness Reuse",
+         summary="Counted roughly 1.04M more BTC in P2SH-P2WPKH and P2SH-P2WSH outputs whose keys "
+                 "were revealed in witness data. Strict exposure rose from 25.3% to about 30.5%."),
+    dict(version="v1.2", date="2026-06-23", title="Uncompressed P2PK Y-Parity Fix",
+         summary="Corrected Y-parity handling for uncompressed P2PK keys. P2PK exposure rose from "
+                 "about 0.85M to 1.72M BTC and headline exposure rose from about 30.5% to 35.9%. "
+                 "Cross-checked against Wicked Smart Bitcoin (wickedsmartbitcoin.com/quantum_exposure)."),
+    dict(version="2026-10-05 Rebuild", date="2026-10-05", title="Full Genesis Registry Walk",
+         summary="Recorded each address's first-reveal block across roughly 1.5B ever-revealed addresses, "
+                 "including about 340M additional nested-SegWit addresses. Of 18.83M currently funded "
+                 "exposed addresses, 151,742 hold at least 1 BTC and are indexed from the Tier 7 source."),
+)
+
+
+def circulating_satoshis(block_height):
+    """Sum scheduled subsidies through the requested block and exclude Genesis."""
+    if block_height < 0:
+        raise ValueError("Block height must be nonnegative")
+    complete_eras, era_offset = divmod(block_height, HALVING_INTERVAL)
+    initial_subsidy = 50 * SATOSHIS
+    issuance = sum((initial_subsidy >> era) * HALVING_INTERVAL
+                   for era in range(min(complete_eras, initial_subsidy.bit_length())))
+    issuance += (initial_subsidy >> complete_eras) * (era_offset + 1)
+    return issuance - initial_subsidy
+
+
+def exposure_correction_satoshis(block_height):
+    return (150 if block_height >= 91880 else 50) * SATOSHIS
+
+
+def _sats(value):
+    return int(Decimal(value) * SATOSHIS)
+
+
+def _btc(satoshis, places=2):
+    return round(satoshis / SATOSHIS, places)
+
+
+def _pct(part, whole, places=2):
+    return round(100 * part / whole, places) if whole else 0.0
+
+
+def _interpolated_date(height, anchors):
+    for (low, start), (high, end) in zip(anchors, anchors[1:]):
+        if low <= height <= high:
+            return (start + (end - start) * ((height - low) / (high - low))).date().isoformat()
+    raise ValueError(f"No date anchors for block {height}")
+
+
+def _history_point(block, anchors):
+    height = int(block["block_height"])
+    # Older milestones were backfilled in 2025. Their created_at is the import date.
+    snapshot_utc = block["created_at"] if height >= FIRST_WEEKLY_HEIGHT else None
+    if snapshot_utc:
+        date_est = datetime.fromisoformat(snapshot_utc).date().isoformat()
+    else:
+        date_est = _interpolated_date(height, anchors)
+    supply = circulating_satoshis(height)
+    correction = exposure_correction_satoshis(height)
+    exposed = _sats(block["total_btc"]) - correction
+    structural = _sats(block["total_btc_due_to_script_type_all"]) - correction
+    reuse = _sats(block["total_btc_due_to_address_reuse_all"])
+    if structural + reuse != exposed:
+        raise ValueError(f"Inconsistent P11 exposure components at block {height}")
+    exposed_pct = _pct(exposed, supply)
+    structural_pct = _pct(structural, supply)
+    return dict(block_height=height, date_est=date_est, snapshot_utc=snapshot_utc,
+                date_basis="snapshot" if snapshot_utc else "halving_interpolated",
+                circulating_btc=_btc(supply, 8), exposed_btc=_btc(exposed),
+                secure_btc=_btc(supply - exposed), secure_pct=_pct(supply - exposed, supply),
+                exposed_pct=exposed_pct, structural_pct=structural_pct,
+                reuse_pct=round(exposed_pct - structural_pct, 2), exposed_addresses=int(block["total_addresses"]))
+
+
+def _wealth_heatmap(rows, correction, exposed):
+    heatmap = []
+    for row in rows:
+        tier = row["tier_btc"]
+        if tier in {"All Funded", ">=1 BTC subtotal"}:
+            continue
+        count = row["exposed_addresses"]
+        network = row["network_addresses_midpoint"]
+        # The >=1 BTC buckets come directly from the CSV. The <1 BTC bucket is the
+        # residual of the global P11 total, so the bookkeeping correction belongs there.
+        balance = row["exposed_satoshis"] - (correction if tier == "<1" else 0)
+        exposed_pct = _pct(count, network)
+        risk = ("CRITICAL" if exposed_pct >= 75 else "HIGH" if exposed_pct >= 50 else
+                "MEDIUM" if exposed_pct >= 25 else "LOW")
+        heatmap.append(dict(tier_btc=tier, exposed_addresses=count, network_addresses_est=network,
+                            exposed_addr_pct=exposed_pct, secure_addr_pct=_pct(network - count, network),
+                            exposed_btc=_btc(balance, 8), raw_exposed_satoshis=row["exposed_satoshis"],
+                            share_of_exposed_btc_pct=_pct(balance, exposed),
+                            risk_level=risk))
+    return heatmap
+
+
+def _script_maps(rows, correction, supply, secure):
+    scripts = {row["script_type"]: row for row in rows}
+    supply_map = [dict(id="secure_unexposed", label="Quantum-Safe (Unexposed Hash)", category="secure",
+                       btc=_btc(secure, 8), pct=_pct(secure, supply),
+                       mechanism="Hash-locked until first spend", risk="SAFE")]
+    heatmap = []
+    balances = {}
+    for name, (key, label, category, mechanism, risk) in SCRIPT_DETAILS.items():
+        row = scripts[name]
+        balance = row["exposed_satoshis"] - (correction if name == "P2PK" else 0)
+        balances[name] = balance
+        pct = _pct(balance, supply, 3 if name == "P2MS" else 2)
+        supply_map.append(dict(id=key, label=label, category=category, btc=_btc(balance, 8),
+                               pct=pct, mechanism=mechanism, risk=risk))
+        heatmap.append(dict(script_type=name, mechanism=row["exposure_mechanism"],
+                            exposed_btc=_btc(balance, 8), raw_exposed_satoshis=row["exposed_satoshis"], supply_pct=pct,
+                            ge1_addresses=row["exposed_addresses_ge1_btc"], risk_level=risk))
+    return supply_map, heatmap, balances
+
+
+def load_exposure(metrics_path, census_path):
+    blocks = sorted(json.loads(metrics_path.read_bytes())["blocks"], key=lambda row: int(row["block_height"]))
+    census = json.loads(census_path.read_bytes())
+    first_weekly = next(row for row in blocks if int(row["block_height"]) >= FIRST_WEEKLY_HEIGHT)
+    anchors = (*BLOCK_DATE_ANCHORS, (int(first_weekly["block_height"]),
+                                    datetime.fromisoformat(first_weekly["created_at"])))
+    history = [_history_point(row, anchors) for row in blocks]
+    latest = blocks[-1]
+    height = int(latest["block_height"])
+    if height != census["inputs"]["p11_snapshot_block"]:
+        raise ValueError("P11 history and address census are from different snapshots")
+
+    supply = circulating_satoshis(height)
+    correction = exposure_correction_satoshis(height)
+    exposed = _sats(latest["total_btc"]) - correction
+    secure = supply - exposed
+    structural = _sats(latest["total_btc_due_to_script_type_all"]) - correction
+    reuse = _sats(latest["total_btc_due_to_address_reuse_all"])
+    supply_map, script_heatmap, scripts = _script_maps(census["script_type_census"], correction, supply, secure)
+    single_key = sum(scripts[key] for key in ("P2PK", "P2PKH", "P2TR", "P2WPKH"))
+
+    wealth = census["network_wealth_tiers"]
+    funded = next(row["network_addresses_midpoint"] for row in wealth if row["tier_btc"] == "All Funded")
+    ge1 = next(row["exposed_addresses"] for row in wealth if row["tier_btc"] == ">=1 BTC subtotal")
+    address_count = int(latest["total_addresses"])
+
+    year = date.fromisoformat(history[-1]["date_est"]).year
+    baseline_block, baseline = next(
+        (row, point) for row, point in zip(blocks, history)
+        if point["date_basis"] == "snapshot" and date.fromisoformat(point["date_est"]).year == year
+    )
+    baseline_height = baseline["block_height"]
+    baseline_exposed = _sats(baseline_block["total_btc"]) - exposure_correction_satoshis(baseline_height)
+    baseline_supply = circulating_satoshis(baseline_height)
+    summary = dict(
+        secure_btc=_btc(secure), secure_pct=_pct(secure, supply), exposed_btc=_btc(exposed),
+        exposed_pct=_pct(exposed, supply), exposed_single_key_core_btc=_btc(single_key),
+        exposed_single_key_core_pct=_pct(single_key, supply), exposed_reuse_btc=_btc(reuse),
+        exposed_reuse_pct=history[-1]["reuse_pct"], exposed_structural_btc=_btc(structural),
+        exposed_structural_pct=history[-1]["structural_pct"], total_funded_addresses_est=funded,
+        exposed_addresses_total=address_count, exposed_addresses_ge1btc=ge1,
+        exposed_addresses_pct=_pct(address_count, funded),
+        ytd_delta_exposed_btc=_btc(exposed - baseline_exposed, 0),
+        ytd_delta_exposed_pp=round(100 * (exposed / supply - baseline_exposed / baseline_supply), 2),
+        ytd_baseline_date=baseline["date_est"],
+    )
+    accounting = dict(
+        version="Accounting Adjustment", date=history[-1]["date_est"], title="Genesis and BIP-30 Accounting",
+        summary=f"Removed 50 BTC from the unspendable Genesis subsidy and 100 BTC from duplicate BIP-30 "
+                f"coinbases. The adjusted total is {summary['exposed_btc']:,.2f} BTC "
+                f"({summary['exposed_pct']:.2f}% exposed, {summary['secure_pct']:.2f}% secure).",
+    )
+    return dict(snapshot_block=height, snapshot_utc=latest["created_at"],
+                circulating_supply_btc=_btc(supply, 8), btc_usd_reference=census["references"]["btc_usd"],
+                circulating_supply_basis="Scheduled subsidies through the snapshot block, minus Genesis.",
+                census_reference_supply_btc=census["references"]["circulating_supply_btc"],
+                census_reference_supply_block=census["references"]["circulating_supply_block"],
+                correction_note=CORRECTION_NOTE, global_summary=summary, supply_map=supply_map,
+                methodology_notes=[*METHODOLOGY_REVISIONS, accounting],
+                ever_revealed_addresses_est=1_500_000_000,
+                wealth_heatmap=_wealth_heatmap(wealth, correction, exposed), script_heatmap=script_heatmap,
+                history=history)
