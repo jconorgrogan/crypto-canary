@@ -31,6 +31,7 @@ const state = {
   exposure: null,
   heatmapMode: "wealth",
   historyMode: "security",
+  pinnedBlock: null,
   indexedCount: null,
   filter: "all",
   query: "",
@@ -77,8 +78,9 @@ function emptyRow(columns, message) {
 }
 
 function dataTable(className, title, columns, rows) {
-  const header = append(el("tr"), ...columns.map((name) => {
-    const cell = el("th", "", name);
+  const header = append(el("tr"), ...columns.map((name, index) => {
+    const numeric = rows[0]?.cells[index]?.classList.contains("num");
+    const cell = el("th", numeric ? "num" : "", name);
     cell.scope = "col";
     return cell;
   }));
@@ -161,7 +163,7 @@ function renderIndexedCount() {
   counter.hidden = !Number.isFinite(count);
   counter.textContent = counter.hidden ? "" : format(count) + " indexed";
   if (!counter.hidden) {
-    byId("metric-value-sub").textContent = format(count) + " Indexed";
+    byId("metric-value-sub").textContent = format(count) + " indexed · BTC & ETH mainnet";
   }
 }
 
@@ -170,17 +172,21 @@ function renderStatus() {
   const status = summary.status;
   byId("system-status").textContent = label(status);
   byId("system-status").className = "badge " + tone(status);
-  byId("tip").textContent = format(summary.tip_height);
+  document.body.dataset.status = tone(status);
+  const explanation = format(summary.proof_break_events) + " recorded breaks across " + format(summary.proof_canaries_count) + " monitored proof canaries";
+  byId("system-status").title = explanation;
+  byId("system-status").setAttribute("aria-label", label(status) + ". " + explanation);
+  byId("tip").textContent = "#" + format(summary.tip_height);
   const btc = format(summary.total_btc, compactBtc);
   const eth = format(summary.total_eth, compactEth);
-  byId("metric-value").textContent = btc + " BTC + " + eth + " ETH";
+  byId("metric-value").replaceChildren(btc, el("span", "unit", " BTC + "), eth, el("span", "unit", " ETH"));
   byId("metric-value").title = nativeAmount(summary.total_btc, "BTC") + " + " + nativeAmount(summary.total_eth, "ETH");
   renderIndexedCount();
   renderSecurityMetric(state.exposure?.global_summary ?? summary.global_exposure_summary);
   if (Number.isFinite(number(summary.proof_canaries_count))) {
-    byId("metric-proof").textContent = format(summary.proof_canaries_count) + " Active";
+    byId("metric-proof").replaceChildren(format(summary.proof_canaries_count), el("span", "unit", " Active"));
   }
-  byId("metric-proof-sub").textContent = format(summary.proof_break_events) + " Recorded break events";
+  byId("metric-proof-sub").textContent = format(summary.proof_break_events) + " recorded breaks · Ed25519 signed";
 }
 
 let statusRequest = 0;
@@ -589,10 +595,10 @@ function svg(tag, attributes = {}, text) {
 }
 
 const exposureNames = {
-  secure: "Quantum-Safe Unexposed",
+  secure: "Quantum-Safe",
   exposed: "Exposed",
   reuse: "Operational Reuse",
-  structural: "Structural P2PK + P2TR + P2MS"
+  structural: "Structural"
 };
 
 function exposureKey(category, name, value) {
@@ -602,13 +608,17 @@ function exposureKey(category, name, value) {
     value ? el("span", "mono", value) : "");
 }
 
+function deltaBtc(summary) {
+  return format(summary.ytd_delta_exposed_btc, compactDelta).replace(/K$/, "k");
+}
+
 function renderSecurityMetric(summary) {
-  if (Number.isFinite(number(summary?.secure_pct))) {
-    byId("metric-btc-security").textContent = percent(summary.secure_pct) + " Secure";
-  }
-  if (Number.isFinite(number(summary?.exposed_pct))) {
-    byId("metric-btc-exposed").textContent = percent(summary.exposed_pct) + " Exposed";
-  }
+  if (!summary) return;
+  byId("metric-btc-security").replaceChildren(percent(summary.secure_pct), el("span", "unit", " Secure"));
+  byId("metric-btc-exposed").textContent = format(summary.secure_btc, compactBtc) + " BTC unexposed · " + percent(summary.exposed_pct) + " exposed";
+  byId("metric-exposed-total").replaceChildren(format(summary.exposed_btc, compactBtc), el("span", "unit", " BTC"));
+  byId("metric-exposed-split").textContent = format(summary.exposed_reuse_btc, compactBtc) + " reuse · "
+    + format(summary.exposed_structural_btc, compactBtc) + " structural · " + deltaBtc(summary) + " YTD";
 }
 
 function methodologyNotes(value) {
@@ -635,7 +645,7 @@ function renderSupply(exposure) {
   const summary = exposure.global_summary;
   const bar = el("div", "supply-bar");
   bar.setAttribute("aria-hidden", "true");
-  const legend = el("div", "exposure-legend supply-legend");
+  const legend = el("div", "supply-legend");
   for (const [category, key] of [["secure", "secure"], ["reuse", "exposed_reuse"], ["structural", "exposed_structural"]]) {
     const pct = summary[key + "_pct"];
     const name = exposureNames[category];
@@ -644,25 +654,32 @@ function renderSupply(exposure) {
     segment.style.flexGrow = Math.max(0, number(pct) || 0);
     segment.title = name + " · " + details;
     bar.append(segment);
-    legend.append(exposureKey(category, name, details));
+    legend.append(append(el("div", "supply-item " + category),
+      el("span", "supply-name", name), el("strong", "", percent(pct)),
+      el("span", "supply-amount", format(summary[key + "_btc"], compactBtc) + " BTC")));
   }
   byId("supply-map").replaceChildren(bar, legend);
   const foot = byId("exposure-snapshot");
-  foot.replaceChildren(el("span", "mono", "Block #" + format(exposure.snapshot_block)),
-    " · " + exposure.correction_note);
+  foot.replaceChildren(el("span", "mono", "Snapshot #" + format(exposure.snapshot_block)),
+    " · −150 BTC Genesis/BIP-30 adj.");
   foot.title = exposure.correction_note ?? "";
   foot.hidden = false;
 }
 
-function wealthRisk(value) {
+function shareCell(value, formatter = hundredths) {
+  const cell = el("td", "num share-cell", percent(value, formatter));
+  cell.style.setProperty("--share", Math.max(0, Math.min(100, number(value) || 0)) + "%");
+  return cell;
+}
+
+function exposureRiskCell(value) {
   const pct = number(value);
-  if (!Number.isFinite(pct)) return "";
-  const level = Math.max(0, Math.min(100, pct));
-  const lower = level < 50;
-  const from = lower ? "green" : "amber";
-  const to = lower ? "amber" : "red";
-  const toward = lower ? level * 2 : (level - 50) * 2;
-  return "color-mix(in srgb, var(--" + from + "-bg), var(--" + to + "-bg) " + toward + "%)";
+  const category = pct >= 50 ? "structural" : pct >= 25 ? "reuse" : "secure";
+  const fill = el("i", "swatch " + category);
+  fill.style.width = Math.max(0, Math.min(100, pct || 0)) + "%";
+  const track = append(el("span", "risk-track"), fill);
+  track.setAttribute("aria-hidden", "true");
+  return append(el("td", "num"), append(el("span", "risk-value"), track, percent(value)));
 }
 
 function renderHeatmap() {
@@ -670,18 +687,16 @@ function renderHeatmap() {
   if (!exposure) return;
   const container = byId("heatmap-table");
   const wealth = state.heatmapMode === "wealth";
-  const columns = wealth ? ["BTC Tier", "Exposed %", "Secure %", "Exposed BTC", "Exposed / Total Addrs.", "Share of Exposed BTC"]
+  const columns = wealth ? ["BTC Tier", "Exposed %", "Secure %", "Exposed BTC", "Exposed / Funded", "Share"]
     : ["Script", "Mechanism", "Exposed BTC", "% of Supply", "≥1 BTC Addresses", "Risk"];
   const entries = wealth ? exposure.wealth_heatmap : exposure.script_heatmap;
   const rows = (entries ?? []).map((entry) => {
     if (wealth) {
-      const exposed = el("td", "num", percent(entry.exposed_addr_pct));
-      exposed.style.backgroundColor = wealthRisk(entry.exposed_addr_pct);
-      return append(el("tr"), el("td", "num", entry.tier_btc ?? missing), exposed,
+      return append(el("tr"), el("td", "tier-label", entry.tier_btc ?? missing), exposureRiskCell(entry.exposed_addr_pct),
         el("td", "num", percent(entry.secure_addr_pct)),
         el("td", "num", format(entry.exposed_btc, hundredths)),
         el("td", "num", format(entry.exposed_addresses) + " / " + format(entry.network_addresses_est)),
-        el("td", "num", percent(entry.share_of_exposed_btc_pct)));
+        shareCell(entry.share_of_exposed_btc_pct));
     }
     const structural = /structural/i.test(entry.mechanism) || /^(P2PK|P2TR|P2MS)$/i.test(entry.script_type);
     const mechanism = badge(structural ? "Structural" : "Reuse", structural ? "break" : "watch");
@@ -692,7 +707,7 @@ function renderHeatmap() {
     return append(el("tr"), el("td", "mono", entry.script_type ?? missing),
       append(el("td"), mechanism),
       el("td", "num", format(entry.exposed_btc, hundredths)),
-      el("td", "num", percent(entry.supply_pct, precise ? decimal : hundredths)),
+      shareCell(entry.supply_pct, precise ? decimal : hundredths),
       el("td", "num", format(entry.ge1_addresses)),
       append(el("td"), badge(risk || missing, riskTone)));
   });
@@ -704,14 +719,32 @@ function renderHeatmap() {
 function renderHistorySummary(summary) {
   const ytd = number(summary.ytd_delta_exposed_pp);
   const signedPp = Number.isFinite(ytd) ? (ytd > 0 ? "+" : "") + hundredths.format(ytd) + " pp" : missing;
-  const foot = byId("history-summary");
-  foot.replaceChildren(
-    el("span", "", "Secure " + percent(summary.secure_pct) + " (" + format(summary.secure_btc, compactBtc) + " BTC)"),
-    el("span", "", "Exposed " + percent(summary.exposed_pct) + " (" + format(summary.exposed_btc, compactBtc) + " BTC)"),
-    el("span", "", "YTD " + format(summary.ytd_delta_exposed_btc, compactDelta).replace(/K$/, "k")
-      + " BTC (" + signedPp + ")"));
-  foot.hidden = false;
+  byId("history-summary").textContent = "Exposed YTD: " + deltaBtc(summary) + " BTC (" + signedPp + ")";
+  byId("copy-citation").disabled = false;
 }
+
+function snapshotCitation(exposure) {
+  const s = exposure.global_summary;
+  return "Crypto Canary (Exposure snapshot #" + format(exposure.snapshot_block) + ", " + exposure.snapshot_utc.slice(0, 10)
+    + ", v1.2): " + percent(s.secure_pct) + " Quantum-Safe (" + format(s.secure_btc, compactBtc) + " BTC), "
+    + percent(s.exposed_pct) + " Exposed (" + format(s.exposed_btc, compactBtc) + " BTC; "
+    + percent(s.exposed_reuse_pct) + " reuse, " + percent(s.exposed_structural_pct) + " structural; "
+    + deltaBtc(s) + " BTC YTD).";
+}
+
+let citationTimer;
+byId("copy-citation").addEventListener("click", async (event) => {
+  const control = event.currentTarget;
+  const citation = snapshotCitation(state.exposure);
+  try {
+    await navigator.clipboard.writeText(citation);
+    control.textContent = "Copied";
+    clearTimeout(citationTimer);
+    citationTimer = setTimeout(() => { control.textContent = "Copy citation"; }, 1800);
+  } catch {
+    window.prompt("Copy this snapshot citation", citation);
+  }
+});
 
 const historyMonth = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", year: "2-digit" });
 
@@ -739,81 +772,115 @@ function renderHistory() {
   const last = checkpoints.at(-1);
   const width = Math.max(260, container.clientWidth - 20);
   const left = 43;
-  const right = width - 13;
-  const top = 11;
-  const bottom = 174;
-  const values = checkpoints.flatMap((entry) => series.map(([key]) => number(entry[key + "_pct"]))).filter(Number.isFinite);
-  const low = zoom && values.length ? Math.min(90, Math.max(0, Math.floor(Math.min(...values) / 10) * 10)) : 0;
-  const high = zoom && values.length ? Math.min(100, Math.max(low + 10, Math.ceil(Math.max(...values) / 10) * 10)) : 100;
-  const step = zoom && high - low <= 50 ? 10 : 25;
+  const right = width - 108;
+  const top = 16;
+  const bottom = 192;
   const x = (entry) => left + (right - left) * (entry.date - first.date) / (last.date - first.date || 1);
-  const y = (value) => bottom - (bottom - top) * (value - low) / (high - low || 1);
+  const y = (pct) => bottom - (bottom - top) * pct / 100;
 
   const chart = svg("svg", {
-    viewBox: "0 0 " + width + " 211",
+    viewBox: "0 0 " + width + " 224",
     role: "group",
-    "aria-label": "Bitcoin supply exposure by checkpoint. Use arrow keys to inspect checkpoints."
+    "aria-label": "Bitcoin supply exposure by checkpoint. Use arrow keys to inspect checkpoints. Click or press Enter to pin or unpin."
   });
-  const ticks = [];
-  for (let value = low; value < high; value += step) ticks.push(value);
-  for (const value of [...ticks, high]) {
-    chart.append(svg("line", { class: "gridline", x1: left, x2: right, y1: y(value), y2: y(value) }),
+  for (const value of [0, 25, 50, 75, 100]) {
+    chart.append(svg("line", { class: value === 0 ? "baseline" : "gridline", x1: left, x2: right, y1: y(value), y2: y(value) }),
       svg("text", { x: left - 6, y: y(value) + 3, "text-anchor": "end" }, value + "%"));
   }
 
-  const tickCount = Math.min(width < 420 ? 3 : 5, checkpoints.length);
-  let previousTick;
-  for (let i = 0; i < tickCount; i++) {
-    const position = left + (right - left) * i / Math.max(1, tickCount - 1);
-    const nearest = checkpoints.reduce((best, entry) => Math.abs(x(entry) - position) < Math.abs(x(best) - position) ? entry : best);
-    if (nearest === previousTick) continue;
-    previousTick = nearest;
-    const axisX = x(nearest);
-    const anchor = nearest === first ? "start" : nearest === last ? "end" : "middle";
-    const year = zoom ? historyMonth.format(nearest.date) : new Date(nearest.date).getUTCFullYear();
-    chart.append(svg("line", { class: "gridline", x1: axisX, x2: axisX, y1: top, y2: bottom + 4 }),
-      svg("text", { x: axisX, y: bottom + 16, "text-anchor": anchor }, year),
-      svg("text", { x: axisX, y: bottom + 30, "text-anchor": anchor }, "#" + format(nearest.block_height)));
+  const startYear = new Date(first.date).getUTCFullYear();
+  const endYear = new Date(last.date).getUTCFullYear();
+  const axisDates = [first.date];
+  if (zoom) {
+    for (let year = startYear; year <= endYear; year++) {
+      for (const month of [0, 6]) {
+        const date = Date.UTC(year, month, 1);
+        if (date > first.date && date < last.date) axisDates.push(date);
+      }
+    }
+  } else {
+    for (let year = startYear + 4; year < endYear; year += 4) axisDates.push(Date.UTC(year, 0, 1));
+  }
+  if (first !== last) axisDates.push(last.date);
+  let previousX = -Infinity;
+  for (const date of axisDates) {
+    const axisX = x({ date });
+    const finalTick = date === last.date;
+    if (!finalTick && (axisX - previousX < 38 || right - axisX < 38)) continue;
+    const tick = zoom ? historyMonth.format(date) : new Date(date).getUTCFullYear();
+    chart.append(svg("line", { class: "baseline", x1: axisX, x2: axisX, y1: bottom, y2: bottom + 4 }),
+      svg("text", { x: axisX, y: bottom + 19, "text-anchor": "middle" }, tick));
+    previousX = axisX;
   }
 
+  const endpoints = [];
   for (const [key, name] of series) {
-    let drawing = false;
-    const path = checkpoints.map((entry) => {
+    const runs = [];
+    let points = [];
+    for (const entry of checkpoints) {
       const value = number(entry[key + "_pct"]);
-      const command = drawing ? "L" : "M";
-      drawing = Number.isFinite(value);
-      return drawing ? command + x(entry) + "," + y(value) : "";
-    }).join(" ");
-    chart.append(svg("path", { class: "history-line " + key, d: path }));
-    legend.append(exposureKey(key, name));
+      if (Number.isFinite(value)) {
+        points.push([x(entry), y(value)]);
+      } else if (points.length) {
+        runs.push(points);
+        points = [];
+      }
+    }
+    if (points.length) runs.push(points);
+    const paths = runs.map((run) => "M" + run.join(" L"));
+    if (key === "secure") {
+      const gradient = svg("linearGradient", { id: "secure-wash", x1: "0%", x2: "0%", y1: "0%", y2: "100%" });
+      gradient.append(svg("stop", { offset: "0%", "stop-color": "#0D6E57", "stop-opacity": 0.10 }),
+        svg("stop", { offset: "100%", "stop-color": "#0D6E57", "stop-opacity": 0 }));
+      chart.append(append(svg("defs"), gradient));
+      const area = runs.map((run, i) => paths[i] + " L" + run.at(-1)[0] + "," + bottom + " L" + run[0][0] + "," + bottom + " Z");
+      chart.append(svg("path", { d: area.join(" "), fill: "url(#secure-wash)" }));
+    }
+    chart.append(svg("path", { class: "history-line " + key, d: paths.join(" ") }));
+    const value = number(last[key + "_pct"]);
+    if (Number.isFinite(value)) endpoints.push({ key, name, value, endY: y(value), labelY: y(value) });
+    legend.append(exposureKey(key, name, Number.isFinite(value) ? value.toFixed(1) + "%" : missing));
+  }
+  endpoints.sort((a, b) => a.endY - b.endY);
+  if (endpoints.length === 2 && endpoints[1].endY - endpoints[0].endY < 16) {
+    const midpoint = Math.max(top + 8, Math.min(bottom - 8, (endpoints[0].endY + endpoints[1].endY) / 2));
+    endpoints[0].labelY = midpoint - 8;
+    endpoints[1].labelY = midpoint + 8;
+  }
+  for (const { key, name, value, endY, labelY } of endpoints) {
+    chart.append(svg("circle", { class: "endpoint " + key, cx: right, cy: endY, r: 3.2 }),
+      svg("text", { class: "end-label " + key, x: right + 8, y: labelY + 4 }, value.toFixed(1) + "% " + name));
   }
 
   const crosshair = svg("line", { class: "history-crosshair", y1: top, y2: bottom });
   const dots = series.map(([key]) => svg("circle", { class: "history-point " + key, r: 3 }));
   const target = svg("rect", { class: "history-target", x: left, y: top, width: right - left, height: bottom - top,
     tabindex: 0, role: "slider", "aria-label": "Historical checkpoint", "aria-valuemin": 1, "aria-valuemax": checkpoints.length });
+  target.append(svg("title", {}, "Click to pin or unpin a checkpoint. Use arrow keys to scrub."));
   chart.append(crosshair, ...dots, target);
-  const fields = ["Block", "Date", "Secure", "Exposed", "Exposed BTC", "Exposed Addresses"];
+  const fields = ["Checkpoint", ...series.map(([, name]) => name), "Exposed BTC", "Exposed Addrs"];
   const cells = fields.map(() => el("dd", "mono"));
+  series.forEach(([key], i) => cells[i + 1].classList.add(key));
   readout.replaceChildren(...fields.map((name, i) => append(el("div"), el("dt", "", name), cells[i])));
-  let selected = -1;
+  let selected;
   function show(index) {
-    if (selected === index) return;
     selected = index;
     const entry = checkpoints[index];
-    const block = "#" + format(entry.block_height);
-    const date = new Date(entry.date).toISOString().slice(0, 10) + (entry.date_basis === "halving_interpolated" ? " est." : "");
-    const data = [block, date, percent(entry.secure_pct), percent(entry.exposed_pct),
+    const date = entry.date_est + (entry.date_basis === "halving_interpolated" ? " est." : "");
+    const checkpoint = "Block #" + format(entry.block_height) + " · " + date;
+    const data = [checkpoint + (state.pinnedBlock === entry.block_height ? " (pinned)" : ""),
+      ...series.map(([key]) => percent(entry[key + "_pct"])),
       format(entry.exposed_btc, hundredths), format(entry.exposed_addresses)];
     cells.forEach((cell, i) => { cell.textContent = data[i]; });
     target.setAttribute("aria-valuenow", index + 1);
     target.setAttribute("aria-valuetext", fields.map((name, i) => name + " " + data[i]).join(", "));
     const position = x(entry);
+    crosshair.setAttribute("visibility", index === checkpoints.length - 1 && state.pinnedBlock == null ? "hidden" : "visible");
     crosshair.setAttribute("x1", position);
     crosshair.setAttribute("x2", position);
     dots.forEach((dot, i) => {
       const value = number(entry[series[i][0] + "_pct"]);
-      dot.setAttribute("visibility", Number.isFinite(value) ? "visible" : "hidden");
+      dot.setAttribute("visibility", Number.isFinite(value) && entry !== last ? "visible" : "hidden");
       dot.setAttribute("cx", position);
       if (Number.isFinite(value)) dot.setAttribute("cy", y(value));
     });
@@ -824,20 +891,43 @@ function renderHistory() {
     const closest = checkpoints.reduce((best, entry, i) => Math.abs(x(entry) - position) < Math.abs(x(checkpoints[best]) - position) ? i : best, 0);
     show(closest);
   }
-  target.addEventListener("pointermove", track);
-  target.addEventListener("pointerdown", track);
+  target.addEventListener("pointermove", (event) => {
+    if (state.pinnedBlock == null) track(event);
+  });
+  function togglePin() {
+    state.pinnedBlock = state.pinnedBlock == null ? checkpoints[selected].block_height : null;
+    show(selected);
+  }
+  target.addEventListener("click", (event) => {
+    if (state.pinnedBlock == null) track(event);
+    togglePin();
+  });
   target.addEventListener("pointerleave", () => {
-    if (document.activeElement !== target) show(checkpoints.length - 1);
+    if (state.pinnedBlock == null && document.activeElement !== target) show(checkpoints.length - 1);
   });
   target.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      togglePin();
+      return;
+    }
+    if (event.key === "Escape") {
+      state.pinnedBlock = null;
+      show(checkpoints.length - 1);
+      return;
+    }
     const next = { ArrowLeft: selected - 1, ArrowDown: selected - 1, ArrowRight: selected + 1,
       ArrowUp: selected + 1, Home: 0, End: checkpoints.length - 1 }[event.key];
     if (next == null) return;
     event.preventDefault();
-    show(Math.max(0, Math.min(checkpoints.length - 1, next)));
+    const index = Math.max(0, Math.min(checkpoints.length - 1, next));
+    if (state.pinnedBlock != null) state.pinnedBlock = checkpoints[index].block_height;
+    show(index);
   });
   container.replaceChildren(chart);
-  show(checkpoints.length - 1);
+  const pinned = checkpoints.findIndex((entry) => entry.block_height === state.pinnedBlock);
+  if (pinned < 0) state.pinnedBlock = null;
+  show(pinned < 0 ? checkpoints.length - 1 : pinned);
 }
 
 async function loadExposure() {
@@ -1312,8 +1402,6 @@ async function updatePush(enabled) {
   return result;
 }
 
-const themes = new Set(["swiss", "desk", "broadsheet", "slate"]);
-
 const walletVerdicts = new Map([
   ["SAFE_AT_REST", ["QUANTUM-SAFE AT REST", "clear"]],
   ["EXPOSED_REUSE", ["EXPOSED BY REUSE", "watch"]],
@@ -1328,7 +1416,7 @@ const walletSamples = new Map([
   ["btc-reused", "34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo"],
   ["eth-reused", "0xB3764761E297D6f121e79C32A65829Cd1dDb4D32"]
 ]);
-const walletScamWarning = "Never enter your seed phrase or sign a transaction on any site claiming to ‘quantum-upgrade’ your coins.";
+const walletScamWarning = 'Never enter a 12 or 24-word seed phrase or sign any "quantum-upgrade" transaction.';
 const walletInput = byId("wallet-address");
 let walletOperation;
 
@@ -1346,15 +1434,19 @@ function walletFormat(address) {
   return null;
 }
 
-function walletStatus(message) {
-  byId("wallet-status").textContent = message;
+function walletStatus(message, announceOnly = false) {
+  const status = byId("wallet-status");
+  status.classList.toggle("sr-only", announceOnly);
+  status.textContent = message;
 }
 
 function resetWalletCheck(clearAddress = false) {
   walletOperation?.abort();
   walletOperation = null;
-  if (clearAddress) walletInput.value = "";
-  updateWalletSubmit();
+  if (clearAddress) {
+    walletInput.value = "";
+    byId("wallet-live").checked = false;
+  }
   walletInput.removeAttribute("aria-invalid");
   walletStatus("");
   for (const id of ["wallet-result", "wallet-notices"]) {
@@ -1372,54 +1464,66 @@ function renderWalletCheck(result, address) {
   const displayBalance = balance == null ? null : balance + " " + chain;
   const keyStatus = result.is_contract ? "Review signers" : result.pubkey_exposed === true ? "Exposed" :
     result.pubkey_exposed === false ? "No exposure identified" : null;
-  const source = result.live_source === "local_index_only" ? "Local registry" : result.live_source;
-  const fields = [
-    ["Chain", chain], ["Script Type", result.script_type], ["Balance", displayBalance],
-    [chain === "ETH" ? "Nonce" : "Prior Outgoing Spends", chain === "ETH" ? result.nonce : result.outgoing_count],
-    ["Public Key Status", keyStatus], ["Verification Source", source]
-  ];
-  const telemetry = append(el("dl", "wallet-telemetry"), ...fields.map(([name, value]) =>
-    append(el("div"), el("dt", "", name), el("dd", "", value ?? "Unknown"))));
-  const explanation = append(el("section", "wallet-explanation"), el("h3", "", "What This Means"));
-  for (const message of [result.reassurance, result.why_summary]) {
-    if (typeof message === "string" && message) explanation.append(el("p", "", message));
+  const registrySource = result.live_source === "local_index_only";
+  const localOnly = registrySource && result.live_lookup_requires_approval;
+  let source = result.live_source;
+  if (registrySource) source = localOnly ? "Local registry" : "Local registry · live provider unavailable";
+  const unchecked = localOnly ? "Not queried (local check)" : "Unavailable";
+  const fields = [["Chain", chain], ["Script type", result.script_type],
+    [chain === "ETH" ? "Native ETH balance" : "Balance", displayBalance]];
+  if (chain === "ETH") {
+    let nonce = result.nonce;
+    if (nonce != null && !result.is_contract) {
+      nonce = "Nonce " + format(nonce) + (nonce === 0 ? " · No outgoing tx indicated" : " · Public key revealed by prior outgoing tx");
+    }
+    fields.push(["Account nonce", nonce]);
+  } else {
+    fields.push(["Prior outgoing spends", result.outgoing_count]);
   }
-  const container = byId("wallet-result");
-  container.replaceChildren(append(el("div", "wallet-verdict"), badge(verdict, style)), telemetry);
-  if (explanation.children.length > 1) container.append(explanation);
-
-  const options = el("ul");
-  for (const option of Array.isArray(result.options) ? result.options : []) {
-    if (typeof option?.title !== "string") continue;
+  fields.push(["Public key status", keyStatus ?? "Unverified"]);
+  const telemetry = append(el("dl", "wallet-telemetry"), ...fields.map(([name, value]) =>
+    append(el("div"), el("dt", "", name), el("dd", "", value ?? unchecked))));
+  const explanation = append(el("section", "wallet-explanation"), el("h3", "", "What This Means"));
+  for (const message of [result.why_summary, result.reassurance]) {
+    if (message) explanation.append(el("p", "", message));
+  }
+  const headline = {
+    SAFE_AT_REST: "No on-chain key exposure identified.",
+    EXPOSED_REUSE: "Prior spending revealed this address’s key or script.",
+    EXPOSED_INDEXED: "The registry records public key exposure.",
+    EXPOSED_STRUCTURAL: "Taproot outputs publish a key when funded.",
+    EMPTY_DO_NOT_REUSE: "This address has no remaining native balance.",
+    CONTRACT_CHECK_SIGNERS: "Review the accounts authorized to sign.",
+    UNKNOWN_OFFLINE: localOnly ? "Live activity has not been checked." : "Live activity could not be verified."
+  }[result.safety_status];
+  const header = append(el("div", "wallet-verdict"), badge(verdict, style), el("strong", "", headline),
+    el("span", "source-pill", source));
+  if (result.live_lookup_requires_approval) {
+    header.append(button("Run Live Check via " + walletProvider(chain), () => checkWalletAddress(address, true)));
+  }
+  const body = append(el("div", "wallet-diagnostics"), append(el("div"), telemetry, explanation));
+  const options = el("ol");
+  for (const option of result.options ?? []) {
+    if (!option?.title) continue;
     const item = append(el("li"), el("strong", "", option.title));
-    const detail = option.detail;
-    if (typeof detail === "string" && detail) item.append(el("p", "", detail));
+    if (option.detail) item.append(el("p", "", option.detail));
     options.append(item);
   }
   if (options.children.length) {
-    container.append(append(el("section", "wallet-options"), el("h3", "", "Your Practical Options"), options));
+    body.append(append(el("section", "wallet-options"), el("h3", "", "Practical Next Steps"), options));
   }
-  if (result.live_lookup_requires_approval) {
-    const provider = walletProvider(chain);
-    container.append(button("Run Live Check Now via " + provider, () => checkWalletAddress(address, true)));
-  }
+  const container = byId("wallet-result");
+  container.dataset.tone = style || "info";
+  container.replaceChildren(header, body);
   const notices = byId("wallet-notices");
-  notices.replaceChildren(el("p", "", result.scam_warning ?? walletScamWarning),
-    el("p", "", result.privacy_guarantee ?? "This checker keeps the address out of the URL and browser storage."));
+  notices.textContent = walletScamWarning;
   notices.hidden = false;
   container.hidden = false;
-  walletStatus(`Result ready · ${verdict}`);
+  walletStatus(verdict + ". " + headline + " Source: " + source, true);
 }
 
 function walletProvider(chain) {
   return chain === "BTC" ? "mempool.space" : "ethereum.publicnode.com";
-}
-
-function updateWalletSubmit() {
-  const shape = walletFormat(walletInput.value.trim());
-  byId("wallet-submit").textContent = byId("wallet-live").checked
-    ? (shape ? "Check via " + walletProvider(shape.chain) : "Run live check")
-    : "Run local check";
 }
 
 async function checkWalletAddress(address, live) {
@@ -1517,14 +1621,6 @@ async function connectWallet(chain) {
   await checkWalletAddress(address, live);
 }
 
-function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  for (const option of byId("theme").querySelectorAll("[data-mode]")) {
-    option.setAttribute("aria-pressed", String(option.dataset.mode === theme));
-  }
-  storageSet("canary-theme", theme);
-}
-
 function bindModes(group, render) {
   group.addEventListener("click", (event) => {
     const control = event.target.closest("[data-mode]");
@@ -1574,12 +1670,18 @@ byId("wallet-check").addEventListener("submit", (event) => {
 });
 byId("wallet-samples").addEventListener("click", (event) => {
   const sample = walletSamples.get(event.target.closest("[data-sample]")?.dataset.sample);
-  if (sample) checkWalletAddress(sample, false);
+  if (sample) {
+    byId("wallet-live").checked = false;
+    checkWalletAddress(sample, false);
+  }
 });
 byId("wallet-connect-eth").addEventListener("click", () => connectWallet("ETH"));
 byId("wallet-connect-btc").addEventListener("click", () => connectWallet("BTC"));
 byId("wallet-live").addEventListener("change", () => resetWalletCheck());
-walletInput.addEventListener("input", () => resetWalletCheck());
+walletInput.addEventListener("input", () => {
+  byId("wallet-live").checked = false;
+  resetWalletCheck();
+});
 byId("wallet-clear").addEventListener("click", () => {
   resetWalletCheck(true);
   walletStatus("Address and result cleared.");
@@ -1591,15 +1693,6 @@ byId("header-action").addEventListener("click", openAlerts);
 for (const close of document.querySelectorAll(".close-dialog")) {
   close.addEventListener("click", () => close.closest("dialog").close());
 }
-
-bindModes(byId("theme"), (theme) => {
-  applyTheme(theme);
-  const url = new URL(window.location.href);
-  if (url.searchParams.has("theme")) {
-    url.searchParams.set("theme", theme);
-    history.replaceState(history.state, "", url);
-  }
-});
 
 byId("filters").addEventListener("click", (event) => {
   const control = event.target.closest("[data-filter]");
@@ -1693,10 +1786,6 @@ byId("enable-push").addEventListener("change", async (event) => {
     await syncPushToggle();
   }
 });
-
-const requestedTheme = new URLSearchParams(window.location.search).get("theme");
-const storedTheme = storageGet("canary-theme");
-applyTheme(themes.has(requestedTheme) ? requestedTheme : themes.has(storedTheme) ? storedTheme : "swiss");
 
 function refreshEvents() {
   return loadEvents().catch(() => {
