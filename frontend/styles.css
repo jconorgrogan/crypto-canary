@@ -82,6 +82,7 @@ h1 { display: flex; align-items: center; gap: 8px; font-size: 14px; letter-spaci
 .tag { border: 0; background: #F1EFEA; font-weight: 500; letter-spacing: 0; white-space: normal; overflow-wrap: anywhere; }
 
 .workspace { grid-template-columns: minmax(0, 1fr); max-width: 1440px; margin: auto; padding: 20px 28px 48px; display: grid; gap: var(--gutter); }
+[role="tabpanel"] { scroll-margin-top: 72px; outline: none; }
 .panel { background: var(--panel); border: 1px solid var(--line); min-width: 0; }
 .flagship, .metrics { border-top: 2px solid var(--ink); }
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
