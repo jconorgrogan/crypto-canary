@@ -104,8 +104,9 @@ const state = {
   tiers: [],
   exposure: null,
   economicRiskMode: "all",
-  economicRiskPinnedCost: null,
-  economicRiskPriceMode: "auto",
+  economicRiskSelection: { unit: "usd", value: 25_000_000 },
+  economicRiskPinned: true,
+  economicRiskPriceMode: "snapshot",
   liveBtcUsd: null,
   livePriceSource: null,
   liveBlockSource: null,
@@ -1291,7 +1292,7 @@ function renderEconomicRiskPriceModes() {
       button.textContent = `Snapshot (${shortPrice(snapshot)})`;
     }
   }
-  byId("economic-risk-price").textContent = format(activeBtcUsd, wholeDollars);
+  byId("economic-risk-price").textContent = format(activeBtcUsd, usd);
   byId("economic-risk-price-label").textContent = priceLabel.replace(/ price$/, "");
 }
 
@@ -1327,222 +1328,391 @@ function renderEconomicRisk() {
   container.hidden = false;
   status.hidden = true;
   renderEconomicRiskChart();
-  const cliffIndex = risk.thresholds.findIndex((row) => row.min_btc === 50);
-  if (cliffIndex > 0 && risk.p2pk_50btc_cliff) {
-    const cliff = risk.thresholds[cliffIndex];
-    const added = cliff.all_btc - risk.thresholds[cliffIndex - 1].all_btc;
-    const note = byId("economic-risk-note");
-    note.textContent = "Addresses holding 50 to under 100 BTC add " + format(added, compactBtc)
-      + " BTC (" + format(added * activeBtcUsd, compactRiskUsd) + ") to the upper-bound total. The source gives the selected output type counts only for balances of at least 1 BTC.";
-    note.hidden = false;
-  }
 }
 
-// Illustrative cost bands shared by the chart readout and its price-scaled presets.
-const computeRegimes = [
-  { min: 500_000_000, tag: "Prototype", detail: "~1-2 keys/year on a prototype fault-tolerant quantum computer." },
-  { min: 50_000_000, tag: "~1 key/mo", detail: "~1 key/month on a $1B system, near the IonQ projection." },
-  { min: 5_000_000, tag: "~1 key/wk", detail: "~1 key/week on a $500M-$1B fault-tolerant system." },
-  { min: 1_500_000, tag: "~1 key/day", detail: "~1 key/day on a $500M-$1B fault-tolerant system." },
-  { min: 300_000, tag: "Several keys/day", detail: "Several keys/day with scaled fault-tolerant hardware." },
-  { min: 30_000, tag: "~10 min/key", detail: "~1 key/10 min at 6.9M qubits (Litinski), threatening pending transactions." },
-  { min: 0, tag: "<1 min/key", detail: "Sub-minute keys put pending spends and smaller exposed balances at risk." }
-];
+const economicRiskScriptLabels = {
+  P2PK: "Early public key", P2PKH: "Reused legacy key hash", P2WPKH: "Reused SegWit key hash",
+  P2TR: "Taproot", P2SH: "Reused script hash", P2WSH: "Reused SegWit script hash",
+  P2MS: "Bare multisig", OTHER: "Other scripts"
+};
+const economicRiskSingleTypes = new Set(["P2PK", "P2PKH", "P2WPKH", "P2TR"]);
+const economicRiskReuseTypes = new Set(["P2PKH", "P2WPKH", "P2SH", "P2WSH"]);
+const riskSatsPerBtc = 100_000_000;
+const riskCostLabel = (cost) => format(cost, compactRiskCost).replace(/K$/, "k");
+const riskMoney = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function computeRegimeForCost(costUsd) {
-  return computeRegimes.find((regime) => costUsd >= regime.min);
+// Convert the decimal spelling of a quote to an integer ratio before flooring.
+function economicRiskDecimalRatio(value) {
+  const [mantissa, exponent = "0"] = String(value).toLowerCase().split("e");
+  const [integer, fraction = ""] = mantissa.split(".");
+  const power = Number(exponent) - fraction.length;
+  const digits = BigInt(integer + fraction);
+  return power >= 0 ? [digits * 10n ** BigInt(power), 1n] : [digits, 10n ** BigInt(-power)];
+}
+
+function economicRiskCutoff(selection, price) {
+  if (selection.unit === "btc") return Math.round(selection.value * riskSatsPerBtc);
+  const [costNum, costDen] = economicRiskDecimalRatio(selection.value);
+  const [priceNum, priceDen] = economicRiskDecimalRatio(price);
+  return Number(costNum * priceDen * BigInt(riskSatsPerBtc) / (costDen * priceNum));
+}
+
+function economicRiskSamples(risk) {
+  const script = risk.script_curve;
+  if (script?.rows?.length) return script.rows.map(([cutoff, sats, counts]) => {
+    const total = (values, single) => values.reduce((sum, value, i) =>
+      sum + (!single || economicRiskSingleTypes.has(script.types[i]) ? value : 0), 0);
+    return { cutoff, sats, counts, all_btc: total(sats, false) / riskSatsPerBtc,
+      all_addresses: total(counts, false), single_key_btc: total(sats, true) / riskSatsPerBtc,
+      single_key_addresses: total(counts, true) };
+  });
+  return (risk.curve ?? []).map((row) => ({ ...row, cutoff: Math.round(row.min_btc * riskSatsPerBtc) }));
+}
+
+function economicRiskBounds(risk, samples, selection, price) {
+  const cutoff = economicRiskCutoff(selection, price);
+  const strict = Boolean(risk.script_curve?.rows?.length);
+  const empty = { all_btc: 0, all_addresses: 0, single_key_btc: 0, single_key_addresses: 0,
+    sats: risk.script_curve?.types.map(() => 0), counts: risk.script_curve?.types.map(() => 0) };
+  const floor = samples.at(-1);
+  if (cutoff < riskSatsPerBtc) {
+    return { lower: floor, upper: null, belowFloor: true };
+  }
+  // Legacy curve is inclusive; even at an equal cutoff only the next stricter row is confirmed.
+  const upperIndex = samples.findIndex((row) => row.cutoff <= cutoff);
+  const upper = samples[upperIndex] ?? floor;
+  if (strict && upper.cutoff === cutoff) return { lower: upper, upper };
+  const lower = samples[upperIndex - 1] ?? empty;
+  return { lower, upper };
+}
+
+function economicRiskExact(bounds, mode) {
+  return bounds.upper != null && bounds.lower[mode + "_addresses"] === bounds.upper[mode + "_addresses"]
+    && bounds.lower[mode + "_btc"] === bounds.upper[mode + "_btc"];
+}
+
+function economicRiskRange(bounds, mode, metric, formatter) {
+  const key = mode + "_" + metric;
+  const first = format(bounds.lower[key], formatter);
+  if (economicRiskExact(bounds, mode)) return first;
+  if (!bounds.upper) return "At least " + first;
+  return first + "–" + format(bounds.upper[key], formatter);
+}
+
+function economicRiskCliff(risk, samples) {
+  if (!risk.script_curve) return null;
+  const inclusive50 = samples.find((row) => row.cutoff === 50 * riskSatsPerBtc - 1);
+  const inclusive501 = samples.find((row) => row.cutoff === 50.1 * riskSatsPerBtc - 1);
+  if (!inclusive50 || !inclusive501) return null;
+  return { btc: inclusive50.all_btc - inclusive501.all_btc,
+    addresses: inclusive50.all_addresses - inclusive501.all_addresses,
+    singleAddresses: inclusive50.single_key_addresses - inclusive501.single_key_addresses,
+    singleBtc: inclusive50.single_key_btc - inclusive501.single_key_btc,
+    exact50: inclusive50.all_addresses - samples.find((row) => row.cutoff === 50 * riskSatsPerBtc).all_addresses,
+    near50: inclusive50.all_addresses - samples.find((row) => row.cutoff === 5_000_010_000).all_addresses };
+}
+
+function economicRiskBar(parts, labelText) {
+  const bar = el("div", "economic-risk-split");
+  bar.setAttribute("role", "img");
+  bar.setAttribute("aria-label", labelText);
+  for (const [value, className] of parts) {
+    const segment = el("span", className);
+    segment.style.flexGrow = Math.max(0, value);
+    bar.append(segment);
+  }
+  return bar;
+}
+
+function renderEconomicRiskComposition(risk, bounds, cost, price, mode) {
+  const composition = byId("economic-risk-composition");
+  const profit = byId("economic-risk-profit");
+  const confirmed = bounds.lower;
+  const exact = economicRiskExact(bounds, mode);
+  const btc = confirmed[mode + "_btc"];
+  const addresses = confirmed[mode + "_addresses"];
+  const qualifier = exact ? "" : "At least ";
+  composition.hidden = !risk.script_curve;
+  byId("economic-risk-composition-title").textContent = "Who is exposed at " + riskCostLabel(cost) + " per key?";
+  if (risk.script_curve) {
+    const all = confirmed.all_btc;
+    const single = confirmed.single_key_btc;
+    const scriptDependent = all - single;
+    const share = (value, total) => total ? 100 * value / total : 0;
+    const split = economicRiskBar([[single, "economic-risk-key-fill"], [scriptDependent, "economic-risk-script-fill"]],
+      "Single-key " + percent(share(single, all)) + ", script-dependent " + percent(share(scriptDependent, all)));
+    const legend = append(el("div", "economic-risk-split-labels"),
+      el("span", "", "Single-key " + percent(share(single, all))),
+      el("span", "", "Script-dependent " + percent(share(scriptDependent, all))));
+    const records = risk.script_curve.types.map((type, i) => ({ type, btc: confirmed.sats[i] / riskSatsPerBtc }))
+      .filter((row) => row.btc > 0 && (mode === "all" || economicRiskSingleTypes.has(row.type)))
+      .sort((a, b) => b.btc - a.btc);
+    const bars = el("div", "economic-risk-script-list");
+    for (const row of records) {
+      const proportion = share(row.btc, btc);
+      const fill = el("i", economicRiskSingleTypes.has(row.type) ? "economic-risk-key-fill" : "economic-risk-script-fill");
+      fill.style.width = proportion + "%";
+      bars.append(append(el("div", "economic-risk-script-row"),
+        append(el("div", "economic-risk-script-label"), el("span", "", economicRiskScriptLabels[row.type] + " · " + row.type),
+          el("span", "mono", format(row.btc) + " BTC · " + percent(proportion))),
+        append(el("div", "economic-risk-script-track"), fill)));
+    }
+    const reused = records.filter((row) => economicRiskReuseTypes.has(row.type)).reduce((sum, row) => sum + row.btc, 0);
+    const early = records.find((row) => row.type === "P2PK")?.btc ?? 0;
+    const takeaway = btc === 0 ? "No qualifying balance confirmed at this cutoff."
+      : early / btc >= .1 ? "Early P2PK concentration accounts for " + percent(share(early, btc)) + " of this BTC."
+        : "Reused address types hold " + percent(share(reused, btc)) + " of this BTC.";
+    composition.replaceChildren(el("p", "economic-risk-context",
+      economicRiskExact(bounds, "all") ? "All-exposed spending-rule split (P2SH/P2WSH and other scripts)" : "Confirmed portion · all-exposed spending-rule split (P2SH/P2WSH and other scripts)"),
+      split, legend, el("p", "economic-risk-context", mode === "all" ? "All exposed by script type" : "Single-key group by script type"),
+      bars, el("p", "economic-risk-takeaway", takeaway));
+  } else {
+    composition.replaceChildren();
+  }
+  const gross = btc * price;
+  const spend = addresses * cost;
+  const net = gross - spend;
+  const values = append(el("dl", "economic-risk-profit-values"), ...[
+    ["Gross value", gross], ["Modeled spend", spend], ["Modeled net", net]
+  ].map(([label, amount]) => {
+    const value = el("dd", label === "Modeled net" ? "economic-risk-net" : "", (exact ? "" : "≥ ") + format(amount, riskMoney));
+    value.title = qualifier + format(amount, usd);
+    return append(el("div"), el("dt", "", label), value);
+  }));
+  profit.replaceChildren(el("h3", "", "Modeled profit"), el("p", "economic-risk-context", exact ? "Before fees and other costs" : "Confirmed portion · " + qualifier.toLowerCase() + "this much net"),
+    economicRiskBar([[spend, "economic-risk-spend-fill"], [net, "economic-risk-net-fill"]],
+      "Modeled key-breaking spend " + format(spend, usd) + ", modeled net " + format(net, usd)),
+    values, el("p", "economic-risk-profit-note", mode === "all" ? "Assumes one break per address. Some scripts require multiple signatures; keys are not deduplicated."
+      : "Assumes one break per qualifying single-key address. Keys are not deduplicated."));
+  if (!risk.script_curve) profit.append(el("p", "economic-risk-profit-note", "Coarse balance tiers only; script composition unavailable."));
+}
+
+function renderEconomicRiskCompute(cost) {
+  const minutes = cost / 100_000_000 * 365 * 24 * 60;
+  const duration = minutes >= 365 * 24 * 60 ? format(minutes / (365 * 24 * 60), hundredths) + " years"
+    : minutes >= 24 * 60 ? format(minutes / (24 * 60)) + " days"
+      : minutes >= 60 ? format(minutes / 60, hundredths) + " hours" : format(minutes) + " min";
+  byId("economic-risk-compute").textContent = riskCostLabel(cost) + "/key ≈ " + duration + "/key · " + format(100_000_000 / cost, hundredths) + " keys/year";
+  const position = (time) => Math.max(0, Math.min(100, 100 * Math.log(time / 10) / Math.log(365 * 24 * 60 / 10)));
+  const marker = (time, text, className = "") => {
+    const dot = el("span", "compute-marker " + className);
+    dot.style.left = position(time) + "%";
+    dot.title = text;
+    return dot;
+  };
+  const row = (label, marks) => append(el("div", "compute-scale-row"), el("span", "compute-scale-label", label),
+    append(el("div", "compute-track"), ...marks));
+  const ticks = el("div", "compute-ticks");
+  for (const [time, name] of [[10, "10 min"], [60, "1 hr"], [1440, "1 day"], [43200, "1 mo"], [525600, "1 yr"]]) {
+    const tick = el("span", "", name);
+    tick.style.left = position(time) + "%";
+    ticks.append(tick);
+  }
+  byId("economic-risk-compute-scale").replaceChildren(
+    append(el("div", "compute-scale-row"), el("span", "compute-scale-label", "Time per key"), ticks),
+    row(minutes > 525600 ? "Selected · >1 yr" : minutes < 10 ? "Selected · <10 min" : "Selected cost",
+      [marker(minutes, duration, "compute-selected-marker")]),
+    row("Google · minutes", [marker(10, "Minutes (at or below scale)")] ),
+    row("Litinski · ~10 min", [marker(10, "~10 min")]),
+    row("Webber · 10m / 1h / 1d", [marker(10, "10 min"), marker(60, "1 hour"), marker(1440, "1 day")]),
+    row("IonQ · 25.7 days", [marker(25.7 * 1440, "25.7 days")]));
 }
 
 function renderEconomicRiskChart() {
   const risk = state.exposure?.economic_risk;
   const visual = byId("economic-risk-visual");
-  const curve = risk?.curve ?? [];
-  visual.hidden = !curve.length;
-  if (!curve.length) return;
+  const samples = risk ? economicRiskSamples(risk) : [];
+  visual.hidden = !samples.length;
+  if (!samples.length) return;
   const container = byId("economic-risk-chart");
   const width = container.clientWidth;
   if (width < 140) return;
-  const height = 265;
-  const left = 54;
-  const right = width - 58;
-  const top = 28;
-  const bottom = 226;
-  const { activeBtcUsd: price, priceLabel } = economicRiskPrice();
-  const scaleCost = (point) => point.min_btc * price;
-  const last = curve.length - 1;
-  const lowCost = scaleCost(curve[last]);
-  const scale = price / risk.btc_usd_reference;
-  const highCost = Math.max(10_000_000_000 * scale, scaleCost(curve[0]));
-  const highLog = Math.log10(highCost);
-  const logSpan = highLog - Math.log10(lowCost);
-  const maxBtc = Math.max(8_000_000, Math.ceil(curve[last].all_btc / 2_000_000) * 2_000_000);
-  const x = (cost) => left + (right - left) * (highLog - Math.log10(cost)) / logSpan;
-  const y = (btc) => bottom - (bottom - top) * btc / maxBtc;
-  const costLabel = (cost) => format(cost, compactRiskCost).replace(/K$/, "k");
-  const positions = curve.map((point) => x(scaleCost(point)));
-  const singleKeyMode = state.economicRiskMode === "single_key";
-  visual.classList.toggle("is-single-key", singleKeyMode);
-  const chart = svg("svg", { viewBox: `0 0 ${width} ${height}`, role: "group",
-    "aria-label": "Exposed Bitcoin above each assumed cost per key",
-    "aria-describedby": "economic-risk-caption" });
+  const points = samples.filter((row) => row.cutoff >= riskSatsPerBtc);
+  const { activeBtcUsd: price } = economicRiskPrice();
+  const mode = state.economicRiskMode;
+  const readout = byId("economic-risk-readout");
+  if (readout.economicRiskMode !== mode) {
+    const allCell = byId("economic-risk-all"), singleCell = byId("economic-risk-single");
+    readout.append(mode === "all" ? allCell : singleCell, byId("economic-risk-addresses"), mode === "all" ? singleCell : allCell);
+    readout.economicRiskMode = mode;
+  }
+  const mobile = width < 500;
+  const height = mobile ? 300 : 320;
+  const left = 36, right = width - 24, top = 30, bottom = height - 52;
+  const lowCost = price;
+  const highCost = points[0].cutoff / riskSatsPerBtc * price;
+  const highLog = Math.log10(highCost), logSpan = highLog - Math.log10(lowCost);
+  const x = (cost) => left + (right - left) * Math.max(0, Math.min(1, (highLog - Math.log10(cost)) / logSpan));
+  const y = (btc) => bottom - (bottom - top) * btc / 8_000_000;
+  const positions = points.map((point) => x(point.cutoff / riskSatsPerBtc * price));
+  const last = points.length - 1;
+  const nearestX = (position) => positions.reduce((best, point, index) =>
+    Math.abs(point - position) < Math.abs(positions[best] - position) ? index : best, 0);
+  const selectionFor = (index) => ({ unit: "btc", value: points[index].cutoff / riskSatsPerBtc });
+  const costFor = (selection) => selection.unit === "usd" ? selection.value : selection.value * price;
+  const cliff = economicRiskCliff(risk, samples);
+  const cliffSummary = byId("economic-risk-cliff-summary");
+  cliffSummary.hidden = !cliff || !mobile;
+  const cliffText = cliff ? "+" + format(cliff.btc, compactBtc) + " BTC · " + format(cliff.addresses) + " addresses" : "";
+  const cliffCost = format(50 * price, usd);
+  if (cliff) cliffSummary.textContent = "50 BTC Satoshi cliff (" + cliffCost + ") · " + cliffText + " in the [50, 50.1) BTC band";
+  const note = byId("economic-risk-note");
+  note.hidden = !cliff;
+  if (cliff) note.textContent = "The [50, 50.1) BTC band adds " + cliffText.slice(1) + ". Early P2PK concentration: "
+    + format(cliff.singleAddresses) + " single-key addresses hold " + format(cliff.singleBtc)
+    + " BTC. " + format(cliff.exact50) + " addresses hold exactly 50 BTC; " + format(cliff.near50)
+    + " hold 50 to 50.0001 BTC inclusive. Script type and balance do not identify owners. "
+    + "The broader P2PK census uses 49.9–50.1 BTC inclusive.";
 
-  chart.append(svg("text", { class: "risk-axis-title", x: left, y: 16 }, "BTC above cutoff"),
-    svg("text", { class: "risk-axis-title", x: right, y: 16, "text-anchor": "end" }, "Value at " + priceLabel));
-  for (let value = 0; value <= maxBtc; value += maxBtc / 4) {
-    const axisY = y(value);
-    chart.append(svg("line", { class: value === 0 ? "baseline" : "gridline", x1: left, x2: right, y1: axisY, y2: axisY }),
-      svg("text", { x: left - 8, y: axisY + 3, "text-anchor": "end" }, value ? value / 1_000_000 + "M" : "0"));
+  // Reuse the SVG slider on price, coverage and width changes to preserve keyboard focus.
+  if (!container.economicRiskChart) {
+    const root = svg("svg", { role: "group", "aria-label": "Exposed BTC by cost per key", "aria-describedby": "economic-risk-caption" });
+    const plot = svg("g");
+    const crosshair = svg("line", { class: "economic-risk-crosshair" });
+    const thumb = svg("circle", { class: "economic-risk-thumb", r: 7 });
+    const target = svg("rect", { class: "economic-risk-target", tabindex: 0, role: "slider",
+      "aria-label": "Cost to break one key", "aria-valuemin": 1 });
+    root.append(plot, crosshair, thumb, target);
+    container.economicRiskChart = { root, plot, crosshair, thumb, target };
+    container.replaceChildren(root);
   }
-  const desiredStep = maxBtc * price / 4;
-  const magnitude = 10 ** Math.floor(Math.log10(desiredStep));
-  const usdStep = [1, 2, 2.5, 5, 10].map((n) => n * magnitude).find((n) => n >= desiredStep);
-  for (let value = 0; value <= maxBtc * price; value += usdStep) {
-    const axisY = y(value / price);
-    if (axisY < top) continue;
-    chart.append(svg("line", { class: "baseline", x1: right, x2: right + 4, y1: axisY, y2: axisY }),
-      svg("text", { x: right + 8, y: axisY + 3 }, costLabel(value)));
+  const { root, plot, crosshair, thumb, target } = container.economicRiskChart;
+  root.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  root.setAttribute("height", height);
+  root.setAttribute("class", mode === "single_key" ? "economic-risk-single-mode" : "");
+  plot.replaceChildren(svg("rect", { x: left, y: top, width: right - left, height: bottom - top, fill: "#ffffff" }),
+    svg("text", { x: left, y: 16, class: "economic-risk-axis-title" }, "BTC above cutoff"));
+  for (let value = 0; value <= 8_000_000; value += 2_000_000) {
+    plot.append(svg("line", { class: value === 0 ? "baseline" : "gridline", x1: left, x2: right, y1: y(value), y2: y(value) }),
+      svg("text", { x: left - 7, y: y(value) + 4, "text-anchor": "end" }, value ? value / 1_000_000 + "M" : "0"));
   }
-  for (const axisX of [left, right]) {
-    chart.append(svg("line", { class: "baseline", x1: axisX, x2: axisX, y1: top, y2: bottom }));
-  }
-
-  let previousLabelX = -Infinity;
-  for (const cost of [10_000_000_000, 1_000_000_000, 100_000_000, 10_000_000, 1_000_000, 100_000].map((cost) => cost * scale).concat(lowCost)) {
-    if (cost < lowCost) continue;
+  const axisCosts = [highCost, ...[1e9, 1e8, 1e7, 1e6, 1e5].filter((cost) => cost < highCost && cost > lowCost), lowCost];
+  let previousX = -Infinity;
+  for (const cost of axisCosts) {
     const axisX = x(cost);
-    chart.append(svg("line", { class: "gridline", x1: axisX, x2: axisX, y1: top, y2: bottom }),
-      svg("line", { class: "baseline", x1: axisX, x2: axisX, y1: bottom, y2: bottom + 4 }));
-    const end = cost === lowCost;
-    if (axisX - previousLabelX < (end ? 45 : 38)) continue;
-    chart.append(svg("text", { x: axisX, y: bottom + 18, "text-anchor": "middle" }, costLabel(cost)));
-    previousLabelX = axisX;
+    if (cost !== lowCost && (axisX - previousX < (mobile ? 75 : 60) || right - axisX < 52)) continue;
+    plot.append(svg("line", { x1: axisX, x2: axisX, y1: bottom, y2: bottom + 4, class: "baseline" }),
+      svg("text", { x: axisX, y: bottom + 24, "text-anchor": cost === lowCost ? "end" : cost === highCost ? "start" : "middle" }, riskCostLabel(cost)));
+    previousX = axisX;
   }
-
-  const gradient = svg("linearGradient", { id: "economic-risk-wash", x1: "0%", x2: "0%", y1: "0%", y2: "100%" });
-  gradient.append(svg("stop", { offset: "0%", "stop-color": "#C82829", "stop-opacity": .09 }),
-    svg("stop", { offset: "100%", "stop-color": "#C82829", "stop-opacity": 0 }));
-  const line = (key) => "M" + curve.map((point, index) => `${positions[index]},${y(point[key])}`).join(" L");
-  const allPath = line("all_btc");
-  chart.append(append(svg("defs"), gradient),
-    svg("path", { class: "risk-wash", d: `${allPath} L${right},${bottom} L${positions[0]},${bottom} Z`, fill: "url(#economic-risk-wash)" }));
-
-  const cliffIndex = curve.findIndex((point) => point.min_btc === 50);
-  const cliff = risk.cliff_50btc;
-  const cliffX = positions[cliffIndex];
-  if (cliff && cliffIndex >= 0) {
-    chart.append(svg("line", { class: "risk-cliff-marker", x1: cliffX, x2: cliffX, y1: top, y2: bottom }));
-  }
-  chart.append(svg("path", { class: "risk-line risk-all", d: allPath }),
-    svg("path", { class: "risk-line risk-single-key", d: line("single_key_btc") }));
-
-  const crosshair = svg("line", { class: "history-crosshair", y1: top, y2: bottom });
-  const allDot = svg("circle", { class: "risk-dot risk-all", r: 4.5 });
-  const singleDot = svg("circle", { class: "risk-dot risk-single-key", r: 3 });
-  chart.append(crosshair, allDot, singleDot);
-  if (cliff && cliffIndex >= 0) {
-    const delta = `+${format(cliff.cliff_delta_btc, compactBtc)} BTC / +${costLabel(cliff.cliff_delta_btc * price)}`;
-    const compact = cliffX - left < 240;
-    const badgeWidth = compact ? 116 : 219;
-    const badgeHeight = compact ? 33 : 23;
-    const badgeX = Math.max(left + 3, cliffX - badgeWidth - 8);
-    const badgeY = top + 7;
-    const text = svg("text", { class: "risk-cliff-label", x: badgeX + 8, y: badgeY + 15 },
-      compact ? "50 BTC cutoff" : `50.1 to 50 BTC adds ${delta}`);
-    if (compact) text.append(svg("tspan", { x: badgeX + 8, dy: 12 }, delta));
-    chart.append(svg("line", { class: "risk-cliff-marker", x1: Math.min(badgeX + badgeWidth, cliffX), x2: cliffX,
-      y1: badgeY + badgeHeight / 2, y2: badgeY + badgeHeight / 2 }),
-    svg("rect", { class: "risk-cliff-badge", x: badgeX, y: badgeY, width: badgeWidth, height: badgeHeight, rx: 3 }), text);
-  }
-
-  const target = svg("rect", { class: "history-target risk-target", x: left, y: top, width: right - left, height: bottom - top,
-    tabindex: 0, role: "slider", "aria-label": "Cracking cost milestone", "aria-valuemin": 1, "aria-valuemax": curve.length });
-  chart.append(target);
-  const pin = byId("economic-risk-pin");
-  const costCell = byId("economic-risk-cost");
-  const allCell = byId("economic-risk-all");
-  const singleCell = byId("economic-risk-single");
-  const addressCell = byId("economic-risk-addresses");
-  const computeCell = byId("economic-risk-compute");
-  const presets = Array.from(byId("economic-risk-controls").querySelectorAll("button"), (control) => ({
-    control,
-    index: curve.findIndex((point) => point.cost_usd === Number(control.dataset.costUsd) || point.min_btc === Number(control.dataset.minBtc))
-  }));
-  let selected;
-  function show(index) {
-    if (selected === index) return;
-    selected = index;
-    const point = curve[index];
-    const scaledUsd = scaleCost(point);
-    const cost = `${costLabel(scaledUsd)} (${format(point.min_btc, decimal)} BTC)`;
-    const amount = (key) => `${format(point[key + "_btc"], hundredths)} BTC · ${format(point[key + "_btc"] * price, compactRiskUsd)} (${percent(point[key + "_supply_pct"])} of BTC)`;
-    costCell.textContent = cost;
-    computeCell.textContent = computeRegimeForCost(scaledUsd).detail;
-    if (index === cliffIndex && cliff) computeCell.textContent += " 50 BTC cliff (+" + format(cliff.cliff_delta_btc, compactBtc) + " BTC).";
-    allCell.textContent = amount("all");
-    singleCell.textContent = amount("single_key");
-    addressCell.textContent = `${format(point.all_addresses)} all · ${format(point.single_key_addresses)} single-key`;
-    costCell.title = format(scaleCost(point), usd) + " per key";
-    target.setAttribute("aria-valuenow", index + 1);
-    target.setAttribute("aria-valuetext", `${cost}. All exposed ${allCell.textContent}. Single-key only ${singleCell.textContent}. Addresses ${addressCell.textContent}.`);
-    crosshair.setAttribute("x1", positions[index]);
-    crosshair.setAttribute("x2", positions[index]);
-    allDot.setAttribute("cx", positions[index]);
-    allDot.setAttribute("cy", y(point.all_btc));
-    singleDot.setAttribute("cx", positions[index]);
-    singleDot.setAttribute("cy", y(point.single_key_btc));
-  }
-  function select(index, pinned) {
-    state.economicRiskPinnedCost = pinned ? curve[index].cost_usd : null;
-    show(index);
-    pin.textContent = pinned ? "Unpin" : "Pin";
-    pin.setAttribute("aria-pressed", String(pinned));
-    for (const preset of presets) preset.control.setAttribute("aria-pressed", String(pinned && preset.index === index));
-  }
-  function nearest(event) {
-    const bounds = target.getBoundingClientRect();
-    const position = left + (event.clientX - bounds.left) * (right - left) / bounds.width;
-    return positions.reduce((best, point, index) => Math.abs(point - position) < Math.abs(positions[best] - position) ? index : best, 0);
-  }
-  for (const { control, index } of presets) {
-    control.disabled = index < 0;
-    control.onclick = () => select(index, true);
-    if (index >= 0) {
-      const point = curve[index];
-      const cost = scaleCost(point);
-      const formatted = costLabel(cost);
-      const tag = " · " + computeRegimeForCost(cost).tag;
-      control.textContent = (control.dataset.minBtc ? `${point.min_btc} BTC (${formatted})` : formatted) + tag;
+  plot.append(svg("text", { x: (left + right) / 2, y: height - 8, "text-anchor": "middle", class: "economic-risk-axis-title" }, "Cost to break one key"));
+  const hatch = svg("pattern", { id: "economic-risk-hatch", width: 7, height: 7, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
+  hatch.append(svg("rect", { width: 7, height: 7, fill: "#fdf1d9" }),
+    svg("line", { x1: 0, x2: 0, y1: 0, y2: 7, stroke: "#d97706", "stroke-opacity": .55, "stroke-width": 2 }));
+  plot.append(append(svg("defs"), hatch));
+  const stepped = (key) => points.map((point, i) => i ? `H${positions[i]} V${y(point[key])}` : `M${positions[i]},${y(point[key])}`).join(" ");
+  const single = stepped("single_key_btc"), all = stepped("all_btc");
+  const reverseSingle = points.slice(0, -1).map((_, i) => {
+    const j = last - i - 1;
+    return `V${y(points[j].single_key_btc)} H${positions[j]}`;
+  }).join(" ");
+  plot.append(svg("path", { d: single + ` L${right},${bottom} L${left},${bottom} Z`, fill: "#e7e7e3" }),
+    svg("path", { class: "economic-risk-band", d: all + ` L${right},${y(points[last].single_key_btc)} ` + reverseSingle + " Z", fill: "url(#economic-risk-hatch)" }),
+    svg("path", { class: "economic-risk-all-line", d: all }),
+    svg("path", { class: "economic-risk-key-line", d: single }),
+    svg("text", { class: "economic-risk-direct-label", x: right - 5, y: y(points[last].all_btc) - 7, "text-anchor": "end" }, "All exposed"),
+    svg("text", { class: "economic-risk-direct-label", x: right - 5, y: y(points[last].single_key_btc) + 15, "text-anchor": "end" }, "Single-key"));
+  const presetX = x(25_000_000);
+  plot.append(svg("line", { x1: presetX, x2: presetX, y1: bottom - 12, y2: bottom, stroke: "#161616", "stroke-width": 2 }),
+    svg("text", { x: presetX, y: bottom - 17, "text-anchor": "middle", class: "economic-risk-direct-label" }, "$25M"));
+  if (cliff) {
+    const cliffX = x(50 * price);
+    plot.append(svg("line", { x1: cliffX, x2: cliffX, y1: top, y2: bottom, class: "economic-risk-cliff-marker" }));
+    if (!mobile) {
+      const labelX = Math.max(left + 4, cliffX - 14);
+      plot.append(svg("line", { x1: labelX, x2: cliffX, y1: top + 9, y2: top + 9, class: "economic-risk-cliff-marker" }),
+        svg("text", { x: labelX - 4, y: top + 5, "text-anchor": "end", class: "economic-risk-cliff-label" }, "50 BTC Satoshi cliff"),
+        svg("text", { x: labelX - 4, y: top + 20, "text-anchor": "end", class: "economic-risk-cliff-label" }, cliffText),
+        svg("text", { x: labelX - 4, y: top + 35, "text-anchor": "end", class: "economic-risk-cliff-label" }, cliffCost),
+        svg("text", { x: labelX - 4, y: top + 50, "text-anchor": "end", class: "economic-risk-cliff-label" }, "[50, 50.1) BTC band"));
     }
   }
-  pin.onclick = () => select(selected, state.economicRiskPinnedCost == null);
-  target.addEventListener("pointermove", (event) => {
-    if (state.economicRiskPinnedCost == null) show(nearest(event));
-  });
-  target.addEventListener("pointerleave", () => {
-    if (state.economicRiskPinnedCost == null && document.activeElement !== target) show(last);
-  });
-  target.addEventListener("blur", () => {
-    if (state.economicRiskPinnedCost == null) show(last);
-  });
-  target.addEventListener("click", (event) => {
-    const pinning = state.economicRiskPinnedCost == null;
-    select(pinning ? nearest(event) : selected, pinning);
-  });
-  target.addEventListener("keydown", (event) => {
-    const pinned = state.economicRiskPinnedCost != null;
-    const next = { ArrowLeft: selected - 1, ArrowDown: selected - 1, ArrowRight: selected + 1,
-      ArrowUp: selected + 1, Home: 0, End: last, Escape: last, Enter: selected, " ": selected }[event.key];
-    if (next == null) return;
+  for (const [name, value] of Object.entries({ x: left, y: top, width: right - left, height: bottom - top + 44,
+    "aria-valuemax": points.length })) target.setAttribute(name, value);
+  crosshair.setAttribute("y1", top);
+  crosshair.setAttribute("y2", bottom);
+  thumb.setAttribute("cy", bottom);
+  const controls = Array.from(byId("economic-risk-controls").querySelectorAll("button"));
+  const controlSelection = (control) => control.dataset.costUsd ? { unit: "usd", value: Number(control.dataset.costUsd) }
+    : { unit: "btc", value: Number(control.dataset.minBtc) };
+  const sameSelection = (a, b) => a.unit === b.unit && a.value === b.value;
+  const pin = byId("economic-risk-pin");
+  let shown = state.economicRiskSelection;
+  function show(selection, announce = true) {
+    shown = selection;
+    const cost = costFor(selection);
+    const bounds = economicRiskBounds(risk, samples, selection, price);
+    const costText = selection.unit === "btc" ? format(selection.value, decimal) + " BTC (" + riskCostLabel(cost) + ")" : riskCostLabel(cost);
+    const amount = (coverage) => economicRiskRange(bounds, coverage, "btc", compactBtc) + " BTC";
+    const count = (coverage) => economicRiskRange(bounds, coverage, "addresses", whole) + " addresses";
+    for (const [coverage, name, id] of [["all", "All exposed", "economic-risk-all"], ["single_key", "Single-key", "economic-risk-single"]]) {
+      const cell = byId(id);
+      cell.className = coverage === mode ? "economic-risk-hero" : "economic-risk-secondary";
+      cell.textContent = coverage === mode ? amount(coverage) : name + ": " + amount(coverage) + " across " + count(coverage);
+      cell.title = economicRiskRange(bounds, coverage, "btc", hundredths) + " BTC";
+    }
+    byId("economic-risk-cost").textContent = costText + " per key";
+    byId("economic-risk-cost").title = format(cost, usd) + " per key";
+    byId("economic-risk-addresses").textContent = count(mode) + (mode === "all" ? " · All exposed (upper-bound spending model)" : " · Single-key only");
+    byId("economic-risk-caption").textContent = bounds.belowFloor ? "Below the 1 BTC data floor · measured cohort is a lower bound"
+      : economicRiskExact(bounds, mode) ? "Measured balance cutoffs · confirmed totals held between samples"
+        : "Measured balance cutoffs · range between neighboring samples";
+    const position = x(cost);
+    crosshair.setAttribute("x1", position);
+    crosshair.setAttribute("x2", position);
+    thumb.setAttribute("cx", position);
+    if (announce) {
+      target.setAttribute("aria-valuenow", nearestX(position) + 1);
+      target.setAttribute("aria-valuetext", costText + " per key, " + amount(mode) + ", " + count(mode));
+    }
+    renderEconomicRiskComposition(risk, bounds, cost, price, mode);
+    renderEconomicRiskCompute(cost);
+  }
+  function commit(selection, pinned = true) {
+    state.economicRiskSelection = selection;
+    state.economicRiskPinned = pinned;
+    pin.textContent = pinned ? "Unpin" : "Pin";
+    pin.setAttribute("aria-pressed", String(pinned));
+    for (const control of controls) control.setAttribute("aria-pressed", String(sameSelection(controlSelection(control), selection)));
+    show(selection);
+  }
+  const nearestEvent = (event) => {
+    const bounds = target.getBoundingClientRect();
+    return selectionFor(nearestX(left + (event.clientX - bounds.left) * (right - left) / bounds.width));
+  };
+  for (const control of controls) control.onclick = () => commit(controlSelection(control));
+  pin.onclick = () => commit(shown, !state.economicRiskPinned);
+  let dragging = false;
+  target.onpointermove = (event) => {
+    const selection = nearestEvent(event);
+    if (sameSelection(selection, shown)) return;
+    if (dragging) commit(selection); else show(selection, false);
+  };
+  target.onpointerdown = (event) => {
+    dragging = true;
+    target.setPointerCapture?.(event.pointerId);
+    commit(nearestEvent(event));
+  };
+  target.onpointerup = (event) => {
+    if (dragging) commit(nearestEvent(event));
+    dragging = false;
+  };
+  target.onpointercancel = () => { dragging = false; show(state.economicRiskSelection); };
+  target.onpointerleave = () => { if (!dragging) show(state.economicRiskSelection); };
+  target.onblur = () => show(state.economicRiskSelection);
+  target.onkeydown = (event) => {
+    const cutoff = economicRiskCutoff(shown, price);
+    const atOrBelow = points.findIndex((point) => point.cutoff <= cutoff);
+    const leftIndex = atOrBelow < 0 ? last : atOrBelow - 1;
+    const rightIndex = atOrBelow < 0 ? last : atOrBelow + Number(points[atOrBelow].cutoff === cutoff);
+    const next = { ArrowLeft: leftIndex, ArrowDown: leftIndex, ArrowRight: rightIndex, ArrowUp: rightIndex, Home: 0, End: last }[event.key];
+    if (next == null && !["Escape", "Enter", " "].includes(event.key)) return;
     event.preventDefault();
-    const keepPin = event.key === "Enter" || event.key === " " ? !pinned : pinned && event.key !== "Escape";
-    select(Math.max(0, Math.min(last, next)), keepPin);
-  });
-
-  const focused = document.activeElement?.classList.contains("risk-target");
-  container.replaceChildren(chart);
-  const pinnedIndex = curve.findIndex((point) => point.cost_usd === state.economicRiskPinnedCost);
-  select(pinnedIndex >= 0 ? pinnedIndex : last, pinnedIndex >= 0);
-  if (focused) target.focus({ preventScroll: true });
+    if (event.key === "Escape") show(state.economicRiskSelection);
+    else if (event.key === "Enter" || event.key === " ") commit(shown, !state.economicRiskPinned);
+    else commit(selectionFor(Math.max(0, Math.min(last, next))));
+  };
+  commit(state.economicRiskSelection, state.economicRiskPinned);
 }
 
 function renderHeatmap() {

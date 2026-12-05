@@ -16,7 +16,9 @@ from backend.app import create_app
 from backend.canary_db import CanaryIndex
 from backend.registry_loader import PRIVATE_NOTE
 from public_fixtures import PRIVATE_TEST_ID, public_settings, write_private_registry
-from backend.exposure_analytics import circulating_satoshis, exposure_correction_satoshis, load_exposure
+from backend.exposure_analytics import (
+    _empirical_risk_curve, circulating_satoshis, exposure_correction_satoshis, load_exposure,
+)
 
 
 COUNTS = {"0": 7996, "1": 29, "2": 11, "3": 21915, "4": 656, "5": 12375,
@@ -459,6 +461,65 @@ class CanaryV2Tests(unittest.TestCase):
                          {key: one_btc[key] for key in by_minimum[1] if key != "cost_usd"})
         self.assertEqual(by_minimum[1]["cost_usd"], risk["btc_usd_reference"])
 
+    def test_economic_risk_script_curve(self):
+        risk = json.loads(self.client.get("/api/exposure").content, parse_float=Decimal)["economic_risk"]
+        script_curve = risk["script_curve"]
+        self.assertEqual(set(script_curve), {"types", "rows"})
+        self.assertEqual(script_curve["types"],
+                         ["P2PK", "P2PKH", "P2WPKH", "P2TR", "P2SH", "P2WSH", "P2MS", "OTHER"])
+        rows = script_curve["rows"]
+        self.assertEqual(len(rows), 67)
+        for cutoff, sats, counts in rows:
+            self.assertIs(type(cutoff), int)
+            self.assertEqual(len(sats), 8)
+            self.assertEqual(len(counts), 8)
+            self.assertTrue(all(type(n) is int and n >= 0 for n in sats + counts))
+        for high, low in zip(rows, rows[1:]):
+            self.assertGreater(high[0], low[0])
+            self.assertTrue(all(a <= b for a, b in zip(high[1] + high[2], low[1] + low[2])))
+        by_cutoff = {row[0]: row for row in rows}
+        for price in (risk["btc_usd_reference"], Decimal(100_000), Decimal(250_000)):
+            for cost in (1_000_000_000, 100_000_000, 25_000_000, 10_000_000, 1_000_000, 100_000):
+                if cost >= price:
+                    self.assertIn(int(Decimal(cost) * 100_000_000 / price), by_cutoff)
+        for k in range(43):
+            self.assertIn(int(Decimal(10) ** (Decimal(k) / 8) * 100_000_000), by_cutoff)
+        cutoff = int(Decimal(25_000_000) * 100_000_000 / risk["btc_usd_reference"])
+        _, sats, counts = by_cutoff[cutoff]
+        self.assertEqual((round(sum(sats) / 100_000_000), sum(counts)), (3_858_898, 1_123))
+        self.assertEqual((round(sum(sats[:4]) / 100_000_000), sum(counts[:4])), (2_155_794, 813))
+        cliff_low = by_cutoff[5_000_000_000 - 1]
+        cliff_high = by_cutoff[5_010_000_000 - 1]
+        self.assertEqual(sum(cliff_low[2]) - sum(cliff_high[2]), 34_055)
+        self.assertEqual(sum(cliff_low[2][:4]) - sum(cliff_high[2][:4]), 34_028)
+        self.assertEqual(sum(cliff_low[2]) - sum(by_cutoff[5_000_000_000][2]), 31)
+        self.assertEqual(sum(cliff_low[2]) - sum(by_cutoff[5_000_010_000][2]), 31_981)
+        one = next(row for row in risk["curve"] if row["min_btc"] == 1)
+        self.assertEqual(sum(by_cutoff[99_999_999][1]), one["all_satoshis"])
+        self.assertEqual(sum(by_cutoff[99_999_999][2]), one["all_addresses"])
+
+    def test_economic_risk_script_curve_strict_break_even(self):
+        with tempfile.TemporaryDirectory() as directory:
+            csv_path = Path(directory) / "balances.csv"
+            csv_path.write_text("balance_btc,script_type\n"
+                                "1,pubkey\n1.00000001,witness_v0_keyhash\n"
+                                "50,pubkeyhash\n50.00000001,scripthash\n"
+                                "50.1,unknown\n", encoding="utf-8")
+            curve, script_curve = _empirical_risk_curve(csv_path, Decimal(100_000), 30_000_000_000, 20_000_000_000)
+        rows = {row[0]: row for row in script_curve["rows"]}
+        self.assertEqual(rows[100_000_000][2], [0, 1, 1, 0, 1, 0, 0, 1])
+        self.assertEqual(rows[99_999_999][2], [1, 1, 1, 0, 1, 0, 0, 1])
+        self.assertEqual(rows[5_000_000_000][2], [0, 0, 0, 0, 1, 0, 0, 1])
+        self.assertEqual(rows[5_000_000_000][1], [0, 0, 0, 0, 5_000_000_001, 0, 0, 5_010_000_000])
+        self.assertEqual(rows[5_010_000_000][2], [0] * 8)
+        self.assertEqual(next(row for row in curve if row["min_btc"] == 50)["all_addresses"], 3)
+
+    def test_economic_risk_published_size_budget(self):
+        docs = Path(__file__).resolve().parents[1] / "docs"
+        self.assertLess((docs / "api/exposure.json").stat().st_size, 65_000)
+        self.assertLess(sum(path.stat().st_size for path in docs.rglob("*") if path.is_file()), 3_000_000)
+        self.assertIn("script_curve", json.loads((docs / "api/exposure.json").read_bytes())["economic_risk"])
+
     def test_economic_risk_curve_without_csv(self):
         with tempfile.TemporaryDirectory() as directory:
             metrics = Path(directory) / self.settings.p11_metrics_path.name
@@ -468,6 +529,7 @@ class CanaryV2Tests(unittest.TestCase):
         self.assertEqual([row["min_btc"] for row in risk["curve"]],
                          [row["min_btc"] for row in risk["thresholds"] if row["min_btc"] >= 1])
         self.assertIsNone(risk["cliff_50btc"])
+        self.assertNotIn("script_curve", risk)
 
     def test_post_peak_drivers_reconcile(self):
         data = json.loads(self.client.get("/api/exposure").content, parse_float=Decimal)

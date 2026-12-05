@@ -3,7 +3,7 @@
 import csv
 import gzip
 import json
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from datetime import UTC, date, datetime
 from decimal import ROUND_CEILING, Decimal
 from fractions import Fraction
@@ -36,6 +36,12 @@ P11_SINGLE_KEY_SCRIPTS = {"PUBKEY", "PUBKEYHASH", "WITNESS_V0_KEYHASH", "WITNESS
 RISK_BTC_MILESTONES = (200_000, 100_000, 50_000, 10_000, 5_000, 1_000, 500, 100,
                        Decimal("50.1"), 50, 10, 5, 1)
 RISK_USD_MILESTONES = (1_000_000_000, 100_000_000, 10_000_000, 1_000_000, 100_000)
+RISK_SCRIPT_TYPES = ("P2PK", "P2PKH", "P2WPKH", "P2TR", "P2SH", "P2WSH", "P2MS", "OTHER")
+RISK_SCRIPT_INDEX = {
+    name: index for index, name in enumerate(("PUBKEY", "PUBKEYHASH", "WITNESS_V0_KEYHASH",
+        "WITNESS_V1_TAPROOT", "SCRIPTHASH", "WITNESS_V0_SCRIPTHASH", "MULTISIG"))
+}
+RISK_SCRIPT_USD_PRESETS = (*RISK_USD_MILESTONES, 25_000_000)
 CORRECTION_NOTE = (
     "The exposure total excludes 50 BTC from the first block and 100 BTC from duplicate mining rewards "
     "under BIP-30 from block 91,880 onward."
@@ -237,6 +243,17 @@ def _risk_totals(all_addresses, all_sats, single_addresses, single_sats, price, 
     }
 
 
+def _script_risk_cutoffs(price):
+    cutoffs = {_sats(btc) for btc in RISK_BTC_MILESTONES}
+    cutoffs.update(_sats(Decimal(btc)) for btc in ("50.01", "50.001", "50.0001"))
+    cutoffs.update(_sats(Decimal(btc)) - 1 for btc in ("1", "50", "50.1"))
+    for scenario in (price, Decimal(100_000), Decimal(250_000)):
+        cutoffs.update(int(Decimal(cost) * SATOSHIS / scenario)
+                       for cost in RISK_SCRIPT_USD_PRESETS if cost >= scenario)
+    cutoffs.update(int(Decimal(10) ** (Decimal(k) / 8) * SATOSHIS) for k in range(43))
+    return sorted(cutoffs)
+
+
 def _empirical_risk_curve(path, price, supply, exposed):
     minimums = sorted(set(RISK_BTC_MILESTONES) | {cost / price for cost in RISK_USD_MILESTONES if cost >= price})
     satoshi_cutoffs = [int((Decimal(btc) * SATOSHIS).to_integral_value(rounding=ROUND_CEILING)) for btc in minimums]
@@ -244,6 +261,9 @@ def _empirical_risk_curve(path, price, supply, exposed):
     balances = [0] * len(minimums)
     single_counts = [0] * len(minimums)
     single_balances = [0] * len(minimums)
+    script_cutoffs = _script_risk_cutoffs(price)
+    script_counts = [[0] * len(RISK_SCRIPT_TYPES) for _ in script_cutoffs]
+    script_balances = [[0] * len(RISK_SCRIPT_TYPES) for _ in script_cutoffs]
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rt", newline="", encoding="utf-8-sig") as stream:
         rows = csv.reader(stream)
@@ -252,12 +272,19 @@ def _empirical_risk_curve(path, price, supply, exposed):
         script_column = header.index("script_type")
         for row in rows:
             sats = _sats(row[balance_column])
+            script = row[script_column].upper()
+            # Strict break-even: a balance equal to cost contributes no positive net.
+            bucket = bisect_left(script_cutoffs, sats) - 1
+            if bucket >= 0:
+                script_index = RISK_SCRIPT_INDEX.get(script, len(RISK_SCRIPT_TYPES) - 1)
+                script_counts[bucket][script_index] += 1
+                script_balances[bucket][script_index] += sats
             # One pass over the address file supplies every balance cutoff.
             index = bisect_right(satoshi_cutoffs, sats) - 1
             if index >= 0:
                 counts[index] += 1
                 balances[index] += sats
-                if row[script_column].upper() in P11_SINGLE_KEY_SCRIPTS:
+                if script in P11_SINGLE_KEY_SCRIPTS:
                     single_counts[index] += 1
                     single_balances[index] += sats
 
@@ -272,7 +299,14 @@ def _empirical_risk_curve(path, price, supply, exposed):
         curve.append(dict(min_btc=float(round(minimum, 4)), cost_usd=float(round(minimum * price, 2)),
                           **_risk_totals(all_addresses, all_sats, single_addresses, single_sats,
                                          price, supply, exposed)))
-    return curve
+    script_rows = []
+    running_sats = [0] * len(RISK_SCRIPT_TYPES)
+    running_counts = [0] * len(RISK_SCRIPT_TYPES)
+    for index in reversed(range(len(script_cutoffs))):
+        running_sats = [a + b for a, b in zip(running_sats, script_balances[index])]
+        running_counts = [a + b for a, b in zip(running_counts, script_counts[index])]
+        script_rows.append([script_cutoffs[index], running_sats, running_counts])
+    return curve, dict(types=list(RISK_SCRIPT_TYPES), rows=script_rows)
 
 
 def _economic_risk(census, correction, supply, exposed, single_key, p11_csv_path):
@@ -305,8 +339,9 @@ def _economic_risk(census, correction, supply, exposed, single_key, p11_csv_path
 
     callouts = census["callouts"]
     cliff = callouts["p2pk_49_9_to_50_1_btc_inclusive"]
+    script_curve = None
     if p11_csv_path is not None and p11_csv_path.is_file():
-        curve = _empirical_risk_curve(p11_csv_path, dollars_per_btc, supply, exposed)
+        curve, script_curve = _empirical_risk_curve(p11_csv_path, dollars_per_btc, supply, exposed)
         cliff_sats = next(row["all_satoshis"] for row in curve if row["min_btc"] == 50) - next(
             row["all_satoshis"] for row in curve if row["min_btc"] == 50.1)
         cliff_50btc = dict(cliff_delta_btc=_btc(cliff_sats, 8),
@@ -329,6 +364,7 @@ def _economic_risk(census, correction, supply, exposed, single_key, p11_csv_path
         thresholds=thresholds,
         curve=curve,
         cliff_50btc=cliff_50btc,
+        **({"script_curve": script_curve} if script_curve is not None else {}),
     )
 
 

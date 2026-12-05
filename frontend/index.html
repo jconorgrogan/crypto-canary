@@ -172,54 +172,70 @@
         <div class="panel-head">
           <div>
             <h2 id="economic-risk-title"><a class="panel-permalink" href="#economic-risk-panel">BTC at Risk by Cost per Key</a></h2>
-            <p class="subtitle">Exposed BTC worth more than each assumed cost to break one key (at <span id="economic-risk-price-label">snapshot</span> <span id="economic-risk-price">$49,342</span>/BTC).</p>
+            <p class="subtitle">Exposed BTC worth more than each assumed cost to break one key (at <span id="economic-risk-price-label">snapshot</span> <span id="economic-risk-price">$49,342.39</span>/BTC).</p>
           </div>
-          <div id="economic-risk-modes" class="segments" role="group" aria-label="Economic risk coverage">
-            <button type="button" data-mode="all" aria-pressed="true" aria-controls="economic-risk-chart economic-risk-table">All Exposed</button>
-            <button type="button" data-mode="single_key" aria-pressed="false" aria-controls="economic-risk-chart economic-risk-table">Single-Key Only</button>
-          </div>
-        </div>
-        <div class="economic-risk-price-bar">
-          <span class="muted">BTC/USD scenario</span>
-          <div id="economic-risk-price-modes" class="segments" role="group" aria-label="Bitcoin price scenario">
-            <button type="button" data-mode="live" aria-pressed="false" disabled>Live</button>
-            <button type="button" data-mode="snapshot" aria-pressed="true">Snapshot ($49.3k)</button>
-            <button type="button" data-mode="100000" aria-pressed="false">$100k</button>
-            <button type="button" data-mode="250000" aria-pressed="false">$250k</button>
+          <div class="economic-risk-price-bar">
+            <span class="muted">BTC/USD scenario</span>
+            <div id="economic-risk-price-modes" class="segments" role="group" aria-label="Bitcoin price scenario">
+              <button type="button" data-mode="live" aria-pressed="false" disabled>Live</button>
+              <button type="button" data-mode="snapshot" aria-pressed="true">Snapshot ($49.3k)</button>
+              <button type="button" data-mode="100000" aria-pressed="false">$100k</button>
+              <button type="button" data-mode="250000" aria-pressed="false">$250k</button>
+            </div>
           </div>
         </div>
         <p id="economic-risk-status" class="empty" role="status">Loading economic risk estimates…</p>
         <div id="economic-risk-visual" hidden>
-          <div id="economic-risk-controls" role="group" aria-label="Choose an assumed cost">
-            <button type="button" data-cost-usd="1000000000" aria-pressed="false">$1B · Prototype</button>
-            <button type="button" data-cost-usd="100000000" aria-pressed="false">$100M · ~1 key/mo</button>
-            <button type="button" data-cost-usd="10000000" aria-pressed="false">$10M · ~1 key/wk</button>
-            <button type="button" data-min-btc="50" aria-pressed="false">50 BTC ($2.47M) · ~1 key/day</button>
-            <button type="button" data-cost-usd="1000000" aria-pressed="false">$1M · Several keys/day</button>
-            <button type="button" data-cost-usd="100000" aria-pressed="false">$100k · ~10 min/key</button>
-            <button type="button" data-min-btc="1" aria-pressed="false">1 BTC ($49k) · ~10 min/key</button>
+          <div class="economic-risk-body">
+            <div class="economic-risk-plot-column">
+              <div id="economic-risk-readout" class="economic-risk-readout" aria-label="Selected cost per key">
+                <div class="economic-risk-readout-top">
+                  <div class="economic-risk-cost-line"><span id="economic-risk-cost"></span><button id="economic-risk-pin" class="checkpoint-pin" type="button" aria-pressed="true">Unpin</button></div>
+                  <div id="economic-risk-modes" class="segments" role="group" aria-label="Economic risk coverage">
+                    <button type="button" data-mode="all" aria-pressed="true" aria-controls="economic-risk-chart economic-risk-readout economic-risk-composition economic-risk-profit economic-risk-table">All Exposed</button>
+                    <button type="button" data-mode="single_key" aria-pressed="false" aria-controls="economic-risk-chart economic-risk-readout economic-risk-composition economic-risk-profit economic-risk-table">Single-Key Only</button>
+                  </div>
+                </div>
+                <div id="economic-risk-all" class="economic-risk-hero"></div>
+                <div id="economic-risk-addresses" class="economic-risk-count"></div>
+                <div id="economic-risk-single" class="economic-risk-secondary"></div>
+              </div>
+              <div id="economic-risk-chart" class="chart economic-risk-chart"></div>
+              <div class="economic-risk-caption">
+                <p id="economic-risk-caption">Measured balance cutoffs · confirmed totals held between samples</p>
+                <p id="economic-risk-cliff-summary" class="economic-risk-cliff-summary" hidden></p>
+              </div>
+              <div id="economic-risk-controls" role="group" aria-label="Choose an assumed cost">
+                <button type="button" data-cost-usd="1000000000" aria-pressed="false">$1B</button>
+                <button type="button" data-cost-usd="100000000" aria-pressed="false">$100M</button>
+                <button type="button" data-cost-usd="25000000" aria-pressed="true">$25M</button>
+                <button type="button" data-cost-usd="10000000" aria-pressed="false">$10M</button>
+                <button type="button" data-cost-usd="1000000" aria-pressed="false">$1M</button>
+                <button type="button" data-cost-usd="100000" aria-pressed="false">$100k</button>
+                <button type="button" data-min-btc="50" aria-pressed="false">50 BTC cliff</button>
+                <button type="button" data-min-btc="1" aria-pressed="false" hidden>1 BTC</button>
+              </div>
+            </div>
+            <aside class="economic-risk-breakdown" aria-labelledby="economic-risk-composition-title">
+              <h3 id="economic-risk-composition-title">Who is exposed at $25M per key?</h3>
+              <div id="economic-risk-composition"></div>
+              <div id="economic-risk-profit" class="economic-risk-profit"></div>
+            </aside>
           </div>
-          <dl id="economic-risk-readout" class="history-readout" aria-label="Selected cost per key">
-            <div><dt>Assumed cost per key</dt><dd class="mono"><span id="economic-risk-cost"></span><button id="economic-risk-pin" class="checkpoint-pin" type="button" aria-pressed="false">Pin</button></dd></div>
-            <div><dt>All exposed (upper bound)</dt><dd id="economic-risk-all" class="mono exposed"></dd></div>
-            <div><dt>Single-key only</dt><dd id="economic-risk-single" class="mono reuse"></dd></div>
-            <div><dt>Addresses meeting cutoff</dt><dd id="economic-risk-addresses" class="mono"></dd></div>
-            <div class="compute-readout"><dt>Implied compute power</dt><dd id="economic-risk-compute"></dd></div>
-          </dl>
-          <div id="economic-risk-chart" class="chart economic-risk-chart"></div>
-          <div class="chart-caption economic-risk-caption">
-            <p id="economic-risk-caption">BTC above the assumed cost cutoff and its value at the selected BTC price (log scale)</p>
-            <ul class="economic-risk-legend" aria-label="Chart legend">
-              <li class="risk-all">All exposed</li><li class="risk-single-key">Single-key only</li>
-            </ul>
-          </div>
+          <section class="compute-scale" aria-labelledby="economic-risk-compute-title">
+            <h3 id="economic-risk-compute-title">Illustrative time per key</h3>
+            <p>$100M/yr machine operating continuously · not a hardware forecast</p>
+            <p id="economic-risk-compute" class="compute-selection"></p>
+            <div id="economic-risk-compute-scale"></div>
+            <p class="compute-caveat">Classical GPUs · Full-length key · ~2<sup>128</sup> classical curve operations · Infeasible</p>
+          </section>
         </div>
         <details class="panel-disclosure-inline">
           <summary>Table by balance threshold</summary>
           <div id="economic-risk-table" class="table-wrap" role="region" aria-labelledby="economic-risk-title" tabindex="0" hidden></div>
           <p id="economic-risk-note" hidden></p>
         </details>
-        <details class="compute-benchmarks" open>
+        <details class="compute-benchmarks">
           <summary>Published secp256k1 compute benchmarks</summary>
           <div class="table-wrap">
             <table class="compute-table" aria-label="Published secp256k1 compute benchmarks">
