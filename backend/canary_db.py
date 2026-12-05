@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import closing
 from decimal import Decimal, ROUND_HALF_UP
 
-P11_LABEL = "Non-Quantum-Secure Exposed BTC (>=1 BTC)"
+P11_LABEL = "Exposed-Key BTC (>=1 BTC)"
 P11_EXPOSURE = "EXPOSED_NON_QUANTUM_SAFE"
 P11_SOURCE = "p11_risq_addresses_ge1btc_2026-12-04.csv"
 ETH_SOURCE = "Lost Eth.csv"
@@ -56,7 +56,7 @@ P11_SCRIPTS = {
     "witness_v1_taproot": "P2TR", "multisig": "P2MS",
 }
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 SCHEMA = """
 CREATE TABLE canary_addresses (
     address TEXT NOT NULL PRIMARY KEY,

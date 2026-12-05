@@ -31,6 +31,7 @@
           <i class="alerts-dot" aria-hidden="true" hidden></i>Alerts
           <span class="sr-only" hidden> (delivery configured)</span>
         </button>
+        <a class="source-link" href="https://github.com/jconorgrogan/crypto-canary" target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>
     </div>
   </header>
@@ -61,7 +62,7 @@
       </section>
 
       <dl class="metrics panel" aria-label="Monitor metrics">
-        <div><dt>Public Key Hidden (At Rest)</dt><dd id="metric-btc-security" class="metric-value">64.10%</dd><dd id="metric-btc-exposed" class="metric-detail">12.90M BTC · behind a hash, not revealed on-chain</dd></div>
+        <div><dt>Public Key Hidden (At Rest)</dt><dd id="metric-btc-security" class="metric-value">64.10%</dd><dd id="metric-btc-exposed" class="metric-detail">12.90M BTC · hidden while unspent; exposed on spend unless migrated to PQ signatures</dd></div>
         <div><dt>Public Key Exposed</dt><dd id="metric-exposed-total" class="metric-value">35.90%</dd><dd id="metric-exposed-split" class="metric-detail">7.22M BTC · visible on-chain (reuse, P2PK, Taproot)</dd></div>
         <div class="canary-kpi"><dt><a href="#canaries">Proof Canaries Moved <span aria-hidden="true">↗</span></a></dt>
           <dd id="metric-proof" class="metric-value">0 / 81</dd>
@@ -71,11 +72,11 @@
       <section class="panel flagship" aria-labelledby="supply-history-title">
         <header class="flagship-head">
           <h2 id="supply-history-title">Bitcoin Supply by Public-Key Exposure</h2>
-          <p id="peak-summary">Unexposed share peaked at 69.36% in Jul 2023 (block #800,000) and stood at 64.10% in Nov 2026 (-5.26 pp).</p>
+          <p id="peak-summary">Hidden-at-rest share peaked at 69.36% in Jul 2023 (block #800,000) and stood at 64.10% in Nov 2026 (-5.26 pp). Hash-protected outputs are only hidden while unspent: spending reveals the public key in the mempool, and funds still require post-quantum migration before fast key breaks.</p>
         </header>
         <div class="history-toolbar">
           <div id="history-modes" class="segments" role="group" aria-label="Supply history view">
-            <button type="button" data-mode="security" aria-pressed="true">Unexposed vs Exposed</button>
+            <button type="button" data-mode="security" aria-pressed="true">Hidden at Rest vs Exposed</button>
             <button type="button" data-mode="mechanisms" aria-pressed="false">Reuse vs Structural</button>
             <button type="button" data-mode="zoom" aria-pressed="false">2025-2026</button>
           </div>
@@ -150,6 +151,21 @@
           </details>
         </footer>
       </section>
+      <section id="economic-risk-panel" class="panel" aria-labelledby="economic-risk-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="economic-risk-title">Supply at Economic Risk of Cracking</h2>
+            <p class="subtitle">Exposed BTC economically worth cracking at each assumed cost per key break (at <span id="economic-risk-price">$49,342</span>/BTC snapshot price). Multisig outputs require breaking multiple keys, so single-key supply is shown separately.</p>
+          </div>
+          <div id="economic-risk-modes" class="segments" role="group" aria-label="Economic risk coverage">
+            <button type="button" data-mode="all" aria-pressed="true" aria-controls="economic-risk-table">All Exposed</button>
+            <button type="button" data-mode="single_key" aria-pressed="false" aria-controls="economic-risk-table">Single-Key Only</button>
+          </div>
+        </div>
+        <p id="economic-risk-status" class="empty" role="status">Loading economic risk estimates…</p>
+        <div id="economic-risk-table" class="table-wrap" role="region" aria-labelledby="economic-risk-title" tabindex="0" hidden></div>
+        <footer id="economic-risk-note" hidden></footer>
+      </section>
       <form id="overview-wallet-form" class="quick-wallet panel" autocomplete="off">
         <label class="sr-only" for="overview-address">Public BTC or ETH address</label>
         <input id="overview-address" type="text" placeholder="Paste any public BTC or ETH address to check key exposure (read-only, not stored)" autocapitalize="off" spellcheck="false" required>
@@ -201,10 +217,10 @@
         <div class="table-wrap"><table aria-labelledby="reference-title">
           <thead><tr><th scope="col">Address type</th><th scope="col">Exposure</th><th scope="col">Rule</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Bitcoin Native SegWit <small>bc1q single-sig · 0 spends</small></th><td><span class="badge clear">Unexposed at rest</span></td><td>The first spend reveals the public key.</td></tr>
+            <tr><th scope="row">Bitcoin Native SegWit <small>bc1q single-sig · 0 spends</small></th><td><span class="badge clear">Hidden at rest</span></td><td>Protected while unspent. Spending reveals the public key in the mempool, and long-term safety requires migrating to post-quantum signatures before fast key breaks.</td></tr>
             <tr><th scope="row">Bitcoin Reused Address <small>bc1q / 1... / 3... · ≥1 spend</small></th><td><span class="badge watch">Exposed by reuse</span></td><td>A prior spend revealed the key or redeem script.</td></tr>
             <tr><th scope="row">Bitcoin Taproot <small>bc1p</small></th><td><span class="badge break">Structurally exposed</span></td><td>The output contains the tweaked public key.</td></tr>
-            <tr><th scope="row">Ethereum key-controlled account <small>0x...</small></th><td><span class="badge clear">Hidden before first send</span> · <span class="badge watch">Exposed after sending</span></td><td>An outgoing transaction signature reveals enough information to recover the public key.</td></tr>
+            <tr><th scope="row">Ethereum key-controlled account <small>0x...</small></th><td><span class="badge clear">Hidden at rest</span> · <span class="badge watch">Exposed after sending</span></td><td>An outgoing signature reveals enough information to recover the public key; unused accounts are only hidden at rest and still need post-quantum migration before spending.</td></tr>
           </tbody>
         </table></div>
       </section>
@@ -238,7 +254,7 @@
 
       <section id="registry-section" class="panel" aria-labelledby="registry-title">
         <header class="panel-head"><div><h2 id="registry-title">Canary Registry</h2>
-          <p class="subtitle">Watched Bitcoin and Ethereum cohorts ordered by proof strength, from provably unspendable burn addresses (Tier 0) to general exposed supply (Tier 7).</p></div>
+          <p class="subtitle">Watched Bitcoin and Ethereum cohorts ordered by proof strength, from provably unspendable burn addresses (Tier 0) to general exposed-key BTC (Tier 7).</p></div>
           <span id="registry-indexed" class="index-count mono"></span></header>
         <form id="address-lookup" class="lookup-bar" aria-describedby="lookup-notice">
           <h2 id="lookup-title">Address Lookup</h2>
@@ -298,6 +314,12 @@
       </div>
     </div>
   </main>
+  <footer class="site-footer">
+    <span>Open source (MIT)</span> ·
+    <a class="source-link" href="https://github.com/jconorgrogan/crypto-canary" rel="noreferrer">GitHub repository</a> ·
+    <a class="source-link" href="https://github.com/jconorgrogan/crypto-canary/blob/HEAD/CONTRIBUTING.md" rel="noreferrer">Add a canary or contribute</a> ·
+    <a class="source-link" href="https://github.com/jconorgrogan/crypto-canary/issues/new" rel="noreferrer">Report an issue</a>
+  </footer>
 
   <dialog id="alerts-dialog" aria-labelledby="alerts-title">
     <div class="dialog-head"><h2 id="alerts-title">Alerts</h2><button class="button close-dialog" type="button" aria-label="Close alerts">Close</button></div>

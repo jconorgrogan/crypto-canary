@@ -28,6 +28,7 @@ SCRIPT_DETAILS = {
     "P2TR": ("p2tr", "P2TR Taproot", "structural", "Structural tweaked x-only pubkey", "HIGH"),
     "P2MS": ("p2ms", "Bare Multisig (P2MS)", "structural", "Structural pubkeys in script", "MEDIUM"),
 }
+SINGLE_KEY_SCRIPTS = ("P2PK", "P2PKH", "P2WPKH", "P2TR")
 CORRECTION_NOTE = (
     "P11 exposure is reduced by 50 BTC for Genesis, plus 100 BTC for the "
     "BIP-30 duplicate coinbases from block 91,880 onward."
@@ -159,7 +160,7 @@ def _post_peak_drivers(blocks, history, supply, exposed):
         p2ms_delta_btc=_btc(p2ms_delta, 8),
         net_reuse_btc=round(net_reuse / SATOSHIS), net_reuse_share_pct=net_reuse_share,
         headline_takeaway=f"Address reuse accounts for {net_reuse_share:.0f}% of the net rise in exposed BTC "
-                          f"since the unexposed share peaked in {point['date_est'][:4]}.",
+                          f"since the hidden-at-rest share peaked in {point['date_est'][:4]}.",
     )
 
 
@@ -187,9 +188,10 @@ def _wealth_heatmap(rows, correction, exposed):
 
 def _script_maps(rows, correction, supply, secure):
     scripts = {row["script_type"]: row for row in rows}
-    supply_map = [dict(id="secure_unexposed", label="Quantum-Safe (Unexposed Hash)", category="secure",
+    supply_map = [dict(id="secure_unexposed", label="Hidden at Rest (Hash-Protected Until Spent)", category="secure",
                        btc=_btc(secure, 8), pct=_pct(secure, supply),
-                       mechanism="Hash-locked until first spend", risk="SAFE")]
+                       mechanism="Hash-locked while unspent; spending reveals the public key until PQ migration",
+                       risk="SAFE")]
     heatmap = []
     balances = {}
     for name, (key, label, category, mechanism, risk) in SCRIPT_DETAILS.items():
@@ -203,6 +205,55 @@ def _script_maps(rows, correction, supply, secure):
                             exposed_btc=_btc(balance, 8), raw_exposed_satoshis=row["exposed_satoshis"], supply_pct=pct,
                             ge1_addresses=row["exposed_addresses_ge1_btc"], risk_level=risk))
     return supply_map, heatmap, balances
+
+
+def _economic_risk(census, correction, supply, exposed, single_key):
+    price = census["references"]["btc_usd"]
+    dollars_per_btc = Decimal(str(price))
+    thresholds = []
+    all_sats = single_key_sats = 0
+    all_addresses = single_key_addresses_min = 0
+    for row in sorted(census["granular_exposed_tiers"], key=lambda tier: tier["lower_btc_inclusive"], reverse=True):
+        minimum = row["lower_btc_inclusive"]
+        # The <1 BTC tier is the residual of the P11 totals. Apply the accounting
+        # correction there for both the whole tier and its P2PK component.
+        residual_correction = correction if minimum == 0 else 0
+        by_script = row["by_script"]
+        all_sats += row["exposed_satoshis"] - residual_correction
+        single_key_sats += sum(by_script[key]["exposed_satoshis"] for key in SINGLE_KEY_SCRIPTS) - residual_correction
+        all_addresses += row["exposed_addresses"]
+        single_key_counts = [by_script[key]["exposed_addresses"] for key in SINGLE_KEY_SCRIPTS]
+        single_key_addresses_min += sum(count for count in single_key_counts if count is not None)
+        thresholds.append(dict(
+            id=f"ge{minimum}" if minimum else "all", min_btc=minimum,
+            label=f">={minimum:,} BTC" if minimum else "All exposed (>0)",
+            max_cost_usd=round(minimum * dollars_per_btc),
+            all_addresses=all_addresses, all_btc=_btc(all_sats),
+            all_supply_pct=_pct(all_sats, supply), all_exposed_pct=_pct(all_sats, exposed),
+            all_usd=float(round(all_sats * dollars_per_btc / SATOSHIS, 2)),
+            single_key_addresses=single_key_addresses_min if minimum else None,
+            single_key_addresses_min=single_key_addresses_min, single_key_btc=_btc(single_key_sats),
+            single_key_supply_pct=_pct(single_key_sats, supply), single_key_exposed_pct=_pct(single_key_sats, exposed),
+            single_key_usd=float(round(single_key_sats * dollars_per_btc / SATOSHIS, 2)),
+        ))
+    if (all_sats, single_key_sats) != (exposed, single_key):
+        raise ValueError("Economic risk tiers do not reconcile with P11 exposure totals")
+
+    callouts = census["callouts"]
+    cliff = callouts["p2pk_49_9_to_50_1_btc_inclusive"]
+    return dict(
+        btc_usd_reference=price,
+        methodology="Cumulative exposed BTC held in addresses with balance at or above each break-even cracking "
+                    "cost per key (valued at the snapshot BTC/USD price). Multisig scripts (P2SH, P2WSH, P2MS) "
+                    "require breaking m keys, so single-key scripts (P2PK, P2PKH, P2WPKH, P2TR) are also tracked separately.",
+        p2pk_50btc_cliff=dict(exposed_addresses=cliff["exposed_addresses"],
+                             exposed_btc=_btc(cliff["exposed_satoshis"], 8),
+                             pct_of_supply=_pct(cliff["exposed_satoshis"], supply)),
+        usd_milestones=[dict(row, supply_pct=_pct(row["exposed_satoshis"], supply),
+                             exposed_pct=_pct(row["exposed_satoshis"], exposed))
+                        for row in callouts["usd_thresholds"]],
+        thresholds=thresholds,
+    )
 
 
 def load_exposure(metrics_path, census_path):
@@ -224,7 +275,7 @@ def load_exposure(metrics_path, census_path):
     structural = _sats(latest["total_btc_due_to_script_type_all"]) - correction
     reuse = _sats(latest["total_btc_due_to_address_reuse_all"])
     supply_map, script_heatmap, scripts = _script_maps(census["script_type_census"], correction, supply, secure)
-    single_key = sum(scripts[key] for key in ("P2PK", "P2PKH", "P2TR", "P2WPKH"))
+    single_key = sum(scripts[key] for key in SINGLE_KEY_SCRIPTS)
 
     wealth = census["network_wealth_tiers"]
     funded = next(row["network_addresses_midpoint"] for row in wealth if row["tier_btc"] == "All Funded")
@@ -255,7 +306,7 @@ def load_exposure(metrics_path, census_path):
         version="Accounting Adjustment", date=history[-1]["date_est"], title="Genesis and BIP-30 Accounting",
         summary=f"Removed 50 BTC from the unspendable Genesis subsidy and 100 BTC from duplicate BIP-30 "
                 f"coinbases. The adjusted total is {summary['exposed_btc']:,.2f} BTC "
-                f"({summary['exposed_pct']:.2f}% exposed, {summary['secure_pct']:.2f}% unexposed).",
+                f"({summary['exposed_pct']:.2f}% exposed, {summary['secure_pct']:.2f}% hidden at rest).",
     )
     return dict(snapshot_block=height, snapshot_utc=latest["created_at"],
                 circulating_supply_btc=_btc(supply, 8), btc_usd_reference=census["references"]["btc_usd"],
@@ -263,6 +314,7 @@ def load_exposure(metrics_path, census_path):
                 census_reference_supply_btc=census["references"]["circulating_supply_btc"],
                 census_reference_supply_block=census["references"]["circulating_supply_block"],
                 correction_note=CORRECTION_NOTE, global_summary=summary, supply_map=supply_map,
+                economic_risk=_economic_risk(census, correction, supply, exposed, single_key),
                 methodology_notes=[*METHODOLOGY_REVISIONS, accounting],
                 ever_revealed_addresses_est=1_500_000_000,
                 wealth_heatmap=_wealth_heatmap(wealth, correction, exposed), script_heatmap=script_heatmap,

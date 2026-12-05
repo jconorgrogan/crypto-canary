@@ -110,8 +110,9 @@ def _btc_assessment(script_type, balance, outgoing, funded):
             "Previous spends can reveal its public key or spending script.",
         )
     return Assessment(
-        "SAFE_AT_REST", "SAFE", False, "Quantum-Safe at Rest",
-        f"This {script_type} address has zero spent outputs. Its output commits to a hash.",
+        "SAFE_AT_REST", "SAFE", False, "Hidden at Rest (Until Spent)",
+        f"This {script_type} address has zero spent outputs. Its output commits to a hash. "
+        "Spending reveals the public key in the mempool.",
     )
 
 
@@ -153,8 +154,9 @@ def _eth_assessment(is_contract, nonce, balance):
             "Signed outgoing transactions allow recovery of the public key.",
         )
     return Assessment(
-        "SAFE_AT_REST", "SAFE", False, "Hash-Protected at Rest (Zero Outgoing Tx)",
-        "The account has no bytecode and its nonce is zero. Its address is derived from a public key hash.",
+        "SAFE_AT_REST", "SAFE", False, "Hidden at Rest (Zero Outgoing Transactions)",
+        "The account has no bytecode and its nonce is zero. Its address is derived from a public key hash. "
+        "An outgoing transaction signature reveals enough information to recover the public key.",
     )
 
 
@@ -233,9 +235,11 @@ def _options(chain, assessment):
         options.append(("Verify with your wallet", "Review balances and confirm any destination on your own device before signing."))
     elif assessment.safety_status == "SAFE_AT_REST":
         if chain == "BTC":
-            options = [("Keep your current setup", "You can leave funds at rest and use a new receiving address for future deposits.")]
+            options = [("Use a fresh receiving address", "Use a new receiving address for future deposits.")]
         else:
             options = [("Keep a zero-nonce cold vault", "Keep this address for receiving and use a separate account for outgoing transactions.")]
+        options.append(("Plan post-quantum migration",
+                        "Migrate to post-quantum signatures once available, before fast key breaks are possible."))
     else:
         options = [("Check activity in your wallet", "Use your own wallet or node to review the balance and outgoing activity.")]
     return [dict(title=title, detail=detail) for title, detail in (*options, alerts)]

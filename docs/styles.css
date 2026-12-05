@@ -72,6 +72,9 @@ h1 { display: flex; align-items: center; gap: 8px; font-size: 14px; letter-spaci
 .primary:hover { background: #2A2E35; }
 .alerts-button { display: inline-flex; align-items: center; gap: 6px; }
 .alerts-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+.source-link { color: var(--ink-secondary); text-decoration-color: var(--strong); text-underline-offset: 2px; }
+.source-link:hover { color: var(--ink); text-decoration-color: currentColor; }
+.header-right .source-link { padding-block: 5px; font-size: 12px; }
 .text-button { border: 0; background: transparent; padding: 2px 0; color: var(--blue); font-weight: 650; font-size: 11px; text-align: left; }
 .text-button:hover { text-decoration: underline; }
 .badge, .tag { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--radius); background: var(--shade); color: var(--muted); padding: 1px 6px; font-size: 10px; font-weight: 700; letter-spacing: .025em; white-space: nowrap; }
@@ -82,6 +85,8 @@ h1 { display: flex; align-items: center; gap: 8px; font-size: 14px; letter-spaci
 .tag { border: 0; background: #F1EFEA; font-weight: 500; letter-spacing: 0; white-space: normal; overflow-wrap: anywhere; }
 
 .workspace { grid-template-columns: minmax(0, 1fr); max-width: 1440px; margin: auto; padding: 20px 28px 48px; display: grid; gap: var(--gutter); }
+.site-footer { max-width: 1384px; margin: 0 28px; padding: 12px 0 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.site-footer a { display: inline-block; }
 [role="tabpanel"] { scroll-margin-top: 72px; outline: none; }
 .panel { background: var(--panel); border: 1px solid var(--line); min-width: 0; }
 .flagship, .metrics { border-top: 2px solid var(--ink); }
@@ -188,6 +193,18 @@ tbody tr:last-child > td { border-bottom: 0; }
 .risk-track i { display: block; height: 100%; }
 .share-cell { background: linear-gradient(to left, var(--shade) var(--share), transparent var(--share)); }
 .exposure-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 10px; min-height: 45px; padding: 7px var(--panel-x); margin-top: auto; border-top: 1px solid var(--line); background: var(--subtle); color: var(--ink-secondary); font-size: 11px; }
+#economic-risk-panel .panel-head { flex-wrap: wrap; }
+#economic-risk-panel .panel-head > :first-child { flex: 1 1 450px; }
+.economic-risk-table { min-width: 660px; font-size: 12px; }
+.economic-risk-table tr > :first-child { padding-left: var(--panel-x); }
+.economic-risk-table tr > :last-child { padding-right: var(--panel-x); }
+.economic-risk-table td { padding-block: var(--compact-y); }
+.economic-risk-table .mono { white-space: nowrap; }
+.economic-risk-cliff { background: var(--subtle); }
+.economic-risk-amount { display: inline-grid; grid-template-columns: minmax(52px, 1fr) 13ch; width: min(100%, 240px); align-items: center; gap: 10px; }
+.economic-risk-amount .risk-track i { background: var(--ink-secondary); }
+#economic-risk-note { padding: 8px var(--panel-x); border-top: 1px solid var(--line); background: var(--subtle); color: var(--ink-secondary); font-size: 11px; }
+@media (min-width: 1440px) { .site-footer { margin-inline: auto; } }
 #history-summary { font-weight: 500; font-variant-numeric: tabular-nums; }
 .history-readout { display: flex; align-items: start; flex-wrap: wrap; gap: 6px 12px; padding: 10px var(--panel-x); background: var(--subtle); border-bottom: 1px solid var(--line); }
 .history-readout > div:first-child { margin-right: auto; }
@@ -430,6 +447,7 @@ dialog::backdrop { background: var(--backdrop); }
 }
 @media (max-width: 800px) {
   .workspace { padding: 14px; }
+  .site-footer { margin-inline: 14px; }
   .topbar-inner { padding-inline: 14px; flex-wrap: wrap; gap: 4px; }
   .header-left, .header-right { gap: 8px; }
   .activity-row { grid-template-columns: minmax(0, 1fr); }
@@ -457,11 +475,14 @@ dialog::backdrop { background: var(--backdrop); }
 @media (max-width: 519px) {
   :root { --panel-x: 11px; --gutter: 12px; }
   .workspace { padding: 12px 8px 32px; }
+  .site-footer { margin-inline: 8px; }
   .topbar-inner { padding-inline: 9px; }
   .header-left { display: grid; grid-template-columns: auto auto; column-gap: 6px; }
   .header-left h1 { font-size: 12px; }
   .header-field { grid-column: 1 / -1; }
   .header-field { padding-left: 0; border: 0; }
+  .header-right { display: grid; grid-template-columns: auto auto; gap: 0 8px; }
+  .header-right .stream { grid-column: 1 / -1; }
   .header-right .button { min-height: 25px; padding: 2px 8px; }
   .metrics > div { padding: 10px; }
   .metrics dt { font-size: 10px; }

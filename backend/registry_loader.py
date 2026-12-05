@@ -120,7 +120,7 @@ class RegistryStore:
 
     def _indexed_tiers(self):
         for tier, label, chain, exposure, status, subtier in (
-            ("7", "General Non-Quantum-Secure Exposed BTC", "BTC", P11_EXPOSURE, "EXPOSED", "7A"),
+            ("7", "General Exposed-Key BTC", "BTC", P11_EXPOSURE, "EXPOSED", "7A"),
             ("ETH-0", "Lost-ETH Burns, Frozen Contracts & Typos", "ETH", "MIXED", "WATCH", None),
             ("ETH-1", "Lost-ETH Key Losses", "ETH", "MIXED", "WATCH", None),
             ("ETH-2", ETH_EXPOSED_LABEL, "ETH", ETH_EXPOSED_CLASS, "WATCH", "ETH-2A"),

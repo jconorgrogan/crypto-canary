@@ -79,8 +79,10 @@ class CanaryV2Tests(unittest.TestCase):
         self.assertEqual({tier["tier"]: tier["count"] for tier in status["tiers"]}, {**COUNTS, "7": PUBLIC_P11_COUNT})
         self.assertEqual(status["global_exposure_summary"], self.client.get("/api/exposure").json()["global_summary"])
         tier7 = next(tier for tier in status["tiers"] if tier["tier"] == "7")
+        self.assertEqual(tier7["label"], "General Exposed-Key BTC")
         self.assertEqual(tier7["public_browse_total"], PUBLIC_P11_COUNT)
         self.assertEqual(tier7["subtiers"][0]["count"], PUBLIC_P11_COUNT)
+        self.assertEqual(tier7["subtiers"][0]["label"], "Exposed-Key BTC (>=1 BTC)")
         self.assertEqual(tier7["exposed_addresses_ge1btc"], 151742)
         tier4 = next(tier for tier in status["tiers"] if tier["tier"] == "4")
         withheld = next(tier for tier in tier4["subtiers"] if tier["subtier"] == "4B")
@@ -385,6 +387,54 @@ class CanaryV2Tests(unittest.TestCase):
         self.assertEqual(status["total_eth"], sum(t["eth"] for t in status["tiers"] if t.get("chain") == "ETH"))
         self.assertEqual(status["total_eth"], Decimal("1039022.207782"))
 
+    def test_economic_risk_thresholds_reconcile_with_exposure(self):
+        data = json.loads(self.client.get("/api/exposure").content, parse_float=Decimal)
+        risk = data["economic_risk"]
+        summary = data["global_summary"]
+        thresholds = risk["thresholds"]
+        price = Decimal("49342.39")
+        cents = Decimal("0.01")
+        self.assertEqual(risk["btc_usd_reference"], price)
+        self.assertEqual([row["min_btc"] for row in thresholds], [100000, 10000, 1000, 100, 50, 10, 1, 0])
+        census = json.loads(self.settings.btc_census_path.read_bytes())
+        tiers = census["granular_exposed_tiers"]
+        correction = exposure_correction_satoshis(data["snapshot_block"])
+        exposed = Decimal(sum(tier["exposed_satoshis"] for tier in tiers) - correction) / 100_000_000
+        supply = data["circulating_supply_btc"]
+        for row in thresholds:
+            with self.subTest(minimum=row["min_btc"]):
+                minimum = row["min_btc"]
+                included = [tier for tier in tiers if tier["lower_btc_inclusive"] >= minimum]
+                singles = [tier["by_script"][script] for tier in included for script in ("P2PK", "P2PKH", "P2WPKH", "P2TR")]
+                adjustment = correction if minimum == 0 else 0
+                self.assertEqual(row["max_cost_usd"], round(minimum * price))
+                self.assertEqual(row["all_addresses"], sum(tier["exposed_addresses"] for tier in included))
+                known = sum(script["exposed_addresses"] or 0 for script in singles)
+                self.assertEqual(row["single_key_addresses_min"], known)
+                self.assertEqual(row["single_key_addresses"], known if minimum else None)
+                for key, source in (("all", included), ("single_key", singles)):
+                    btc = Decimal(sum(tier["exposed_satoshis"] for tier in source) - adjustment) / 100_000_000
+                    self.assertEqual(row[f"{key}_btc"], btc.quantize(cents))
+                    self.assertEqual(row[f"{key}_usd"], (btc * price).quantize(cents))
+                    self.assertEqual(row[f"{key}_supply_pct"], (100 * btc / supply).quantize(cents))
+                    self.assertEqual(row[f"{key}_exposed_pct"], (100 * btc / exposed).quantize(cents))
+
+        final = thresholds[-1]
+        self.assertEqual(final["label"], "All exposed (>0)")
+        self.assertEqual(final["all_btc"], summary["exposed_btc"])
+        self.assertEqual(final["single_key_btc"], summary["exposed_single_key_core_btc"])
+        self.assertEqual(final["all_addresses"], summary["exposed_addresses_total"])
+        self.assertEqual(final["single_key_addresses_min"], 133979)
+        cliff = risk["p2pk_50btc_cliff"]
+        self.assertEqual((cliff["exposed_addresses"], cliff["exposed_btc"]), (33923, Decimal("1696158.96272192")))
+        self.assertEqual(cliff["pct_of_supply"], (100 * cliff["exposed_btc"] / supply).quantize(cents))
+        self.assertEqual([row["minimum_usd_inclusive"] for row in risk["usd_milestones"]],
+                         [1_000_000_000, 100_000_000, 10_000_000, 1_000_000])
+        for milestone in risk["usd_milestones"]:
+            btc = Decimal(milestone["exposed_satoshis"]) / 100_000_000
+            self.assertEqual(milestone["supply_pct"], (100 * btc / supply).quantize(cents))
+            self.assertEqual(milestone["exposed_pct"], (100 * btc / exposed).quantize(cents))
+
     def test_post_peak_drivers_reconcile(self):
         data = json.loads(self.client.get("/api/exposure").content, parse_float=Decimal)
         post_peak = data["post_peak_drivers"]
@@ -414,7 +464,7 @@ class CanaryV2Tests(unittest.TestCase):
         self.assertEqual(post_peak["net_reuse_share_pct"], Decimal("87.1"))
         self.assertEqual(post_peak["headline_takeaway"],
                          "Address reuse accounts for 87% of the net rise in exposed BTC "
-                         "since the unexposed share peaked in 2023.")
+                         "since the hidden-at-rest share peaked in 2023.")
 
     def test_halving_and_p11_correction_boundaries(self):
         self.assertEqual(circulating_satoshis(0), 0)

@@ -8,6 +8,7 @@ const hundredths = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, ma
 const compactBtc = new Intl.NumberFormat("en-US", { notation: "compact", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const compactDelta = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1, signDisplay: "exceptZero" });
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2, minimumFractionDigits: 2 });
+const wholeDollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const utc = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const monthYear = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", year: "numeric" });
 const label = (value) => String(value ?? missing).replace(/_/g, " ");
@@ -38,6 +39,7 @@ const state = {
   announced: new Set(),
   tiers: [],
   exposure: null,
+  economicRiskMode: "all",
   heatmapMode: "wealth",
   historyMode: "security",
   pulseMode: "days_30",
@@ -488,7 +490,7 @@ const tierLabels = {
   "5": "Non-Patoshi P2PK",
   "6": "Math Canaries",
   "4B": antiEvasionLabel,
-  "7": "General Exposed BTC Supply",
+  "7": "General Exposed-Key BTC",
   "ETH-0": "Lost-ETH Burns, Frozen Contracts & Typos",
   "ETH-1": "Lost-ETH Key Losses",
   "ETH-2": "Exposed-Pubkey Stolen/Sanctioned ETH EOAs",
@@ -568,8 +570,8 @@ function exposureLabel(value) {
   switch (value) {
     case "EXPOSED_NON_QUANTUM_SAFE":
     case "EXPOSED_EOA_PUBKEY": return "Public key exposed";
-    case "UNEXPOSED_EOA": return "Public key unexposed";
-    case "NONE_OR_HASH_LOCKED": return "No key or hash-protected";
+    case "UNEXPOSED_EOA": return "Public key hidden at rest";
+    case "NONE_OR_HASH_LOCKED": return "No key or hash-protected at rest";
     default: return label(value);
   }
 }
@@ -774,7 +776,7 @@ function svg(tag, attributes = {}, text) {
 }
 
 const exposureNames = {
-  secure: "Unexposed",
+  secure: "Hidden at Rest",
   exposed: "Exposed",
   reuse: "Address Reuse",
   structural: "Structural"
@@ -848,12 +850,16 @@ function renderSecurityMetric(summary) {
   const change = number(summary.secure_pct) - drivers.peak_secure_pct;
   const peakMonth = monthYear.format(Date.parse(drivers.peak_date ?? snapshotDrivers.peak_date));
   const latestDate = Date.parse(state.exposure?.snapshot_utc);
-  const latestMonth = Number.isFinite(latestDate) ? " in " + monthYear.format(latestDate) : "";
-  byId("peak-summary").textContent = "Unexposed share peaked at " + percent(drivers.peak_secure_pct) + " in " + peakMonth
-    + " (block #" + format(drivers.peak_block) + ") and stood at " + percent(summary.secure_pct) + latestMonth + " ("
-    + (change > 0 ? "+" : "") + format(change, hundredths) + " pp).";
+  if (Number.isFinite(latestDate)) {
+    byId("peak-summary").textContent = "Hidden-at-rest share peaked at " + percent(drivers.peak_secure_pct) + " in " + peakMonth
+      + " (block #" + format(drivers.peak_block) + ") and stood at " + percent(summary.secure_pct) + " in " + monthYear.format(latestDate)
+      + " (" + (change > 0 ? "+" : "") + format(change, hundredths) + " pp). "
+      + "Hash-protected outputs are only hidden while unspent: spending reveals the public key in the mempool, "
+      + "and funds still require post-quantum migration before fast key breaks.";
+  }
   byId("metric-btc-security").textContent = percent(summary.secure_pct);
-  byId("metric-btc-exposed").textContent = format(summary.secure_btc, compactBtc) + " BTC · behind a hash, not revealed on-chain";
+  byId("metric-btc-exposed").textContent = format(summary.secure_btc, compactBtc)
+    + " BTC · hidden while unspent; exposed on spend unless migrated to PQ signatures";
   byId("metric-exposed-total").textContent = percent(summary.exposed_pct);
   byId("metric-exposed-split").textContent = format(summary.exposed_btc, compactBtc) + " BTC · visible on-chain (reuse, P2PK, Taproot)";
 }
@@ -919,12 +925,54 @@ function exposureRiskCell(value) {
   return append(el("td", "num"), append(el("span", "risk-value"), track, percent(value)));
 }
 
+function renderEconomicRisk() {
+  if (!state.exposure) return;
+  const risk = state.exposure.economic_risk;
+  const status = byId("economic-risk-status");
+  if (!risk?.thresholds?.length) {
+    status.textContent = "Economic risk estimates unavailable.";
+    return;
+  }
+  const mode = state.economicRiskMode;
+  const columns = ["Cost per key break", "Min balance", "Addresses", "BTC at risk", "% of BTC", "% of exposed"];
+  const rows = risk.thresholds.map((row) => {
+    const addresses = row[mode + "_addresses"];
+    const count = addresses == null ? "≥" + format(row.single_key_addresses_min) : format(addresses);
+    const share = row[mode + "_exposed_pct"];
+    const fill = el("i");
+    fill.style.width = percent(share);
+    const track = append(el("span", "risk-track"), fill);
+    track.setAttribute("aria-hidden", "true");
+    const amount = append(el("span", "economic-risk-amount"), track, format(row[mode + "_btc"], hundredths));
+    return append(el("tr", row.min_btc === 50 ? "economic-risk-cliff" : ""),
+      el("td", "num", format(row.max_cost_usd, wholeDollars)), el("td", "mono", row.label),
+      el("td", "num", count), append(el("td", "num"), amount),
+      el("td", "num", percent(row[mode + "_supply_pct"])), el("td", "num", percent(share)));
+  });
+  const container = byId("economic-risk-table");
+  const coverage = mode === "all" ? "All exposed BTC" : "Single-key exposed BTC";
+  container.replaceChildren(dataTable("economic-risk-table", coverage + " by break-even cost", columns, rows));
+  container.hidden = false;
+  status.hidden = true;
+  byId("economic-risk-price").textContent = format(risk.btc_usd_reference, wholeDollars);
+  const cliffIndex = risk.thresholds.findIndex((row) => row.min_btc === 50);
+  if (cliffIndex > 0 && risk.p2pk_50btc_cliff) {
+    const cliff = risk.thresholds[cliffIndex];
+    const added = cliff.all_btc - risk.thresholds[cliffIndex - 1].all_btc;
+    const note = byId("economic-risk-note");
+    note.textContent = "At ~$" + format(cliff.max_cost_usd, compactBtc) + " per key, the 50 to under 100 BTC tier adds +"
+      + format(added, compactBtc) + " BTC, driven by " + format(risk.p2pk_50btc_cliff.exposed_addresses)
+      + " early P2PK addresses near 50 BTC. Hash-protected coins face a separate cracking cost within the short mempool window when spent.";
+    note.hidden = false;
+  }
+}
+
 function renderHeatmap() {
   const exposure = state.exposure;
   if (!exposure) return;
   const container = byId("heatmap-table");
   const wealth = state.heatmapMode === "wealth";
-  const columns = wealth ? ["BTC Tier", "Exposed %", "Unexposed %", "Exposed BTC", "Exposed / Funded", "Share"]
+  const columns = wealth ? ["BTC Tier", "Exposed %", "Hidden at Rest %", "Exposed BTC", "Exposed / Funded", "Share"]
     : ["Script", "Mechanism", "Exposed BTC", "% of Supply", "≥1 BTC Addresses", "Risk"];
   const entries = wealth ? exposure.wealth_heatmap : exposure.script_heatmap;
   const rows = (entries ?? []).map((entry) => {
@@ -964,11 +1012,12 @@ function snapshotCitation(exposure) {
   const s = exposure.global_summary;
   const drivers = exposure.post_peak_drivers ?? snapshotDrivers;
   return "Crypto Canary (Exposure snapshot #" + format(exposure.snapshot_block) + ", " + exposure.snapshot_utc.slice(0, 10)
-    + ", v1.2): " + percent(s.secure_pct) + " unexposed (" + format(s.secure_btc, compactBtc) + " BTC), "
+    + ", v1.2): " + percent(s.secure_pct) + " hidden at rest (protected only while unspent; spending reveals the key until PQ migration)"
+    + " (" + format(s.secure_btc, compactBtc) + " BTC), "
     + percent(s.exposed_pct) + " Exposed (" + format(s.exposed_btc, compactBtc) + " BTC; "
     + percent(s.exposed_reuse_pct) + " reuse, " + percent(s.exposed_structural_pct) + " structural; "
     + deltaBtc(s) + " BTC YTD). Since the " + monthYear.format(Date.parse(drivers.peak_date ?? snapshotDrivers.peak_date))
-    + " peak of " + percent(drivers.peak_secure_pct) + " unexposed at block #" + format(drivers.peak_block) + ", exposed supply rose by "
+    + " peak of " + percent(drivers.peak_secure_pct) + " hidden at rest at block #" + format(drivers.peak_block) + ", exposed supply rose by "
     + format(drivers.delta_exposed_btc) + " BTC against " + format(drivers.delta_supply_btc) + " BTC issued.";
 }
 
@@ -997,7 +1046,7 @@ function renderHistory() {
   const zoom = state.historyMode === "zoom";
   const series = state.historyMode === "mechanisms"
     ? [["reuse", "Address Reuse"], ["structural", "Structural"]]
-    : [["secure", "Unexposed"], ["exposed", "Exposed"]];
+    : [["secure", "Hidden at rest"], ["exposed", "Exposed"]];
   const checkpoints = (state.exposure.history ?? [])
     .map((entry) => ({ ...entry, date: Date.parse(entry.date_est) }))
     .filter((entry) => Number.isFinite(entry.date)
@@ -1018,7 +1067,8 @@ function renderHistory() {
   const peak = security && checkpoints.find((entry) => entry.block_height === drivers.peak_block);
   const compact = width < 510;
   const left = 43;
-  const right = width - (security && !compact ? 185 : 124);
+  const endLabelSpace = state.historyMode === "mechanisms" ? 124 : 148;
+  const right = width - endLabelSpace - (security && !compact ? 65 : 0);
   const top = 27;
   const bottom = 210;
   const x = (entry) => left + (right - left) * (entry.date - first.date) / (last.date - first.date || 1);
@@ -1220,6 +1270,7 @@ async function loadExposure() {
   renderDrivers(exposure.post_peak_drivers ?? snapshotDrivers);
   const summary = exposure.global_summary;
   renderSupply(exposure);
+  renderEconomicRisk();
   renderHeatmap();
   renderHistory();
   renderHistorySummary(summary);
@@ -1273,7 +1324,7 @@ function pulseWeeklySummary(windowData, weeks, selected) {
     pulseStat(selected ? "Selected week" : "Window", pulseRange(
       selected?.start ?? weeks[0].start, selected?.end ?? weeks.at(-1).end)),
     pulseStat("Net exposed", pulseWithUnit(exposed, pulseWhole, "BTC")),
-    pulseStat("Change in unexposed share", pulseWithUnit(secure, pulsePp, "pp")),
+    pulseStat("Hidden-at-rest change", pulseWithUnit(secure, pulsePp, "pp")),
     pulseStat("Weeks rising", format(rising) + " / " + format(count))
   ];
 }
@@ -1398,7 +1449,7 @@ function renderPulse() {
       : isBelow ? "var(--green)" : value > 30000 ? "var(--red-bar)" : value > 0 ? "var(--amber-bar)" : "var(--strong)";
     const description = hours ? pulseBlockDetail(entry, totalBreaks, staticMode && windowData.live).join(" · ")
       : [pulseRange(entry.start, entry.end), pulseWithUnit(value, pulseWhole, "BTC"),
-        pulseWithUnit(entry.delta_secure_pp, pulsePp, "pp") + " change in unexposed share"].join(" · ");
+        "Hidden-at-rest change " + pulseWithUnit(entry.delta_secure_pp, pulsePp, "pp")].join(" · ");
     const target = svg("g", { class: "pulse-target", role: "img", tabindex: 0, "data-pulse-index": index, "aria-label": description });
     const barTop = isBelow ? baseline : Math.min(position, baseline - 1);
     target.append(svg("rect", { class: "pulse-slot", x: left + slot * index + 1, y: 2, width: slot - 2, height: 172 }),
@@ -1931,7 +1982,7 @@ async function updatePush(enabled) {
 }
 
 const walletVerdicts = new Map([
-  ["SAFE_AT_REST", ["Unexposed at rest", "clear"]],
+  ["SAFE_AT_REST", ["Hidden at rest", "clear"]],
   ["EXPOSED_REUSE", ["Exposed by reuse", "watch"]],
   ["EXPOSED_INDEXED", ["Registry records exposure", "watch"]],
   ["EXPOSED_STRUCTURAL", ["Structurally exposed", "break"]],
@@ -2014,7 +2065,13 @@ function renderWalletCheck(result, address) {
   const summary = append(el("section"), el("h3", "", "Summary"), telemetry);
   const freshAddress = chain === "ETH" ? "Use a fresh address for ETH deposits." : "Use a fresh receiving address for BTC.";
   const nextSteps = {
-    SAFE_AT_REST: [chain === "ETH" ? "Use a separate account for outgoing transactions." : freshAddress],
+    SAFE_AT_REST: [
+      chain === "ETH"
+        ? "The key stays hidden while the account has no outgoing transactions. A signed send allows the public key to be recovered from the mempool."
+        : "The key stays hidden while the output is unspent. Spending reveals the public key in the mempool.",
+      "Migrate funds to post-quantum signatures once available, before fast key breaks are possible.",
+      chain === "ETH" ? "Use a separate account for outgoing transactions." : freshAddress
+    ],
     EXPOSED_REUSE: [freshAddress, "Verify the destination on your device before signing."],
     EXPOSED_INDEXED: [freshAddress, "Review the address history in your wallet."],
     EXPOSED_STRUCTURAL: ["For a hash-protected output, use a fresh single-sig bc1q address."],
@@ -2218,6 +2275,11 @@ function bindModes(group, render) {
 bindModes(byId("heatmap-modes"), (mode) => {
   state.heatmapMode = mode;
   renderHeatmap();
+});
+
+bindModes(byId("economic-risk-modes"), (mode) => {
+  state.economicRiskMode = mode;
+  renderEconomicRisk();
 });
 
 bindModes(byId("history-modes"), (mode) => {
@@ -2497,6 +2559,7 @@ loadControl().catch(() => {
 loadPuzzles().catch(() => byId("puzzle-rows").replaceChildren(emptyRow(5, "Puzzle ladder unavailable")));
 loadPulse();
 loadExposure().catch(() => {
+  byId("economic-risk-status").textContent = "Economic risk estimates unavailable.";
   byId("supply-map").replaceChildren(el("p", "empty", "Global Bitcoin exposure unavailable"));
   byId("supply-history").replaceChildren(el("p", "empty", "Supply history unavailable"));
 });
