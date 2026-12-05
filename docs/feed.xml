@@ -2,16 +2,23 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Crypto Canary | Live Key-Compromise Watch</title>
   <id>https://jconorgrogan.github.io/crypto-canary/feed.xml</id>
-  <updated>2026-12-05T04:16:25.370207Z</updated>
+  <updated>2026-12-05T13:17:42.188479Z</updated>
   <link rel="self" href="https://jconorgrogan.github.io/crypto-canary/feed.xml" />
   <link rel="alternate" href="https://jconorgrogan.github.io/crypto-canary/" />
   <author>
     <name>Crypto Canary</name>
   </author>
   <entry>
-    <id>urn:crypto-canary:heartbeat:2026-12-05T04:16:25.370207Z</id>
-    <title>Canary sweep: 0 new activations across 135 watches (BTC #978834)</title>
-    <updated>2026-12-05T04:16:25.370207Z</updated>
+    <id>urn:crypto-canary:activation:BTC:bc1ppjgtr9vnszzl9qcusukye4lehqu32vg7rxulccxgwrzjvlllzyws7wgs97:2026-12-05T13:17:42.188479Z</id>
+    <title>[ACTIVATED] 6A BTC: 1018.87237827 BTC moved</title>
+    <updated>2026-12-05T13:17:42.188479Z</updated>
+    <link rel="alternate" href="https://mempool.space/tx/db60f4a55480b17d6483e536503ec558b836a9c426593fe600b61a912b0384cc" />
+    <summary>BIP-341 NUMS vault. Confirmed outgoing spend. Amount is the value of watched inputs. Movement alone does not establish key compromise.</summary>
+  </entry>
+  <entry>
+    <id>urn:crypto-canary:heartbeat:2026-12-05T13:17:42.188479Z</id>
+    <title>Canary sweep: 1 new activations across 135 watches (BTC #978883)</title>
+    <updated>2026-12-05T13:17:42.188479Z</updated>
     <link rel="alternate" href="https://jconorgrogan.github.io/crypto-canary/#live-activity-strip" />
     <summary>Latest hourly public watch status.</summary>
   </entry>
