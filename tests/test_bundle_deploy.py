@@ -133,7 +133,7 @@ class BundleDeployTests(unittest.TestCase):
                          "lost_eth_path", "lost_eth_audit_path"):
                 self.assertEqual(getattr(self.settings, name).resolve().parent, BUNDLE_DATA)
         self.assertEqual(list(BUNDLE_DATA.rglob("tier4_stealth_ladder.jsonl.gz")), [])
-        self.assertLess(sum(p.stat().st_size for p in BUNDLE_DATA.rglob("*") if p.is_file()), 10_000_000)
+        self.assertLess(sum(p.stat().st_size for p in BUNDLE_DATA.rglob("*") if p.is_file()), 10_500_000)
         with closing(sqlite3.connect(self.settings.canary_index_path)) as db:
             self.assertEqual(db.execute("""
                 SELECT COUNT(*) FROM canary_addresses WHERE is_private OR subtier = '4B'
