@@ -1,4 +1,4 @@
-"""SQLite storage for anonymous alert profiles, devices, and triage events."""
+"""SQLite storage for cookie-based alert profiles, subscriptions, and event records."""
 
 import json
 import os

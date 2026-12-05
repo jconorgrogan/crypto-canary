@@ -1,0 +1,39 @@
+name: Public bundle CI
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '23 12 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-bundle:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r requirements-test.txt
+      - name: Test public bundle and committed Pages output
+        run: python -m unittest discover -s tests -v
+      - name: Check JavaScript syntax
+        run: |
+          node --check frontend/app.js
+          node --check frontend/sw.js
+          node --check docs/app.js
+      - name: Build Pages from the bundled snapshots
+        run: CANARY_DATA_DIR="$(mktemp -d)" python scripts/build_static_site.py
+      - name: Check rebuilt Pages output and Tier 4B redaction
+        run: |
+          node --check docs/app.js
+          python -m unittest discover -s tests -p test_bundle_deploy.py -v

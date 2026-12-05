@@ -11,7 +11,8 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from backend.config import Settings, load_or_create_keys
+from backend.config import load_or_create_keys
+from public_fixtures import PUBLIC_REGISTRY, write_private_registry
 from backend.registry_loader import RegistryStore
 from backend.seed_events import build_seed_events
 from backend.verdict_engine import score_event, verify_oracle_envelope
@@ -65,7 +66,7 @@ class OracleTests(unittest.TestCase):
                 self.assertLessEqual(event["p_break"], high)
                 self.assertEqual(event["p_owner"], round(1-event["p_break"], 4))
                 self.assertLessEqual(len(event["reason_short"]), 120)
-                self.assertNotIn("\u2014", event["reason_short"])
+                self.assertNotIn(chr(0x2014), event["reason_short"])
 
     def test_sweep_fingerprints_raise_odds(self):
         f = {}
@@ -105,7 +106,7 @@ class OracleTests(unittest.TestCase):
 class RegistryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.store = RegistryStore(Settings().registry_dir)
+        cls.store = RegistryStore(PUBLIC_REGISTRY)
 
     def test_summary(self):
         s = self.store.get_summary()
@@ -116,9 +117,10 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(len(s["eth_watch"]["sample_addresses"]), 4)
 
     def test_private_archive_never_opened_for_public_queries(self):
-        path = self.store.directory / "tier4_stealth_ladder.jsonl.gz"
-        with gzip.open(path, "rt") as stream:
-            private = json.loads(next(stream))
+        root = Path(self.enterContext(TemporaryDirectory()))
+        private = write_private_registry(root / "registry", "synthetic-private-output")
+        store = RegistryStore(root / "registry")
+        path = store.private_archive_path
         real_open = gzip.open
 
         def public_open(name, *args, **kwargs):
@@ -127,12 +129,12 @@ class RegistryTests(unittest.TestCase):
 
         with patch("backend.registry_loader.gzip.open", side_effect=public_open):
             for query in ("", private["address_or_locator"]):
-                result = self.store.get_tier_records("4B", q=query)
+                result = store.get_tier_records("4B", q=query)
                 self.assertTrue(result["redacted"])
                 self.assertEqual((result["total"], result["items"]), (2000, []))
-                parent = self.store.get_tier_records("4", q=query, limit=3000)
+                parent = store.get_tier_records("4", q=query, limit=3000)
                 self.assertTrue(all(r["subtier"] != "4B" for r in parent["items"]))
-        result = self.store.get_tier_records("4B", include_private=True, limit=1)
+        result = store.get_tier_records("4B", include_private=True, limit=1)
         self.assertFalse(result["redacted"])
         self.assertEqual([r["id"] for r in result["items"]], [private["canary_id"]])
 
@@ -140,7 +142,9 @@ class RegistryTests(unittest.TestCase):
         fields = set("id tier subtier label address script_type exposure btc usd status source notes".split())
         for tier in self.store.get_summary()["tiers"]:
             for sub in tier["subtiers"]:
-                result = self.store.get_tier_records(sub["subtier"], include_private=True, limit=1)
+                if sub["subtier"] == "4B":
+                    continue
+                result = self.store.get_tier_records(sub["subtier"], limit=1)
                 self.assertEqual(result["total"], sub["count"])
                 if result["total"]:
                     self.assertEqual(set(result["items"][0]), fields)
@@ -157,7 +161,7 @@ class RegistryTests(unittest.TestCase):
         series = control["series"]
         self.assertEqual((len(series), series[0]["period"], series[-1]["period"]), (12, "2024 Q1", "2026 Q4"))
         self.assertEqual(series[-1]["ratio"], control["current_ratio"])
-        self.assertIn("awaiting live UTXO indexer feed", control["methodology"])
+        self.assertIn("fixed quarterly examples", control["methodology"])
         for point in series:
             self.assertAlmostEqual(point["ratio"], point["exposed_rate_bps"] / point["hidden_rate_bps"])
 

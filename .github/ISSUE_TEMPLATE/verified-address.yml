@@ -1,0 +1,45 @@
+name: Submit a verified address
+description: Suggest a public Bitcoin or Ethereum address for a watch group.
+title: "[Verified address] "
+body:
+  - type: dropdown
+    id: chain
+    attributes:
+      label: Chain
+      options:
+        - Bitcoin
+        - Ethereum
+    validations:
+      required: true
+  - type: input
+    id: address
+    attributes:
+      label: Public address
+      description: Include the transaction ID and output index (txid:vout) for a specific Bitcoin output.
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: Proposed category
+      options:
+        - Reported loss
+        - Burn or possible burn
+        - Vault or puzzle canary
+        - Other watched address
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Primary public source
+      description: Link to the original record that supports the proposed category.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification steps
+      description: Explain how a reviewer can verify the address and category with public data. Keep credentials, recovery phrases, private keys, sensitive ownership information, and Tier 4B membership or selection details out of this public issue.
+    validations:
+      required: true

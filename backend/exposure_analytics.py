@@ -13,7 +13,6 @@ SATOSHIS = 100_000_000
 HALVING_INTERVAL = 210_000
 FIRST_WEEKLY_HEIGHT = 910582
 APRIL_2024_HALVING = (840000, datetime(2024, 4, 20, tzinfo=UTC))
-# UTC dates of Genesis, mainnet halvings, and historical checkpoints.
 BLOCK_DATE_ANCHORS = (
     (0, datetime(2009, 1, 3, tzinfo=UTC)),
     (100000, datetime(2010, 12, 29, tzinfo=UTC)),
@@ -38,21 +37,21 @@ RISK_BTC_MILESTONES = (200_000, 100_000, 50_000, 10_000, 5_000, 1_000, 500, 100,
                        Decimal("50.1"), 50, 10, 5, 1)
 RISK_USD_MILESTONES = (1_000_000_000, 100_000_000, 10_000_000, 1_000_000, 100_000)
 CORRECTION_NOTE = (
-    "P11 exposure is reduced by 50 BTC for Genesis, plus 100 BTC for the "
-    "BIP-30 duplicate coinbases from block 91,880 onward."
+    "The exposure total excludes 50 BTC from the first block and 100 BTC from duplicate mining rewards "
+    "under BIP-30 from block 91,880 onward."
 )
 METHODOLOGY_REVISIONS = (
-    dict(version="v1.1", date="2026-06-15", title="Nested-SegWit Witness Reuse",
-         summary="Counted roughly 1.04M more BTC in P2SH-P2WPKH and P2SH-P2WSH outputs whose keys "
-                 "were revealed in witness data. Strict exposure rose from 25.3% to about 30.5%."),
-    dict(version="v1.2", date="2026-06-23", title="Uncompressed P2PK Y-Parity Fix",
-         summary="Corrected Y-parity handling for uncompressed P2PK keys. P2PK exposure rose from "
-                 "about 0.85M to 1.72M BTC and headline exposure rose from about 30.5% to 35.9%. "
+    dict(version="v1.1", date="2026-06-15", title="Previously missed keys in SegWit spends",
+         summary="Counting keys revealed when older-style SegWit addresses spent funds added about "
+                 "1.04 million BTC. The estimated exposed share rose from 25.3% to about 30.5%."),
+    dict(version="v1.2", date="2026-06-23", title="Correction for older public-key formats",
+         summary="The previous count missed some uncompressed public keys. The correction raised the early "
+                 "public-key total from about 0.85 million to 1.72 million BTC and the exposed share from about 30.5% to 35.9%. "
                  "Cross-checked against Wicked Smart Bitcoin (wickedsmartbitcoin.com/quantum_exposure)."),
-    dict(version="2026-10-05 Rebuild", date="2026-10-05", title="Full Genesis Registry Walk",
+    dict(version="2026-10-05 Rebuild", date="2026-10-05", title="Rescan from the first Bitcoin block",
          summary="Recorded each address's first-reveal block across roughly 1.5B ever-revealed addresses, "
-                 "including about 340M additional nested-SegWit addresses. Of 18.83M currently funded "
-                 "exposed addresses, 151,742 hold at least 1 BTC and are indexed from the Tier 7 source."),
+                 "including about 340M additional nested-SegWit addresses. Of 18.83 million funded "
+                 "exposed addresses, 151,742 hold at least 1 BTC and were indexed from the Project Eleven snapshot."),
 )
 
 
@@ -139,15 +138,15 @@ def _post_peak_drivers(blocks, history, supply, exposed):
 
     legacy_reuse = delta("pubkeyhash_reuse") + delta("scripthash_reuse")
     drivers = [
-        ("p2wpkh_reuse", "bc1q single-sig reuse (P2WPKH)", delta("witness_v0_keyhash_reuse"),
+        ("p2wpkh_reuse", "Reused SegWit key-hash addresses", delta("witness_v0_keyhash_reuse"),
          "reuse", "Modern SegWit reuse"),
-        ("p2wsh_reuse", "bc1q multisig reuse (P2WSH)", delta("witness_v0_scripthash_reuse"),
-         "reuse", "Vault / exchange reuse"),
-        ("p2tr", "Taproot outputs (bc1p / P2TR)", delta("taproot_script_type"),
+        ("p2wsh_reuse", "Reused SegWit script-hash addresses", delta("witness_v0_scripthash_reuse"),
+         "reuse", "SegWit script-hash reuse"),
+        ("p2tr", "Taproot outputs", delta("taproot_script_type"),
          "structural", "Public key in the output script"),
-        ("p2pk", "Early P2PK outputs", delta("p2pk_script_type") - delta_correction,
+        ("p2pk", "Early outputs containing a public key", delta("p2pk_script_type") - delta_correction,
          "safe_shift", "Public key in the output script"),
-        ("legacy_reuse", "Legacy 1.../3... reuse", legacy_reuse, "safe_shift", "Reuse of legacy addresses"),
+        ("legacy_reuse", "Reused legacy Bitcoin addresses", legacy_reuse, "safe_shift", "Reuse of legacy addresses"),
     ]
     p2ms_delta = delta("multisig_script_type")
     if sum(driver[2] for driver in drivers) + p2ms_delta != delta_exposed:
@@ -162,7 +161,7 @@ def _post_peak_drivers(blocks, history, supply, exposed):
         delta_exposed_btc=round(delta_exposed / SATOSHIS), delta_supply_btc=_btc(delta_supply, 8),
         issuance_multiple=round(delta_exposed / delta_supply, 2) if delta_supply else 0.0,
         halving_block=halving_height, halving_date=halving_date.date().isoformat(),
-        halving_label="Apr 2024 halving (3.125 BTC)",
+        halving_label="April 2024 mining reward fell to 3.125 BTC per block",
         drivers=[dict(id=key, label=label, delta_btc=round(change / SATOSHIS), category=category, note=note)
                  for key, label, change, category, note in drivers],
         p2ms_delta_btc=_btc(p2ms_delta, 8),
@@ -245,7 +244,7 @@ def _empirical_risk_curve(path, price, supply, exposed):
         script_column = header.index("script_type")
         for row in rows:
             sats = _sats(row[balance_column])
-            # Bucket each address at the highest cutoff it meets, then accumulate once.
+            # One pass over the address file supplies every balance cutoff.
             index = bisect_right(satoshi_cutoffs, sats) - 1
             if index >= 0:
                 counts[index] += 1
@@ -276,8 +275,8 @@ def _economic_risk(census, correction, supply, exposed, single_key, p11_csv_path
     all_addresses = single_key_addresses_min = 0
     for row in sorted(census["granular_exposed_tiers"], key=lambda tier: tier["lower_btc_inclusive"], reverse=True):
         minimum = row["lower_btc_inclusive"]
-        # The <1 BTC tier is the residual of the P11 totals. Apply the accounting
-        # correction there for both the whole tier and its P2PK component.
+        # The source measures balances of 1 BTC and above directly.
+        # The remaining balance absorbs the correction in both totals.
         residual_correction = correction if minimum == 0 else 0
         by_script = row["by_script"]
         all_sats += row["exposed_satoshis"] - residual_correction
@@ -310,9 +309,9 @@ def _economic_risk(census, correction, supply, exposed, single_key, p11_csv_path
         cliff_50btc = None
     return dict(
         btc_usd_reference=price,
-        methodology="Cumulative exposed BTC held in addresses with balance at or above each break-even cracking "
-                    "cost per key (valued at the snapshot BTC/USD price). Multisig scripts (P2SH, P2WSH, P2MS) "
-                    "require breaking m keys, so single-key scripts (P2PK, P2PKH, P2WPKH, P2TR) are also tracked separately.",
+        methodology="Totals balances above each assumed cost per key at the snapshot price. The all-output estimate "
+                    "assumes one key per address. The selected series covers P2PK, P2PKH, P2WPKH, and P2TR. "
+                    "Some spending rules require several signatures.",
         p2pk_50btc_cliff=dict(exposed_addresses=cliff["exposed_addresses"],
                              exposed_btc=_btc(cliff["exposed_satoshis"], 8),
                              pct_of_supply=_pct(cliff["exposed_satoshis"], supply)),
@@ -379,14 +378,13 @@ def load_exposure(metrics_path, census_path, p11_csv_path=None):
         ytd_baseline_date=baseline["date_est"],
     )
     accounting = dict(
-        version="Accounting Adjustment", date=history[-1]["date_est"], title="Genesis and BIP-30 Accounting",
-        summary=f"Removed 50 BTC from the unspendable Genesis subsidy and 100 BTC from duplicate BIP-30 "
-                f"coinbases. The adjusted total is {summary['exposed_btc']:,.2f} BTC "
+        version="Accounting Adjustment", date=history[-1]["date_est"], title="First block and duplicate mining reward adjustment",
+        summary=f"{CORRECTION_NOTE} The adjusted total is {summary['exposed_btc']:,.2f} BTC "
                 f"({summary['exposed_pct']:.2f}% exposed, {summary['secure_pct']:.2f}% hidden at rest).",
     )
     return dict(snapshot_block=height, snapshot_utc=latest["created_at"],
                 circulating_supply_btc=_btc(supply, 8), btc_usd_reference=census["references"]["btc_usd"],
-                circulating_supply_basis="Scheduled subsidies through the snapshot block, minus Genesis.",
+                circulating_supply_basis="Scheduled mining rewards through the snapshot block, excluding the first block’s 50 BTC.",
                 census_reference_supply_btc=census["references"]["circulating_supply_btc"],
                 census_reference_supply_block=census["references"]["circulating_supply_block"],
                 correction_note=CORRECTION_NOTE, global_summary=summary, supply_map=supply_map,

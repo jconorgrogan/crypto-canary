@@ -1,5 +1,7 @@
 """Smoke tests for an installation with only the public deployment snapshots."""
 
+import gzip
+import hashlib
 import json
 import os
 import sqlite3
@@ -13,7 +15,94 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
-from backend.config import BUNDLE_DATA, Settings, load_or_create_keys
+from backend.config import APP_ROOT, BUNDLE_DATA, Settings, load_or_create_keys
+from backend.registry_loader import PRIVATE_ARCHIVE
+from backend.verdict_engine import verify_oracle_envelope
+
+
+def json_tree(value):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from json_tree(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from json_tree(child)
+
+
+class PublicArtifactsTests(unittest.TestCase):
+    def test_tier_4b_public_artifacts_only_publish_totals(self):
+        registry = BUNDLE_DATA / "registry"
+        summary_path = registry / "tier4_stealth_ladder.summary.json"
+        summary = json.loads(summary_path.read_bytes())
+        self.assertEqual(set(summary), {
+            "tier", "subtier", "label", "count", "total_btc", "total_usd", "status", "redacted",
+        })
+        self.assertEqual((summary["tier"], summary["subtier"], summary["count"]), ("4", "4B", 2000))
+        self.assertIs(summary["redacted"], True)
+        manifest = json.loads((registry / "manifest.json").read_bytes())
+        self.assertNotIn(PRIVATE_ARCHIVE, manifest["files"])
+        self.assertEqual(manifest["files"][summary_path.name], hashlib.sha256(summary_path.read_bytes()).hexdigest())
+        manifest_group = manifest["tiers"]["4"]["subtiers"]["4B"]
+        self.assertEqual(set(manifest_group), {"btc_balance", "count", "name", "unknown_balances", "usd_value_ref"})
+        self.assertEqual(manifest_group["name"], summary["label"])
+
+        api = APP_ROOT / "docs" / "api"
+        withheld = json.loads((api / "tiers/4B.json").read_bytes())
+        self.assertEqual(set(withheld), {"tier", "redacted", "total", "items", "note"})
+        self.assertEqual((withheld["tier"], withheld["redacted"], withheld["total"], withheld["items"]),
+                         ("4B", True, 2000, []))
+
+        selection_keys = {
+            "campaign_exclusion_count", "captured_principal_btc", "cells", "exchange_exclusion_count",
+            "former_4b_p2pk_excluded_from_5a", "newer_selected", "pre_630000_eligible_after_puzzles",
+            "pre_630000_selected",
+            "reused_v1_addresses", "rung", "selection",
+        }
+        for path in api.rglob("*.json"):
+            with self.subTest(path=path.relative_to(api)):
+                payload = json.loads(path.read_bytes())
+                for item in json_tree(payload):
+                    self.assertTrue(selection_keys.isdisjoint(item))
+                    if "4B" in (item.get("tier"), item.get("subtier")):
+                        keys = {"subtier", "count", "redacted", "tier", "total", "items", "note"}
+                        self.assertLessEqual(item.keys(), keys)
+                        self.assertIs(item["redacted"], True)
+                if path.name == "notable_lookup.json":
+                    self.assertTrue(all("4B" not in row[1:3] for row in payload))
+        for path in (APP_ROOT / "docs").rglob("*"):
+            if path.is_file():
+                self.assertFalse(any(key.encode() in path.read_bytes() for key in selection_keys - {"cells", "rung", "selection"}), path)
+
+        for path in registry.glob("*.jsonl.gz"):
+            self.assertNotEqual(path.name, PRIVATE_ARCHIVE)
+            with gzip.open(path, "rt", encoding="utf-8") as stream:
+                for line in stream:
+                    record = json.loads(line)
+                    self.assertNotEqual(record.get("subtier"), "4B", path.name)
+                    for item in json_tree(record):
+                        self.assertTrue(selection_keys.isdisjoint(item), path.name)
+        for path in registry.glob("*.json"):
+            if path in {summary_path, registry / "manifest.json"}:
+                continue
+            for item in json_tree(json.loads(path.read_bytes())):
+                self.assertNotEqual(item.get("subtier"), "4B", path.name)
+                self.assertTrue(selection_keys.isdisjoint(item), path.name)
+
+    def test_pages_asset_versions_and_event_signatures(self):
+        docs = APP_ROOT / "docs"
+        html = (docs / "index.html").read_text()
+        for name in ("styles.css", "app.js"):
+            version = hashlib.sha256((docs / name).read_bytes()).hexdigest()[:8]
+            self.assertIn(f"./{name}?v={version}", html)
+        for name in ("favicon.svg", "og-card.png"):
+            self.assertEqual((docs / name).read_bytes(), (APP_ROOT / "frontend" / name).read_bytes())
+        key = json.loads((docs / "api/oracle/pubkey.json").read_bytes())
+        events = json.loads((docs / "api/events.json").read_bytes())
+        self.assertTrue(events)
+        for event in events:
+            self.assertEqual(event["oracle"]["key_id"], key["key_id"])
+            self.assertTrue(verify_oracle_envelope(event, key["public_key_b64"]), event["id"])
 
 
 class BundleDeployTests(unittest.TestCase):
@@ -54,6 +143,12 @@ class BundleDeployTests(unittest.TestCase):
             """).fetchone()[0], 117423)
 
     def test_public_routes(self):
+        page = self.get("/")
+        self.assertEqual(page.headers["cache-control"], "no-cache")
+        self.assertIn("Checking…", page.text)
+        for asset in ("styles.css", "app.js"):
+            version = hashlib.sha256(self.get(f"/static/{asset}").content).hexdigest()[:8]
+            self.assertIn(f"/static/{asset}?v={version}", page.text)
         self.assertTrue(self.get("/api/health").json()["ok"])
         status = json.loads(self.get("/api/status").content, parse_float=Decimal)
         tiers = {tier["tier"]: tier for tier in status["tiers"]}

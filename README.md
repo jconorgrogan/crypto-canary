@@ -1,30 +1,30 @@
 # Crypto Canary
 
-Crypto Canary monitors public-key exposure and signs of key compromise on Bitcoin and Ethereum. It tracks burns, documented losses, dormant cohorts, and proof canaries.
+Crypto Canary tracks public-key exposure and reviews transactions involving burn addresses, reported losses, dormant funds, vaults, and Bitcoin puzzles.
 
-- The live dashboard includes the full backend, browser push, server-sent events (SSE), and webhooks. [crypto-canary.onrender.com](https://crypto-canary.onrender.com/)
-- The GitHub Pages mirror serves a static dashboard and bundled snapshots. [jconorgrogan.github.io/crypto-canary](https://jconorgrogan.github.io/crypto-canary/)
+- Browse the snapshot dashboard and search its published address sample. [GitHub Pages dashboard](https://jconorgrogan.github.io/crypto-canary/)
+- Use the full address registry, live transaction updates, and browser, ntfy.sh, or webhook alerts. [Live Render dashboard](https://crypto-canary.onrender.com/)
 
 ## Public-key exposure
 
-At block 978,177 in Nov 2026, 64.10% of circulating supply (12.90M BTC) was hidden at rest. A hash hides the public key while the output is unspent. Spending reveals it in the mempool. Long-term protection requires migration to post-quantum signatures before keys can be broken fast enough to intercept a spend. Exposed keys are already public through address reuse or an output type such as P2PK or Taproot.
+At block 978,177 in November 2026, 64.10% of circulating supply (12.90 million BTC) had no recorded key exposure. Public keys can appear in a funded output such as P2PK or Taproot, or become visible through a previous spend.
 
-The **Supply at Economic Risk of Cracking** table estimates the exposed BTC held in addresses whose balance meets each assumed break-even cost per key at the snapshot price. **All Exposed** applies the same balance cutoff across scripts. **Single-Key Only** covers P2PK, P2PKH, P2WPKH, and P2TR. A multisig output with a threshold of `m` signatures requires `m` key breaks, so the all-exposed curve is an upper bound under the per-key cost assumption. The last row includes all funded exposed addresses in scope. The single-key address count there is a lower bound because the census lacks per-script counts below 1 BTC.
+The **Exposed Bitcoin above each assumed cost per key** chart totals balances meeting each cutoff at the snapshot price. **All Exposed (upper bound: 1 key/addr)** applies one key's cost to each address. **Single-Key Only** covers P2PK, P2PKH, P2WPKH, and P2TR output types. The last row includes all funded exposed addresses in scope. The selected-output address count in that row is a minimum because output type counts are unavailable below 1 BTC.
 
-## Heuristic confidence
+## How the alert level is set
 
-The dashboard combines reviewed movements with the control index, which compares dormant exposed coins moving against same-age coins with keys still hidden. The scale reports evidence of a possible key break.
+The highest matching level wins. The comparison ratio uses illustrative quarterly values. The event rules exclude simulations and use fixed rule scores for review priority.
 
-| Level | Signals |
+| Level | Rule |
 | --- | --- |
-| 0 · No Signal | No qualifying movement and a control ratio below 2.0x. |
-| 1 · Low Confidence | A WATCH signal or a control ratio from 2.0x up to 3.0x. |
-| 2 · Elevated Confidence | A HIGH signal, a 50% to below 85% key-break estimate, or a control ratio of at least 3.0x. |
-| 3 · High Confidence | A qualifying proof-canary hit or a reviewed key-break estimate of at least 85%. |
+| 0 · No flagged events | The comparison ratio is below 2 and no recorded event triggers a higher level. |
+| 1 · Watch | The comparison ratio is at least 2 but below 3, a move is flagged for review, or a move scores at least 15% but below 50%. |
+| 2 · Elevated alert | The comparison ratio reaches 3, a move is classified as an elevated alert, or a move scores at least 50% but below 85%. |
+| 3 · High alert | A move scores at least 85%, or a move in burn groups 0A or 0B, vault group 6A, or puzzle group 6B is classified as a possible key compromise. |
 
 ## Local setup
 
-The dashboard starts with the public snapshots in `bundle_data/` and builds its SQLite index in the runtime data directory. Local sibling snapshots take precedence when present. The bundle contains Tier 4B aggregates. Public P11 entries carry no Tier 4B membership.
+The dashboard starts with the public snapshots in `bundle_data/` and builds its SQLite index in the runtime data directory. The live backend can use configured local snapshots. The Pages builder defaults to the public bundle, which publishes only aggregate figures for private watch group 4B.
 
 ```sh
 python3.12 -m venv .venv
@@ -35,14 +35,15 @@ python -m uvicorn backend.app:app --host 127.0.0.1 --port 8787
 
 Open [the dashboard](http://127.0.0.1:8787/). The first boot builds the index. Allow roughly 100 MB for SQLite and additional space when the index is rebuilt.
 
-Run tests and rebuild the GitHub Pages snapshot from the repository root.
+Install the test dependencies, run the suite, and rebuild the GitHub Pages snapshot from the repository root.
 
 ```sh
+python -m pip install -r requirements-test.txt
 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v
 PYTHONDONTWRITEBYTECODE=1 python scripts/build_static_site.py
 ```
 
-To submit an address or change the methodology, see the [contributing guide](CONTRIBUTING.md). The project uses the [MIT License](LICENSE).
+Use the issue form to propose a public address or see the contributing guide for methodology changes. [Verified-address issue form](https://github.com/jconorgrogan/crypto-canary/issues/new?template=verified-address.yml) · [Contributing guide](CONTRIBUTING.md) The project uses the [MIT License](LICENSE).
 
 ## Docker
 
@@ -55,7 +56,7 @@ Uvicorn runs as `canary` (UID 10001). The startup process initializes ownership 
 
 ## Render
 
-In [Render Blueprints](https://dashboard.render.com/blueprints), select **New Blueprint Instance**, connect the GitHub repo containing `render.yaml`, and select **Deploy Blueprint**. The Starter service mounts a 1 GB disk at `/data`.
+In [Render Blueprints](https://dashboard.render.com/blueprints), select **New Blueprint Instance**, connect the GitHub repo containing `render.yaml`, and select **Deploy Blueprint**. The blueprint uses the Free plan with ephemeral storage. Set `CANARY_KEYS_JSON` as a Render secret if the service needs a stable signing identity across restarts.
 
 ## Railway
 
@@ -82,8 +83,8 @@ Choose an available app name if `crypto-canary` is taken. Keep one Machine with 
 | `CANARY_DATA_DIR` | SQLite and file-based keys. Local default `data/`. Container default `/data`. |
 | `CANARY_REGISTRY_DIR` | Registry snapshot directory. |
 | `CANARY_EXPOSURE_DATA_DIR` | Override the directory for the exposure snapshots below. |
-| `CANARY_P11_CSV` | P11 address snapshot, in CSV or gzip-compressed CSV format. |
-| `CANARY_P11_METRICS` | P11 metrics JSON. |
+| `CANARY_P11_CSV` | Project Eleven address snapshot, in CSV or gzip-compressed CSV format. |
+| `CANARY_P11_METRICS` | Project Eleven exposure metrics in JSON format. |
 | `CANARY_CENSUS_JSON` | Bitcoin address census JSON. |
 | `CANARY_LOST_ETH_CSV` | Lost ETH CSV. |
 | `CANARY_LOST_ETH_AUDIT` | Lost ETH audit JSON. |

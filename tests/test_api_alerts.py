@@ -20,8 +20,9 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 from pywebpush import WebPushException, webpush_async
 
+from public_fixtures import public_settings
 from backend.app import create_app
-from backend.config import Settings, load_or_create_keys
+from backend.config import load_or_create_keys
 from backend.push_service import PublicResolver
 from backend.verdict_engine import score_event, sign_event
 
@@ -57,7 +58,7 @@ class APIIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         directory = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
-        cls.settings = Settings(data_dir=directory)
+        cls.settings = public_settings(directory)
         with TestClient(create_app(cls.settings)):
             pass
 
@@ -258,7 +259,7 @@ class APIIntegrationTests(unittest.TestCase):
         event = self.client.post("/api/simulate", json=SCENARIO).json()
         self.client.portal.call(self._wait_for_dispatch)
         self.webpush.assert_called_once()
-        self.check_delivery(secret, ["canary-test_1", "second"], event["reason_short"], "5", "bell")
+        self.check_delivery(secret, ["canary-test_1", "second"], "Simulation: " + event["reason_short"], "5", "bell", title="Simulation: Crypto Canary")
         self.assertEqual(json.loads(self.webpush.call_args.kwargs["data"])["event"], event)
         self.assertEqual(json.loads(self._webhook_call().kwargs["data"]), event)
         with sqlite3.connect(self.settings.db_path) as connection:
@@ -272,7 +273,7 @@ class APIIntegrationTests(unittest.TestCase):
         hook, = [call for call in self.transport.call_args_list if call.args[2] == WEBHOOK_URL]
         return hook
 
-    def check_delivery(self, secret, topics, body, priority, tags):
+    def check_delivery(self, secret, topics, body, priority, tags, title="Crypto Canary"):
         hook = self._webhook_call()
         signature = hmac.new(secret.encode(), hook.kwargs["data"], hashlib.sha256).hexdigest()
         self.assertEqual(hook.kwargs["headers"]["X-Canary-Signature"], "sha256=" + signature)
@@ -285,7 +286,7 @@ class APIIntegrationTests(unittest.TestCase):
             self.assertFalse(call.kwargs["allow_redirects"])
             self.assertEqual(call.kwargs["data"], body.encode())
             self.assertEqual(call.kwargs["headers"],
-                             {"Title": "Crypto Canary", "Priority": priority, "Tags": tags})
+                             {"Title": title, "Priority": priority, "Tags": tags})
 
     async def _wait_for_dispatch(self):
         await asyncio.gather(*self.app.state.push.tasks)
@@ -294,7 +295,7 @@ class APIIntegrationTests(unittest.TestCase):
 class SSEIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_all_viewers_receive_full_simulations_and_test_toasts(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        app = create_app(Settings(data_dir=directory))
+        app = create_app(public_settings(directory))
         async with app.router.lifespan_context(app):
             first = await self.open_stream(app)
             second = await self.open_stream(app, "cc_alert_id=unknown")

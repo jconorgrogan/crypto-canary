@@ -1,4 +1,4 @@
-"""Historical backtests supplied by the shared API contract."""
+"""Historical observations used to populate an empty event database."""
 from datetime import datetime, timezone
 
 from .verdict_engine import score_event
@@ -7,9 +7,9 @@ from .verdict_engine import score_event
 def build_seed_events(keys: dict) -> list[dict]:
     # For month-only observations, the first of the month is a timeline sort key.
     cases = (
-        ("nums-rotation", "2026-12-04", "6A", 19701, 978787, "NUMS Taproot vault rotation",
+        ("nums-rotation", "2026-12-04", "6A", 19701, 978787, "Taproot vault used its expected spending script",
          dict(taproot_script_path=True)),
-        ("p2pk-wave", "2026-12-04", "5A", 3900, 978774, "Non-Patoshi P2PK wave, blocks 978770 to 978774",
+        ("p2pk-wave", "2026-12-04", "5A", 3900, 978774, "Blocks 978,770 to 978,774 matched a court record and consolidated funds at one destination",
          dict(ny_lawsuit_overlap="153119/2026", patoshi_overlap="0/15", p2wsh_consolidation=True)),
         ("2017-cohort", "2026-07", "4D", 5908, None, "2017 dormant cohort, hidden-key P2PKH wake-up",
          dict(pubkey_exposed_at_rest=False)),

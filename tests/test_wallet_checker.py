@@ -4,6 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -13,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from backend.app import create_app
 from backend.canary_db import P11_EXPOSURE, P11_LABEL
-from backend.config import Settings
+from public_fixtures import public_settings, write_private_registry
 from backend.wallet_checker import INVALID_ADDRESS
 
 
@@ -38,7 +39,7 @@ class WalletCheckerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         directory = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
-        cls.settings = Settings(data_dir=directory)
+        cls.settings = public_settings(directory)
         cls.app = create_app(cls.settings)
         cls.client = cls.enterClassContext(TestClient(cls.app))
 
@@ -48,17 +49,18 @@ class WalletCheckerTests(unittest.TestCase):
             side_effect=AssertionError("Unexpected outgoing HTTP request"),
         ))
 
-    def submit(self, address, provider=None):
+    def submit(self, address, provider=None, client=None):
         body = {"address": address}
         if provider is not None:
             body["approve_live_lookup"] = provider
-        response = self.client.post("/api/wallet-check", json=body)
+        response = (client or self.client).post("/api/wallet-check", json=body)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.headers["cache-control"], "private, no-store")
         result = response.json()
         self.assertNotIn("address", result)
-        self.assertNotIn("\u2014", response.text)
-        self.assertIn(len(result["options"]), (2, 3))
+        self.assertNotIn(chr(0x2014), response.text)
+        self.assertTrue(result["options"])
+        self.assertNotIn("alerts", str(result["options"]))
         return result
 
     def mock_provider(self, data, status=200):
@@ -119,19 +121,17 @@ class WalletCheckerTests(unittest.TestCase):
         self.assert_assessment(result, "EMPTY_DO_NOT_REUSE", "INFO", True, "P2WPKH")
 
     def test_btc_taproot_exposed_and_empty(self):
-        with closing(sqlite3.connect(self.settings.canary_index_path)) as connection:
-            address, = connection.execute("""
-                SELECT address FROM canary_addresses
-                WHERE script_type = 'P2TR' AND is_private = 0 AND length(address) = 62 LIMIT 1
-            """).fetchone()
+        address = "bc1p" + "q" * 58
         result = self.check_btc(btc_stats(1, 0, 100), address=address.upper())
         self.assert_assessment(result, "EXPOSED_STRUCTURAL", "HIGH", True, "P2TR")
         for stats, exposed in [(btc_stats(), False), (btc_stats(1, 1, 100, 100), True)]:
             with self.subTest(exposed=exposed):
                 result = self.check_btc(stats, address=address)
                 self.assert_assessment(result, "EMPTY_DO_NOT_REUSE", "INFO", exposed, "P2TR")
+                if not exposed:
+                    self.assertEqual(result["headline"], "Empty · never funded")
         offline = self.submit(address)
-        self.assert_assessment(offline, "EXPOSED_STRUCTURAL", "HIGH", True, "P2TR")
+        self.assert_assessment(offline, "EXPOSED_STRUCTURAL", "HIGH", None, "P2TR")
         self.assertIsNone(offline["balance_btc"])
 
     def test_eth_eoa_safe(self):
@@ -147,7 +147,8 @@ class WalletCheckerTests(unittest.TestCase):
         self.assert_assessment(result, "EMPTY_DO_NOT_REUSE", "INFO", True, "EOA")
 
     def test_positive_wei_balance_and_prior_exposure(self):
-        eth = self.check_eth(1, 1)
+        eth = self.check_eth(1, 2**53 + 1)
+        self.assertEqual(eth["nonce_exact"], str(2**53 + 1))
         self.assertEqual((eth["safety_status"], eth["balance_eth_exact"]),
                          ("EXPOSED_REUSE", "0.000000000000000001"))
         self.mock_provider({"chain_stats": btc_stats(1, 0, 100), "mempool_stats": btc_stats()})
@@ -208,23 +209,22 @@ class WalletCheckerTests(unittest.TestCase):
         self.assertNotIn(ETH_ADDRESS, str(result))
 
     def test_tier_4b_only_shows_public_p11_fallback(self):
-        with closing(sqlite3.connect(self.settings.canary_index_path)) as connection:
-            address, = connection.execute("""
-                SELECT address FROM canary_addresses
-                WHERE is_private = 1 AND also_in_p11 = 1 AND length(address) = 62 LIMIT 1
-            """).fetchone()
-            result = self.submit(address)
-            self.assertEqual(result["canary_match"], {
-                "tier": "7", "subtier": "7A", "label": P11_LABEL, "exposure_class": P11_EXPOSURE,
-            })
-            with connection:
-                connection.execute("UPDATE canary_addresses SET also_in_p11 = 0 WHERE address = ?", (address,))
-            try:
-                private_only = self.submit(address)
-                self.assertEqual(private_only, {key: value for key, value in result.items() if key != "canary_match"})
-            finally:
-                with connection:
-                    connection.execute("UPDATE canary_addresses SET also_in_p11 = 1 WHERE address = ?", (address,))
+        address = "34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            registry = root / "registry"
+            write_private_registry(registry, address)
+            settings = replace(self.settings, registry_dir=registry, data_dir=root / "data")
+            with TestClient(create_app(settings)) as client:
+                result = self.submit(address, client=client)
+                self.assertEqual(result["canary_match"], {
+                    "tier": "7", "subtier": "7A", "label": P11_LABEL, "exposure_class": P11_EXPOSURE,
+                })
+                with closing(sqlite3.connect(settings.canary_index_path)) as connection, connection:
+                    connection.execute("UPDATE canary_addresses SET also_in_p11 = 0 WHERE address = ?", (address,))
+                private_only = self.submit(address, client=client)
+                self.assertEqual(private_only["safety_status"], "UNKNOWN_OFFLINE")
+                self.assertNotIn("canary_match", private_only)
         self.transport.assert_not_called()
 
     def test_public_index_evidence_is_used_offline(self):

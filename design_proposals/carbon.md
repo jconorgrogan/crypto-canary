@@ -216,7 +216,7 @@ Redesigned around emotional de-escalation, clinical transparency, and zero clutt
 
 ## 8. Implementation & Test Invariants
 
-- **Zero literal em dashes (`\u2014`)** anywhere in `index.html`, `styles.css`, or `app.js` (verified by `tests/test_wallet_checker.py:60`). Use middle dots (`·`), colons, or standard hyphens/en-dashes.
-- **Zero `innerHTML`** in `app.js` or `sw.js` (keep pure DOM constructors `el()`, `svg()`, `append()`).
+- **Zero literal em dashes (`U+2014`)** anywhere in `index.html`, `styles.css`, or `app.js` (verified by `tests/test_wallet_checker.py:60`). Use middle dots (`·`), colons, or standard hyphens/en-dashes.
+- **Zero `HTML string insertion`** in `app.js` or `sw.js` (keep pure DOM constructors `el()`, `svg()`, `append()`).
 - **Preserve all functional DOM IDs & ARIA contracts:** `#system-status`, `#tip`, `#stream-status`, `#header-action`, `#metric-btc-security`, `#metric-btc-exposed`, `#metric-value`, `#metric-value-sub`, `#metric-proof`, `#metric-proof-sub`, `#supply-map`, `#heatmap-modes`, `#heatmap-table`, `#exposure-snapshot`, `#exposure-methodology-notes`, `#history-modes`, `#history-readout`, `#supply-history`, `#history-legend`, `#history-summary`, `#wallet-check`, `#wallet-address`, `#wallet-live`, `#wallet-submit`, `#wallet-result`, `#wallet-notices`, `#wallet-clear`, `#simulate`, `#feed-rows`, `#address-lookup`, `#lookup-results`, `#filters`, `#registry-search`, `#registry-rows`, `#control-chart`, `#puzzle-rows`, `#alerts-dialog`, `#proof-dialog`.
 - **Remove cleanly:** `#theme` button group in `index.html`, `:root[data-theme=...]` overrides in `styles.css`, and `themes` / `applyTheme` / `canary-theme` localStorage binding in `app.js`.

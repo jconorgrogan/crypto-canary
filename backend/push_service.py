@@ -205,9 +205,10 @@ class PushService:
                     return None
                 if channel == "ntfy":
                     url = "https://ntfy.sh/" + sanitize_topic(current[field])
-                    body = event.get("body", event.get("reason_short", "Movement detected")).encode()
+                    prefix = "Simulation: " if event.get("is_simulated") or event.get("simulated") else ""
+                    body = (prefix + event.get("body", event.get("reason_short", "Movement detected"))).encode()
                     priority = SEVERITY_RANK.get(event.get("severity"), 0) + 2
-                    headers = {"Title": "Crypto Canary", "Priority": str(priority),
+                    headers = {"Title": prefix + "Crypto Canary", "Priority": str(priority),
                                "Tags": "test_tube" if event.get("type") == "push_test" else "bell"}
                 else:
                     url = notification_url(current[field])

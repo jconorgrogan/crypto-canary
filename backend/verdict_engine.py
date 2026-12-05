@@ -1,4 +1,4 @@
-"""Rule-calibrated movement verdicts and Ed25519 event attestations."""
+"""Score transactions with fixed rules and sign the resulting event records."""
 import base64
 from datetime import datetime, timezone
 import hashlib
@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 
-# Multipliers on break odds. The probabilities are model scores.
+# These weights produce rule scores. They have no measured error rate in this model.
 SWEEP_EVIDENCE = (
     ("mixed_unrelated_owners", 16, "Mixed Owners"),
     ("size_order_sweep", 8, "Size-Ordered Sweep"),
@@ -36,10 +36,10 @@ def _classify(event):
         path = str(f.get("spend_path", event.get("spend_path", ""))).upper()
         # Length refers to witness stack items after removal of an optional annex.
         if _yes(f.get("taproot_script_path")) or path == "SCRIPT_PATH" or (str(witness).isdigit() and int(witness) > 1):
-            return "CUSTODY", 0.001, "NUMS vault spent through its authorized script path.", tags + ["Script Path"]
+            return "CUSTODY", 0.001, "The vault spend used its expected script rules.", tags + ["Script Path"]
         if _yes(f.get("taproot_key_path")) or path == "KEY_PATH" or str(witness) == "1":
-            return "BREAK", 0.9999, "Key-path signature observed for a NUMS Taproot vault.", tags + ["Key Path"]
-        return "WATCH", 0.08, "NUMS vault movement needs witness path classification.", tags
+            return "BREAK", 0.9999, "A key signature was observed for a Taproot vault configured for script spending.", tags + ["Key Path"]
+        return "WATCH", 0.08, "The vault moved funds. The spending method still needs review.", tags
 
     if tier == "6B":
         if _yes(f.get("puzzle_mass_move")):
@@ -64,7 +64,7 @@ def _classify(event):
     if _yes(f.get("doj_notice")):
         return "CUSTODY", 0.001, "Custody movement matches a DOJ notice.", tags + ["DOJ Notice"]
     if tier in {"1A", "1B", "3A", "5A"} and zero_patoshi and (consolidation or lawsuit):
-        return "OWNER", 0.004, "Owner evidence matches the spend with zero Patoshi overlap.", tags
+        return "OWNER", 0.004, "The spend fits known owner activity and did not involve the watched early-mining outputs.", tags
 
     prior = {"1A": 0.92, "2A": 0.55, "3A": 0.15, "4A": 0.025, "4B": 0.025,
              "5A": 0.035, "ETH": 0.025}.get(tier, 0.015)
@@ -82,18 +82,18 @@ def _classify(event):
         odds -= math.log(5)
     p = round(min(0.9999, max(0.0001, 1 / (1 + math.exp(-odds)))), 4)
     if p >= 0.995:
-        return "BREAK", p, "Combined spend fingerprints cross the break threshold.", tags
+        return "BREAK", p, "The recorded transaction features triggered the highest alert.", tags
     if p >= 0.5:
-        reason = ("Movement from a confirmed lost, exposed key lacks a matching custody explanation."
-                  if tier == "1A" else "Spend evidence crosses the high-risk threshold.")
+        reason = ("Funds linked to a reported key loss moved. The review found no matching custody record."
+                  if tier == "1A" else "The recorded transaction features raised the rule score.")
         return "HIGH", p, reason, tags
     if p >= 0.05:
-        return "WATCH", p, "Movement warrants attribution review.", tags
+        return "WATCH", p, "The available evidence does not identify who moved the funds.", tags
     return "OWNER", p, "Spend pattern is consistent with owner activity.", tags
 
 
 def _canonical(event, metadata):
-    # Include the timestamp, algorithm and key identity in the signed bytes.
+    # Signing the metadata binds the signing time and key ID to this event.
     return json.dumps({**event, "oracle": metadata}, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=False, allow_nan=False).encode("utf-8")
 

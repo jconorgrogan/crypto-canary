@@ -12,7 +12,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.datastructures import MutableHeaders
@@ -45,14 +45,18 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
 }
 CONFIDENCE_SCALE = [
-    dict(level=0, code="NO_SIGNAL", label="No Signal", tone="clear",
-         rule="0 proof-canary hits, control ratio < 2.0x, 0 anomalous lost/Patoshi verdicts"),
-    dict(level=1, code="LOW_CONFIDENCE", label="Low Confidence", tone="watch",
-         rule="Control ratio 2.0x to 2.99x, single WATCH verdict (P(break) 0.15-0.49), or puzzle mass-move"),
-    dict(level=2, code="ELEVATED_CONFIDENCE", label="Elevated Confidence", tone="watch",
-         rule="Control ratio >= 3.0x, multi-owner exposed sweep (P(break) 0.50-0.84), or unattributed Tier 1A/2A/3A move"),
-    dict(level=3, code="HIGH_CONFIDENCE", label="High Confidence", tone="break",
-         rule="Tier 0A/0B impossible spend, Tier 6A NUMS key-path spend, single #150+ puzzle solve, or corroborated P(break) >= 0.85"),
+    dict(level=0, code="NO_SIGNAL", label="No flagged events", tone="clear",
+         rule="The comparison ratio is below 2 and no recorded event triggers a higher level. "
+              "Simulated events are excluded. The highest matching level wins."),
+    dict(level=1, code="LOW_CONFIDENCE", label="Watch", tone="watch",
+         rule="The comparison ratio is at least 2 but below 3, a move is flagged for review, "
+              "or a move scores at least 15% but below 50%."),
+    dict(level=2, code="ELEVATED_CONFIDENCE", label="Elevated alert", tone="watch",
+         rule="The comparison ratio reaches 3, a move is classified as an elevated alert, "
+              "or a move scores at least 50% but below 85%."),
+    dict(level=3, code="HIGH_CONFIDENCE", label="High alert", tone="break",
+         rule="A move scores at least 85%, or a move in burn groups 0A or 0B, vault group 6A, "
+              "or puzzle group 6B is classified as a possible key compromise."),
 ]
 PROOF_TIERS = {"0A", "0B", "6A", "6B"}
 LOST_PATOSHI_TIERS = {"1", "1A", "1B", "3", "3A", "3B", "ETH", "ETH-0", "ETH-1", "ETH-2", "ETH-2A"}
@@ -137,7 +141,7 @@ def _redact_registry(value):
         if _is_private(value):
             safe = {key: value[key] for key in PRIVATE_TOTAL_FIELDS if key in value}
             if "label" in safe:
-                safe["label"] = "Private Tier 4B stealth ladder"
+                safe["label"] = "Private watch group (4B)"
             return {**safe, "redacted": True, "note": PRIVATE_NOTE}
         return {key: _redact_registry(item) for key, item in value.items()}
     return value
@@ -148,12 +152,12 @@ def _public_event(event, keys):
         return event
     fields = ("created_at", "created_at_ts", "is_simulated", "chain",
               "severity", "verdict", "p_break", "p_owner")
-    # Upstream identifiers can embed locators. Keep a stable public identifier for SSE deduplication.
+    # Source IDs can reveal private records. A stable public ID lets clients recognize repeat events.
     public_id = hmac.new(keys["oracle_private_pem"].encode(), ("event:" + str(event["id"])).encode(),
                          hashlib.sha256).hexdigest()
     return {
         "id": public_id, **{key: event[key] for key in fields if key in event},
-        "tier": "4B", "label": "Private Tier 4B movement", "redacted": True,
+        "tier": "4B", "label": "Activity in private watch group 4B", "redacted": True,
         "fingerprint_tags": [], "reason_short": PRIVATE_NOTE, "oracle": None,
         "verdict_locked": False, "alarm_only": False,
     }
@@ -168,61 +172,63 @@ def _normalize_legacy_event(event, keys):
 
 
 def _confidence_assessment(db, registry_summary):
-    proof_hits = elevated_hits = watch_hits = high_probability_hits = anomalies = 0
+    proof_events = set()
+    qualifying_events = set()
+    anomaly_events = set()
+    event_level = 0
+    event_reason = ""
     with db.connect() as connection:
-        for row in connection.execute("SELECT payload_json FROM events WHERE is_simulated = 0"):
+        for row in connection.execute("SELECT id, payload_json FROM events WHERE is_simulated = 0"):
             event = json.loads(row["payload_json"])
-            if event.get("is_simulated"):
+            if event.get("is_simulated") or event.get("simulated"):
                 continue
+            event_id = row["id"]
             tier = str(event.get("subtier") or event.get("tier", "")).upper()
             verdict = event.get("verdict")
-            p_break = float(event.get("p_break") or 0)
-            high_probability = p_break >= 0.85
-            proof = tier in PROOF_TIERS and (verdict == "BREAK" or high_probability)
-            elevated = verdict == "HIGH" or 0.50 <= p_break < 0.85
-            watch = verdict == "WATCH" or 0.15 <= p_break < 0.50
-            proof_hits += proof
-            elevated_hits += elevated
-            watch_hits += watch
-            high_probability_hits += high_probability
-            anomalies += tier in LOST_PATOSHI_TIERS and (high_probability or elevated or watch)
+            score = float(event.get("p_break") or 0)
+            proof = tier in PROOF_TIERS and (verdict == "BREAK" or score >= 0.85)
+            if proof:
+                proof_events.add(event_id)
+            if proof or score >= 0.85:
+                trigger = 3
+                reason = ("a move scored at least 85%" if score >= 0.85
+                          else "a burn, vault, or puzzle event was classified as a possible key compromise")
+            elif verdict == "HIGH" or 0.50 <= score < 0.85:
+                trigger = 2
+                reason = ("a move was classified as an elevated alert" if verdict == "HIGH"
+                          else "a move scored at least 50% but below 85%")
+            elif verdict == "WATCH" or 0.15 <= score < 0.50:
+                trigger = 1
+                reason = ("a move was flagged for review" if verdict == "WATCH"
+                          else "a move scored at least 15% but below 50%")
+            else:
+                continue
+            if trigger > event_level:
+                event_level, event_reason = trigger, reason
+            qualifying_events.add(event_id)
+            if tier in LOST_PATOSHI_TIERS:
+                anomaly_events.add(event_id)
 
     control_ratio = float(registry_summary["control_ratio"]["current"])
     control_level = 2 if control_ratio >= 3.0 else 1 if control_ratio >= 2.0 else 0
-    if proof_hits or high_probability_hits:
-        level = 3
-    elif elevated_hits or control_level == 2:
-        level = 2
-    elif watch_hits or control_level == 1:
-        level = 1
-    else:
-        level = 0
-
-    proof_count = registry_summary["proof_canaries_count"]
-    tier_counts = {tier["tier"]: tier["count"] for tier in registry_summary["tiers"]}
-    lost_btc = tier_counts["1"]
-    patoshi = tier_counts["3"]
-    eth = registry_summary["eth_watch"]["count"]
-    control_value = f"{control_ratio:.2f}x"
+    level = max(event_level, control_level)
     if level == 0:
-        summary = (f"0 of {proof_count:,} proof canaries have moved, control ratio is {control_value} "
-                   f"(normal 0.5x-2.0x), and 0 anomalies are recorded across {lost_btc + patoshi:,} lost and Patoshi anchors.")
+        summary = "No recorded events meet the alert rules. The comparison chart uses illustrative quarterly values."
     else:
-        summary = (f"The control ratio is {control_value}. Recorded signals include {proof_hits:,} proof canary hits, "
-                   f"{high_probability_hits:,} moves with a key-break estimate of at least 85%, "
-                   f"{elevated_hits:,} elevated signals, and {watch_hits:,} watch signals.")
+        trigger_label = f"the example comparison ratio reached {2 if control_level == 1 else 3}" if control_level > event_level else event_reason
+        summary = f"Highest alert trigger: {trigger_label}. Qualifying events: {len(qualifying_events):,}."
 
     gates = [
-        dict(id="proof", label="Proof canaries", value=f"{proof_hits:,} / {proof_count:,}",
-             state="break" if proof_hits else "clear",
-             detail="Tier 0 burns, 6A NUMS key-path, 6B puzzles #140-#160"),
-        dict(id="control", label="Control index", value=control_value,
+        dict(id="proof", label="Flagged burn, vault, or puzzle events", value=f"{len(proof_events):,}",
+             state="break" if proof_events else "clear",
+             detail="Includes burn groups 0A and 0B, vault group 6A, and puzzle group 6B."),
+        dict(id="control", label="Comparison ratio (example)", value=f"{control_ratio:.2f}x",
              state=CONFIDENCE_SCALE[control_level]["tone"],
-             detail="Movement of dormant exposed coins compared with hidden coins of the same age (normal 0.5x-2.0x)"),
-        dict(id="lost_patoshi", label="Lost & Patoshi",
-             value=f"{anomalies:,} {'anomaly' if anomalies == 1 else 'anomalies'}",
-             state="watch" if anomalies else "clear",
-             detail=f"{patoshi:,} Patoshi + {lost_btc:,} lost BTC + {eth:,} ETH"),
+             detail="Illustrative reference range: 0.5 to below 2. A ratio of 2 starts the watch range."),
+        dict(id="lost_patoshi", label="Flagged loss, early-mining, and Ethereum events",
+             value=f"{len(anomaly_events):,}",
+             state="watch" if anomaly_events else "clear",
+             detail="Counts qualifying events from selected Bitcoin and Ethereum groups."),
     ]
     return {**{key: CONFIDENCE_SCALE[level][key] for key in ("level", "code", "label", "tone")},
             "summary": summary, "gates": gates, "scale": CONFIDENCE_SCALE}
@@ -269,10 +275,20 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
+def versioned_asset_url(url, asset):
+    version = hashlib.sha256(asset.read_bytes()).hexdigest()[:8]
+    return f"{url}?v={version}"
+
+
 def create_app(settings=None):
     @asynccontextmanager
     async def lifespan(application):
         config = settings if settings is not None else Settings()
+        html = (FRONTEND / "index.html").read_text(encoding="utf-8")
+        for name in ("styles.css", "app.js"):
+            url = f"/static/{name}"
+            html = html.replace(url, versioned_asset_url(url, FRONTEND / name))
+        application.state.index_html = html
         db = Database(config.db_path)
         keys = load_or_create_keys(config.keys_path)
         db.initialize(lambda event: _normalize_legacy_event(event, keys))
@@ -308,8 +324,8 @@ def create_app(settings=None):
     application.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 
     @application.get("/", include_in_schema=False)
-    def index():
-        return FileResponse(FRONTEND / "index.html")
+    def index(request: Request):
+        return HTMLResponse(request.app.state.index_html, headers={"Cache-Control": "no-cache"})
 
     @application.get("/sw.js", include_in_schema=False)
     def service_worker():

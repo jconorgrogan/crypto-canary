@@ -8,6 +8,15 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+const verdictLabels = {
+  OWNER: "Likely owner activity",
+  CUSTODY: "Consistent with custody",
+  CREATOR: "Likely creator activity",
+  WATCH: "Needs review",
+  HIGH: "Elevated alert",
+  BREAK: "Possible key compromise"
+};
+
 self.addEventListener("push", (event) => {
   let payload = {};
   try {
@@ -17,23 +26,25 @@ self.addEventListener("push", (event) => {
   }
   if (!payload || typeof payload !== "object") payload = {};
   const alert = payload.event ?? payload.data ?? payload;
-  const verdict = typeof alert.verdict === "string" ? alert.verdict.replace(/_/g, " ") : "";
+  const verdict = Object.hasOwn(verdictLabels, alert.verdict) ? verdictLabels[alert.verdict] : "";
+  const simulated = Boolean(alert.is_simulated || alert.simulated || payload.is_simulated || payload.simulated);
+  const prefix = simulated ? "Simulation: " : "";
   const severity = String(alert.severity ?? payload.severity ?? "").toUpperCase();
   const high = severity === "HIGH" || severity === "CODE_BLACK";
   const probability = alert.p_break == null ? NaN : Number(alert.p_break);
   const reason = alert.reason_short ?? alert.reason ?? payload.body ?? payload.message;
   const body = [
     alert.tier == null ? "" : "Tier " + alert.tier,
-    Number.isFinite(probability) ? "P(Break) " + (probability * 100).toFixed(2) + "%" : "",
+    Number.isFinite(probability) ? "Rule score " + (probability * 100).toFixed(1) + "%" : "",
     typeof reason === "string" ? reason : ""
   ].filter(Boolean).join(" · ");
   const title = verdict ? "Crypto Canary · " + verdict : payload.title || "Crypto Canary";
   const tag = String(payload.tag ?? alert.tag ?? (alert.id == null ? "crypto-canary" : "canary-" + alert.id));
 
-  event.waitUntil(self.registration.showNotification(title, {
-    body,
+  event.waitUntil(self.registration.showNotification(prefix + title, {
+    body: prefix + body,
     tag,
-    requireInteraction: high
+    requireInteraction: high && !simulated
   }));
 });
 

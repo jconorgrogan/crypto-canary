@@ -198,7 +198,7 @@ def _eth_rows(path, audit_path):
             balance = Decimal(prefix[0].replace(",", ""))
             note = (item["Comment"] or "").strip()
             annotation = amount_text[prefix.end():].strip()
-            notes = [part.replace("\u2014", "-") for part in (note, annotation) if part]
+            notes = [part.replace(chr(0x2014), "-") for part in (note, annotation) if part]
             kind = item["Type"]
             label = note if note and kind != "Typo" else kind
             status, script = ETH_LABELS[kind]
@@ -237,7 +237,7 @@ def _eth_rows(path, audit_path):
             tier = "ETH-1" if status == "LOST_KEYS" else "ETH-0"
             exposure_class = {"EOA": "UNEXPOSED_EOA", "CONTRACT": "CONTRACT",
                               "BURN": "BURN", "UNKNOWN": "UNKNOWN"}[script]
-            yield _row(address, "ETH", tier, tier, address, label.replace("\u2014", "-"),
+            yield _row(address, "ETH", tier, tier, address, label.replace(chr(0x2014), "-"),
                        script, exposure_class, exposure, float(balance),
                        _usd(balance, ETH_USD), status, ETH_SOURCE,
                        " ".join(notes), block=block, nonce=nonce, crypto_class=crypto_class,

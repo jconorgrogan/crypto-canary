@@ -1,11 +1,12 @@
 import csv
+import gzip
 import json
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
 from dataclasses import replace
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,13 +14,13 @@ from fastapi.testclient import TestClient
 
 from backend.app import create_app
 from backend.canary_db import CanaryIndex
-from backend.config import Settings
 from backend.registry_loader import PRIVATE_NOTE
+from public_fixtures import PRIVATE_TEST_ID, public_settings, write_private_registry
 from backend.exposure_analytics import circulating_satoshis, exposure_correction_satoshis, load_exposure
 
 
-COUNTS = {"0": 7996, "1": 29, "2": 11, "3": 21915, "4": 2656, "5": 12375,
-          "6": 81, "7": 115423, "ETH-0": 2246, "ETH-1": 2, "ETH-2": 6}
+COUNTS = {"0": 7996, "1": 29, "2": 11, "3": 21915, "4": 656, "5": 12375,
+          "6": 81, "7": 117423, "ETH-0": 2246, "ETH-1": 2, "ETH-2": 6}
 PUBLIC_P11_COUNT = 117423
 TOTAL = 162740
 RAIN_LOHMUS = "0x2B6eD29A95753C3Ad948348e3e7b1A251080Ffb9"
@@ -31,7 +32,7 @@ class CanaryV2Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         directory = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
-        cls.settings = Settings(data_dir=directory)
+        cls.settings = public_settings(directory)
         cls.app = create_app(cls.settings)
         cls.client = cls.enterClassContext(TestClient(cls.app))
 
@@ -50,14 +51,14 @@ class CanaryV2Tests(unittest.TestCase):
         """), [(TOTAL, TOTAL, TOTAL)])
         self.assertEqual(self.query("""
             SELECT count(*) FROM canary_addresses WHERE chain = 'BTC' AND tier != '7'
-        """), [(45063,)])
+        """), [(43063,)])
         self.assertEqual(self.query("""
             SELECT tier, subtier, also_in_p11, count(*) FROM canary_addresses
             WHERE is_private GROUP BY tier, subtier, also_in_p11
-        """), [("4", "4B", 1, 2000)])
+        """), [])
         self.assertEqual(self.query("""
             SELECT count(*) FROM canary_addresses WHERE also_in_p11 = 1 AND tier != '7'
-        """), [(36319,)])
+        """), [(34319,)])
         self.assertEqual(self.query("""
             SELECT address, tier, balance_native, nonce, balance_block_height
             FROM canary_addresses WHERE address_lower IN (?, ?)
@@ -76,7 +77,7 @@ class CanaryV2Tests(unittest.TestCase):
         status = self.client.get("/api/status").json()
         self.assertEqual(status["total_records"], 45063)
         self.assertEqual(status["db_indexed_addresses"], TOTAL)
-        self.assertEqual({tier["tier"]: tier["count"] for tier in status["tiers"]}, {**COUNTS, "7": PUBLIC_P11_COUNT})
+        self.assertEqual({tier["tier"]: tier["count"] for tier in status["tiers"]}, {**COUNTS, "4": 2656})
         self.assertEqual(status["global_exposure_summary"], self.client.get("/api/exposure").json()["global_summary"])
         tier7 = next(tier for tier in status["tiers"] if tier["tier"] == "7")
         self.assertEqual(tier7["label"], "General Exposed-Key BTC")
@@ -86,7 +87,7 @@ class CanaryV2Tests(unittest.TestCase):
         self.assertEqual(tier7["exposed_addresses_ge1btc"], 151742)
         tier4 = next(tier for tier in status["tiers"] if tier["tier"] == "4")
         withheld = next(tier for tier in tier4["subtiers"] if tier["subtier"] == "4B")
-        self.assertEqual(withheld, dict(subtier="4B", label="Private Tier 4B stealth ladder",
+        self.assertEqual(withheld, dict(subtier="4B", label="Private watch group (4B)",
                                         redacted=True, count=2000, btc=withheld["btc"],
                                         usd=withheld["usd"], note=PRIVATE_NOTE))
         all_items = self.client.get("/api/tiers/7", params={"limit": 4}).json()
@@ -105,19 +106,19 @@ class CanaryV2Tests(unittest.TestCase):
     def test_status_confidence_assessment(self):
         default = self.client.get("/api/status").json()["confidence_assessment"]
         scale = [
-            (0, "NO_SIGNAL", "No Signal", "clear"),
-            (1, "LOW_CONFIDENCE", "Low Confidence", "watch"),
-            (2, "ELEVATED_CONFIDENCE", "Elevated Confidence", "watch"),
-            (3, "HIGH_CONFIDENCE", "High Confidence", "break"),
+            (0, "NO_SIGNAL", "No flagged events", "clear"),
+            (1, "LOW_CONFIDENCE", "Watch", "watch"),
+            (2, "ELEVATED_CONFIDENCE", "Elevated alert", "watch"),
+            (3, "HIGH_CONFIDENCE", "High alert", "break"),
         ]
         fields = ("level", "code", "label", "tone")
         self.assertEqual([tuple(entry[key] for key in fields) for entry in default["scale"]], scale)
         self.assertEqual(tuple(default[key] for key in fields), scale[0])
-        self.assertEqual(default["summary"], "0 of 81 proof canaries have moved, control ratio is 1.04x "
-                         "(normal 0.5x-2.0x), and 0 anomalies are recorded across 21,944 lost and Patoshi anchors.")
+        self.assertEqual(default["summary"], "No recorded events meet the alert rules. "
+                         "The comparison chart uses illustrative quarterly values.")
         self.assertEqual([(gate["id"], gate["value"], gate["state"]) for gate in default["gates"]],
-                         [("proof", "0 / 81", "clear"), ("control", "1.04x", "clear"),
-                          ("lost_patoshi", "0 anomalies", "clear")])
+                         [("proof", "0", "clear"), ("control", "1.04x", "clear"),
+                          ("lost_patoshi", "0", "clear")])
 
         cases = (
             # Ratio, stored event (tier, verdict, probability, simulated), expected level.
@@ -153,11 +154,13 @@ class CanaryV2Tests(unittest.TestCase):
                     self.assertEqual(assessment["gates"][1]["value"], f"{ratio:.2f}x")
                     if event and simulated:
                         self.assertEqual(assessment, default)
+                    if event and not simulated and expected_level > 0:
+                        self.assertTrue(assessment["summary"].endswith("Qualifying events: 1."))
                     if event and tier in {"0B", "6B"}:
-                        self.assertEqual(assessment["gates"][0]["value"], "1 / 81")
+                        self.assertEqual(assessment["gates"][0]["value"], "1")
                         self.assertEqual(assessment["gates"][0]["state"], "break")
                     if event and tier == "3A" and not simulated:
-                        self.assertEqual(assessment["gates"][2]["value"], "1 anomaly")
+                        self.assertEqual(assessment["gates"][2]["value"], "1")
                         self.assertEqual(assessment["gates"][2]["state"], "watch")
                 finally:
                     if event:
@@ -165,7 +168,7 @@ class CanaryV2Tests(unittest.TestCase):
                             connection.execute("DELETE FROM events WHERE id = ?", (event_id,))
 
     def test_public_tier7_is_p11_minus_public_curated_tiers(self):
-        with self.settings.p11_addresses_path.open(newline="", encoding="utf-8-sig") as stream:
+        with gzip.open(self.settings.p11_addresses_path, "rt", newline="", encoding="utf-8-sig") as stream:
             p11_balances = {row["address"].strip(): Decimal(row["balance_btc"])
                             for row in csv.DictReader(stream) if Decimal(row["balance_btc"]) >= 1}
         p11_addresses = set(p11_balances)
@@ -183,45 +186,44 @@ class CanaryV2Tests(unittest.TestCase):
         self.assertEqual(tier7["btc"], sum(p11_balances[address] for address in public_tier7_addresses))
 
     def test_opsec_across_tiers_and_lookup(self):
-        address, record_id, p11_balance, p11_script = self.query("""
-            SELECT address, record_id, p11_balance_native, p11_script_type FROM canary_addresses
-            WHERE is_private = 1 AND also_in_p11 = 1 ORDER BY address LIMIT 1
-        """)[0]
-        public_p11 = self.lookup(BINANCE)[0]
-        self.client.post("/api/alerts/preferences", json={"min_severity": "WATCH"})
-        headers = {"X-API-Key": "former-account-token"}
-        for tier in ("4B", "4"):
-            result = self.client.get(f"/api/tiers/{tier}", params={"q": address, "include_private": True},
-                                     headers=headers)
-            self.assertEqual(result.headers["cache-control"], "private, no-store")
-            self.assertTrue(result.json()["redacted"])
-            self.assertEqual(result.json()["items"], [])
-            self.assertEqual(result.json()["total"], 2000 if tier == "4B" else 0)
-            self.assertEqual(result.json()["note"], PRIVATE_NOTE)
-        response = self.client.get("/api/lookup", params={"q": address.swapcase(), "include_private": True},
-                                   headers=headers)
-        self.assertEqual(response.headers["cache-control"], "private, no-store")
-        usd = float((Decimal(str(p11_balance)) * Decimal("49342.39")).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP))
-        expected = {**public_p11, "address": address, "id": address, "balance_native": p11_balance,
-                    "btc": p11_balance, "balance_usd": usd, "usd": usd, "script_type": p11_script}
-        self.assertEqual(expected["source"], "p11_risq_addresses_ge1btc_2026-12-04.csv")
-        self.assertEqual(response.json()["matches"], [expected])
-        self.assertIn(expected, self.lookup(address[:-1]))
-        self.assertTrue(all(row["address"] != address for row in self.lookup(record_id)))
-        for tier in ("7", "7A"):
-            result = self.client.get(f"/api/tiers/{tier}", params={"q": address.swapcase()}).json()
-            self.assertFalse(result["redacted"])
-            self.assertEqual(result["total"], 1)
-            self.assertEqual(result["items"], [expected])
-            result = self.client.get(f"/api/tiers/{tier}", params={"q": record_id}).json()
-            self.assertEqual(result["items"], [])
-
-    def test_private_address_without_p11_and_source_cache_invalidation(self):
-        address = self.query("SELECT address FROM canary_addresses WHERE is_private LIMIT 1")[0][0]
+        address = BINANCE
+        expected, = self.lookup(address)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            settings = replace(self.settings, data_dir=root / "runtime", exposure_data_dir=root)
+            registry = root / "registry"
+            write_private_registry(registry, address)
+            settings = replace(self.settings, registry_dir=registry, data_dir=root / "data")
+            with TestClient(create_app(settings)) as client:
+                headers = {"X-API-Key": "former-account-token"}
+                for tier in ("4B", "4"):
+                    result = client.get(f"/api/tiers/{tier}", params={"q": address, "include_private": True},
+                                        headers=headers)
+                    self.assertEqual(result.headers["cache-control"], "private, no-store")
+                    self.assertTrue(result.json()["redacted"])
+                    self.assertEqual(result.json()["items"], [])
+                    self.assertEqual(result.json()["total"], 2000 if tier == "4B" else 0)
+                    self.assertEqual(result.json()["note"], PRIVATE_NOTE)
+                response = client.get("/api/lookup", params={"q": address.swapcase(), "include_private": True},
+                                      headers=headers)
+                self.assertEqual(response.headers["cache-control"], "private, no-store")
+                self.assertEqual(response.json()["matches"], [expected])
+                self.assertIn(expected, client.get("/api/lookup", params={"q": address[:-1]}).json()["matches"])
+                self.assertEqual(client.get("/api/lookup", params={"q": PRIVATE_TEST_ID}).json()["matches"], [])
+                for tier in ("7", "7A"):
+                    result = client.get(f"/api/tiers/{tier}", params={"q": address.swapcase()}).json()
+                    self.assertFalse(result["redacted"])
+                    self.assertEqual(result["total"], 1)
+                    self.assertEqual(result["items"], [expected])
+                    result = client.get(f"/api/tiers/{tier}", params={"q": PRIVATE_TEST_ID}).json()
+                    self.assertEqual(result["items"], [])
+
+    def test_private_address_without_p11_and_source_cache_invalidation(self):
+        address = "synthetic-private-output"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            registry = root / "registry"
+            write_private_registry(registry, address)
+            settings = replace(self.settings, registry_dir=registry, data_dir=root / "runtime", exposure_data_dir=root)
             settings.lost_eth_path.parent.mkdir()
             for name in ("lost_eth_path", "p11_metrics_path", "btc_census_path"):
                 getattr(settings, name).symlink_to(getattr(self.settings, name))
@@ -232,7 +234,7 @@ class CanaryV2Tests(unittest.TestCase):
             with TestClient(create_app(settings)) as client:
                 response = client.get("/api/lookup", params={"q": address}).json()
                 self.assertEqual(response["matches"], [])
-                self.assertEqual(response["total_indexed"], 47318)
+                self.assertEqual(response["total_indexed"], 45319)
                 browse = client.get("/api/tiers/7").json()
                 self.assertEqual([row["address"] for row in browse["items"]], [BINANCE])
             with settings.p11_addresses_path.open("a", newline="") as stream:
@@ -331,7 +333,7 @@ class CanaryV2Tests(unittest.TestCase):
                          [("v1.1", "2026-06-15"), ("v1.2", "2026-06-23"),
                           ("2026-10-05 Rebuild", "2026-10-05"), ("Accounting Adjustment", "2026-11-30")])
         self.assertTrue(all(set(note) == {"version", "date", "title", "summary"} for note in notes))
-        for text, note in zip(("1.04M", "wickedsmartbitcoin.com/quantum_exposure", "151,742", "7,222,124.85"), notes):
+        for text, note in zip(("1.04 million", "wickedsmartbitcoin.com/quantum_exposure", "151,742", "7,222,124.85"), notes):
             self.assertIn(text, note["summary"])
         blocks = json.loads(self.settings.p11_metrics_path.read_bytes())["blocks"]
         history = data["history"]
@@ -480,7 +482,7 @@ class CanaryV2Tests(unittest.TestCase):
         self.assertEqual(post_peak["delta_supply_btc"], 681800)
         self.assertEqual(post_peak["issuance_multiple"], Decimal("1.86"))
         self.assertEqual((post_peak["halving_block"], post_peak["halving_date"], post_peak["halving_label"]),
-                         (840000, "2024-04-20", "Apr 2024 halving (3.125 BTC)"))
+                         (840000, "2024-04-20", "April 2024 mining reward fell to 3.125 BTC per block"))
         self.assertEqual([(row["id"], row["delta_btc"], row["category"]) for row in post_peak["drivers"]], [
             ("p2wpkh_reuse", 1386139, "reuse"),
             ("p2wsh_reuse", 336283, "reuse"),

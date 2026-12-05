@@ -14,10 +14,44 @@ const wholeDollars = new Intl.NumberFormat("en-US", { style: "currency", currenc
 const utc = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const monthYear = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", year: "numeric" });
 const label = (value) => String(value ?? missing).replace(/_/g, " ");
+const verdictLabels = {
+  OWNER: "Likely owner activity",
+  CUSTODY: "Consistent with custody",
+  CREATOR: "Likely creator activity",
+  WATCH: "Needs review",
+  HIGH: "Elevated alert",
+  BREAK: "Possible key compromise"
+};
+const evidenceLabels = {
+  "0/15 Patoshi": "No match among 15 early-mining records",
+  "Zero Patoshi": "No early-mining match",
+  "NY Suit Match": "Matched a New York court record",
+  "P2WSH Target": "Consolidated into a SegWit script-hash output",
+  "Script Path": "Used the expected spending script",
+  "Key Path": "Used a key signature",
+  "No Test Send": "No small test payment recorded",
+  "Single Solve": "One puzzle reward moved",
+  "Puzzle Mass Move": "Several puzzle rewards moved together",
+  "DOJ Notice": "Matched a U.S. Justice Department notice"
+};
+const verdictLabel = (value) => Object.hasOwn(verdictLabels, value) ? verdictLabels[value] : "Movement reported";
+const scriptLabels = {
+  P2PK: "Public key in output (P2PK)",
+  P2PKH: "Legacy key hash (P2PKH)",
+  P2SH: "Legacy script hash (P2SH)",
+  P2WPKH: "SegWit key hash (P2WPKH)",
+  P2WSH: "SegWit script hash (P2WSH)",
+  P2TR: "Taproot (P2TR)",
+  P2MS: "Direct multisignature output (P2MS)",
+  EOA: "Key-controlled Ethereum account",
+  CONTRACT: "Ethereum address with code",
+  UNKNOWN: "Type unknown"
+};
+const scriptLabel = (value) => Object.hasOwn(scriptLabels, value) ? scriptLabels[value] : value ?? missing;
 const number = (value) => value == null || value === "" ? NaN : Number(value);
 const format = (value, formatter = whole) => Number.isFinite(number(value)) ? formatter.format(number(value)) : missing;
 const ratio = (value, digits = 2) => Number.isFinite(number(value)) ? number(value).toFixed(digits) + "x" : missing;
-const probability = (value) => Number.isFinite(number(value)) ? (number(value) * 100).toFixed(2) + "%" : missing;
+const ruleScore = (value) => Number.isFinite(number(value)) ? (number(value) * 100).toFixed(1) + "%" : missing;
 const percent = (value, formatter = hundredths) => Number.isFinite(number(value)) ? formatter.format(number(value)) + "%" : missing;
 const timestamp = (value) => typeof value === "number" ? value * 1000 : Date.parse(value);
 const dateLabel = (value) => Number.isFinite(timestamp(value)) ? utc.format(timestamp(value)) + " UTC" : missing;
@@ -33,6 +67,7 @@ let notableRecords;
 
 const state = {
   summary: null,
+  assessment: null,
   control: null,
   alertSettings: null,
   browserPush: false,
@@ -121,7 +156,7 @@ function storageSet(key, value) {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
   } catch {
-    // A blocked storage API only prevents remembering this preference.
+    // Notification setup can continue when this browser blocks local storage.
   }
 }
 
@@ -209,23 +244,21 @@ async function staticTiers(route, params) {
     String(item[field] ?? "").toLowerCase().includes(query))) : data.items;
   const offset = Math.max(0, Number.parseInt(params.get("offset"), 10) || 0);
   const limit = Math.max(1, Number.parseInt(params.get("limit"), 10) || 50);
-  return { ...data, total: filtered.length, items: filtered.slice(offset, offset + limit) };
+  return { ...data, total: filtered.length, sample_total: data.items.length,
+    full_total: data.total, items: filtered.slice(offset, offset + limit) };
 }
 
 async function staticLookup(params) {
   const rows = await staticNotableIndex();
   const query = (params.get("q") ?? "").trim().toLowerCase();
   const chain = params.get("chain")?.toUpperCase();
-  const exact = [];
-  const partial = [];
-  for (const item of rows) {
-    if (!query || (chain && item.chain !== chain)) continue;
-    const address = item.address.toLowerCase();
-    const name = (item.label ?? "").toLowerCase();
-    if (address === query || name === query) exact.push(item);
-    else if (address.includes(query) || name.includes(query)) partial.push(item);
-  }
-  return { total_indexed: rows.length, matches: [...exact, ...partial].slice(0, 50) };
+  const scoped = rows.filter((item) => query && (!chain || item.chain === chain));
+  const exact = scoped.filter((item) => item.address.toLowerCase() === query);
+  const matches = exact.length ? exact : scoped.filter((item) =>
+    item.address.toLowerCase().startsWith(query) || (item.label ?? "").toLowerCase().includes(query));
+  const limit = Math.max(1, Math.min(100, Number.parseInt(params.get("limit"), 10) || 25));
+  return { query: params.get("q"), total_indexed: rows.length, matches: matches.slice(0, limit),
+    note: "Search by address, address prefix, or label." };
 }
 
 async function staticLiveBlocks() {
@@ -260,7 +293,7 @@ async function staticLiveBlocks() {
   }
 }
 
-// Match the backend's example scores without signing or publishing a local simulation.
+// The static site has no scoring endpoint, so its examples use fixed scores.
 const staticScenarios = new Map([
   ["nums_keypath_break", { tier: "6A", label: "NUMS Taproot vault movement", btc_amount: 19701,
     verdict: "BREAK", severity: "CODE_BLACK", p_break: 0.9999, fingerprint_tags: ["No Test Send", "Key Path"] }],
@@ -293,20 +326,60 @@ async function staticApi(path, method, body) {
     if (/^tiers\/[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(route)) return staticTiers(route, params);
     if (route === "lookup") return staticLookup(params);
     if (route === "recent-pulse") {
+      if (params.get("live") === "0") return staticFile(route);
       const [snapshot, hours] = await Promise.all([staticFile(route), staticLiveBlocks()]);
       return hours ? { ...snapshot, hours } : snapshot;
     }
   }
   if (method === "POST") {
     if (route === "simulate") return simulateStaticEvent(body?.scenario);
-    if (route === "oracle/verify") {
-      const pubkey = await staticFile("oracle/pubkey");
-      const oracle = body?.event?.oracle;
-      const valid = oracle?.key_id === pubkey.key_id && Boolean(oracle?.signature_b64);
-      return { valid, key_id: pubkey.key_id, note: valid ? "Snapshot envelope matches published Ed25519 key" : "Snapshot envelope does not match the published key" };
-    }
+    if (route === "oracle/verify") return verifyStaticEvent(body?.event);
   }
   throw new Error("This request is unavailable on the static mirror.");
+}
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+  if (value !== null && typeof value === "object") {
+    return "{" + Object.keys(value).sort().map((key) =>
+      JSON.stringify(key) + ":" + canonicalJson(value[key])).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
+
+function decodeBase64(value, length) {
+  const decoded = atob(value);
+  if (decoded.length !== length || btoa(decoded) !== value) throw new Error("Invalid base64 field");
+  return Uint8Array.from(decoded, (character) => character.charCodeAt(0));
+}
+
+function hexDigest(bytes) {
+  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function verifyStaticEvent(event) {
+  const published = await staticFile("oracle/pubkey");
+  const result = { valid: false, key_id: published.key_id };
+  const { oracle, ...body } = event ?? {};
+  if (!oracle || oracle.key_id !== published.key_id) return result;
+  const { signature_b64, payload_sha256, ...metadata } = oracle;
+  if (Object.keys(metadata).length !== 3 || metadata.algorithm !== "Ed25519" ||
+      published.algorithm !== "Ed25519" || typeof metadata.signed_at !== "string") return result;
+
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return { ...result, unavailable: true };
+  try {
+    const keyBytes = decodeBase64(published.public_key_b64, 32);
+    const signature = decodeBase64(signature_b64, 64);
+    const keyHash = hexDigest(await subtle.digest("SHA-256", keyBytes));
+    if (keyHash.slice(0, 16) !== published.key_id) return result;
+    const data = new TextEncoder().encode(canonicalJson({ ...body, oracle: metadata }));
+    if (hexDigest(await subtle.digest("SHA-256", data)) !== payload_sha256) return result;
+    const key = await subtle.importKey("raw", keyBytes, { name: "Ed25519" }, false, ["verify"]);
+    return { ...result, valid: await subtle.verify("Ed25519", key, signature, data) };
+  } catch (error) {
+    return error.name === "NotSupportedError" ? { ...result, unavailable: true } : result;
+  }
 }
 
 function renderIndexedCount() {
@@ -317,20 +390,22 @@ function renderIndexedCount() {
   counter.hidden = !Number.isFinite(count);
   counter.textContent = counter.hidden ? "" : format(count) + " indexed";
   if (!counter.hidden) {
-    byId("registry-indexed").textContent = format(count) + (staticMode ? " notable BTC + ETH addresses indexed" : " indexed BTC + ETH addresses");
+    byId("registry-indexed").textContent = "Addresses searchable here: " + format(count);
   }
 }
 
-const confidenceLabels = ["No Signal", "Low Confidence", "Elevated Confidence", "High Confidence"];
+const confidenceLabels = ["No flagged events", "Watch", "Elevated alert", "High alert"];
 
 function renderConfidence(assessment) {
   const valid = Number.isInteger(assessment?.level) && assessment.level >= 0 && assessment.level < confidenceLabels.length;
-  const level = valid ? assessment.level : 0;
-  const current = valid ? assessment.label || confidenceLabels[level] : "Assessment unavailable";
-  document.body.dataset.confidence = level;
+  state.assessment = valid ? assessment : null;
+  const level = valid ? assessment.level : null;
+  const current = valid ? confidenceLabels[level] : "Status unavailable";
+  if (valid) document.body.dataset.confidence = level;
+  else delete document.body.dataset.confidence;
   byId("system-status").textContent = current;
   byId("confidence-label").textContent = current;
-  byId("confidence-summary").textContent = assessment?.summary ?? "Confidence data is unavailable.";
+  byId("confidence-summary").textContent = assessment?.summary ?? "Current alert level unavailable.";
   Array.from(byId("confidence-steps").children).forEach((step, index) => {
     if (valid && index === level) step.setAttribute("aria-current", "step");
     else step.removeAttribute("aria-current");
@@ -338,15 +413,17 @@ function renderConfidence(assessment) {
 
   const gates = Array.isArray(assessment?.gates) ? assessment.gates : [];
   const gateValue = (id) => gates.find((gate) => gate.id === id)?.value;
-  const proof = gateValue("proof") ?? (format(state.summary?.proof_break_events) + " / " + format(state.summary?.proof_canaries_count));
-  byId("metric-proof").textContent = proof;
-  byId("gate-proof").textContent = proof.replace(/\s*\/\s*/g, "/");
+  const proof = gateValue("proof");
+  byId("metric-proof").textContent = proof ?? missing;
+  byId("gate-proof").textContent = proof ?? missing;
+  renderFlaggedCanaryDetail();
   byId("gate-control").textContent = gateValue("control") ?? ratio(state.summary?.control_ratio?.current);
   byId("gate-lost").textContent = gateValue("lost_patoshi") ?? missing;
   const scale = Array.isArray(assessment?.scale) ? assessment.scale : [];
   byId("confidence-rules-list").replaceChildren(...scale.map((item) =>
     append(el("div"), el("dt", "", item.level + " · " + item.label), el("dd", "", item.rule))));
   byId("rules-unavailable").hidden = scale.length > 0;
+  byId("rules-unavailable").textContent = "Alert rules unavailable.";
 }
 
 function renderStatus() {
@@ -360,7 +437,19 @@ function renderStatus() {
 let statusRequest = 0;
 async function loadStatus() {
   const request = ++statusRequest;
-  const summary = await api("/api/status");
+  let summary;
+  try {
+    summary = await api("/api/status");
+  } catch {
+    if (request !== statusRequest) return;
+    renderConfidence(null);
+    if (!state.summary) {
+      byId("registry-indexed").textContent = "Registry count unavailable";
+      byId("registry-rows").replaceChildren(emptyRow(7, "Watch groups could not be loaded"));
+      showSupplyUnavailable();
+    }
+    return;
+  }
   if (request !== statusRequest) return;
   state.summary = summary;
   state.tiers = buildTiers(summary);
@@ -369,7 +458,7 @@ async function loadStatus() {
   else renderRegistry();
 }
 
-const antiEvasionLabel = "Anti-evasion cohort (2,000 addresses withheld to prevent attacker avoidance)";
+const privateGroupNote = "Only totals are published for these 2,000 addresses.";
 
 function isAntiEvasion(record) {
   return [record.tier, record.subtier].some((tier) => String(tier).trim().toUpperCase() === "4B");
@@ -378,8 +467,8 @@ function isAntiEvasion(record) {
 function publicEvent(event) {
   return isAntiEvasion(event) ? {
     id: event.id, chain: event.chain, tier: "4B", created_at: event.created_at, created_at_ts: event.created_at_ts,
-    block_height: event.block_height, verdict: event.verdict, severity: event.severity, p_break: event.p_break,
-    alarm_only: event.alarm_only, is_simulated: event.is_simulated ?? event.simulated, label: "Anti-evasion cohort movement"
+    verdict: event.verdict, severity: event.severity, p_break: event.p_break,
+    alarm_only: event.alarm_only, is_simulated: event.is_simulated ?? event.simulated, label: "Activity in private watch group 4B"
   } : event;
 }
 
@@ -421,16 +510,30 @@ function eventAmount(event) {
   return amount == null ? missing : format(amount, decimal) + " " + chain;
 }
 
+function renderFlaggedCanaryDetail() {
+  if (document.body.dataset.confidence && !state.assessment) return;
+  const proofCount = state.assessment?.gates?.find((gate) => gate.id === "proof")?.value;
+  const expectedVaultSpend = [...state.events.values()].some(({ event }) =>
+    !event.is_simulated && !event.simulated && event.tier === "6A" && event.verdict === "CUSTODY" &&
+    Number(event.block_height) === 978787);
+  const detail = byId("metric-value-sub");
+  if (proofCount === "0") {
+    detail.textContent = expectedVaultSpend
+      ? "No qualifying break alerts · vault spend at #978,787 used its expected script rules"
+      : "No qualifying break alerts across burn, vault, and puzzle watches";
+  } else {
+    detail.textContent = proofCount ? "Qualifying events across burn, vault, and puzzle watches"
+      : byId("system-status").textContent === "Status unavailable" ? "Count unavailable" : "Checking recorded events…";
+  }
+}
+
 function renderEvents() {
   const records = [...state.events.values()].sort((a, b) => eventTime(b.event) - eventTime(a.event));
-  const latest = records.find(({ event }) => hasVerdict(event) && !event.is_simulated && !event.simulated)?.event;
-  byId("metric-value-sub").textContent = latest
-    ? "Last reviewed move: " + label(latest.verdict).toLowerCase() + " (" + probability(latest.p_break) + " break est.)" : "";
-  // Retain a compact rolling window while keeping older events in the server's history.
+  renderFlaggedCanaryDetail();
   for (const { event } of records.slice(50)) state.events.delete(String(event.id));
   byId("feed-rows").replaceChildren(...(records.length
     ? records.slice(0, 50).map(renderEvent)
-    : [emptyRow(7, "No recent events")]));
+    : [emptyRow(7, "No reviewed events to show")]));
 }
 
 function renderEvent({ event, raw }) {
@@ -439,24 +542,24 @@ function renderEvent({ event, raw }) {
   const block = event.block_height == null ? (event.is_simulated ? "Simulated" : "Block unknown") : "#" + (format(event.block_height) === missing ? String(event.block_height) : format(event.block_height));
   const resolved = hasVerdict(event);
   const verdict = append(el("td"), resolved
-    ? badge(label(event.verdict), tone(event.severity === "CODE_BLACK" ? "CODE_BLACK" : event.verdict))
+    ? badge(verdictLabel(event.verdict), tone(event.severity === "CODE_BLACK" ? "CODE_BLACK" : event.verdict))
     : badge("Movement reported", "info"));
   if (resolved && event.reason_short) verdict.title = event.reason_short;
   const details = el("td");
   const tags = resolved && Array.isArray(event.fingerprint_tags) ? event.fingerprint_tags : [];
-  if (tags.length) details.append(append(el("div", "tags"), ...tags.map((tag) => numeralText(el("span", "tag"), tag))));
+  if (tags.length) details.append(append(el("div", "tags"), ...tags.map((tag) => numeralText(el("span", "tag"), evidenceLabels[tag] ?? tag))));
   if (event.label) details.append(numeralText(el("span", "subline"), event.label));
-  if (event.is_simulated || event.simulated) details.append(badge("SIMULATED"));
+  if (event.is_simulated || event.simulated) details.append(badge("Simulation"));
   if (!details.textContent) details.textContent = missing;
   const proof = append(el("td"), resolved && raw?.oracle
-    ? button("Ed25519", () => inspectProof(raw), "text-button mono")
+    ? button("Check signature", () => inspectProof(raw), "text-button")
     : missing);
   row.append(
     append(el("td"), time, el("span", "subline mono", block)),
     el("td", "mono", event.tier ?? missing),
     el("td", "num", eventAmount(event)),
     verdict,
-    el("td", "num", resolved ? probability(event.p_break) : missing),
+    el("td", "num", resolved ? ruleScore(event.p_break) : missing),
     details,
     proof
   );
@@ -467,37 +570,82 @@ let proofRequest = 0;
 async function inspectProof(event) {
   const request = ++proofRequest;
   const dialog = byId("proof-dialog");
-  byId("proof-valid").replaceChildren(badge("VERIFYING", "info"));
+  byId("proof-valid").replaceChildren(badge("Checking event signature…", "info"));
   byId("proof-key").textContent = event.oracle.key_id ?? missing;
   byId("proof-hash").textContent = event.oracle.payload_sha256 ?? missing;
   byId("proof-signed").textContent = dateLabel(event.oracle.signed_at);
-  byId("proof-scope").hidden = !staticMode;
+  byId("proof-published-key").textContent = missing;
   if (!dialog.open) dialog.showModal();
   try {
     const proof = await api("/api/oracle/verify", "POST", { event });
     if (request !== proofRequest) return;
-    byId("proof-key").textContent = proof.key_id ?? event.oracle.key_id ?? missing;
-    const result = staticMode ? (proof.valid ? "Envelope matches" : "Envelope mismatch") : (proof.valid ? "VALID" : "INVALID");
-    byId("proof-valid").replaceChildren(badge(result, tone(proof.valid ? "VALID" : "INVALID")));
+    byId("proof-published-key").textContent = proof.key_id ?? missing;
+    const result = proof.unavailable ? "Key ID matches; browser lacks Ed25519 verify"
+      : proof.valid === true ? "Signature verified" : "Signature check failed";
+    const style = proof.unavailable ? "info" : proof.valid === true ? "clear" : "break";
+    byId("proof-valid").replaceChildren(badge(result, style));
   } catch (error) {
     if (request === proofRequest) byId("proof-valid").textContent = error.message;
   }
 }
 
 const tierLabels = {
-  "0": "Physics & Hash Burns",
-  "1": "Confirmed Lost",
-  "2": "Satoshi Canonical",
-  "3": "Patoshi Cohort",
-  "4": "Dormant Singlesig",
-  "5": "Non-Patoshi P2PK",
-  "6": "Math Canaries",
-  "4B": antiEvasionLabel,
-  "7": "General Exposed-Key BTC",
-  "ETH-0": "Lost-ETH Burns, Frozen Contracts & Typos",
-  "ETH-1": "Lost-ETH Key Losses",
-  "ETH-2": "Exposed-Pubkey Stolen/Sanctioned ETH EOAs",
-  ETH: "Lost-ETH (EOA & Burns)"
+  "0": "Burns and possible burns",
+  "0A": "Invalid spending scripts",
+  "0B": "Constructed burn addresses",
+  "0C": "Published burn candidates",
+  "1": "Reported losses and thefts",
+  "1A": "Reported losses with visible keys",
+  "1B": "Reported losses with hashed outputs",
+  "1C": "Theft and defunct-service records",
+  "2": "Outputs linked to Satoshi",
+  "2A": "First block and block 9 records",
+  "3": "Early rewards grouped by the Patoshi mining pattern",
+  "3A": "Core Patoshi estimate below block 25,000",
+  "3B": "Extended estimate for blocks 25,000 to 50,000",
+  "4": "Dormant Bitcoin records",
+  "4A": "Large dormant balances with visible keys",
+  "4B": "Private watch group (4B)",
+  "4C": "Seizure and sanctions records",
+  "4D": "Documented dormant addresses",
+  "4P": "Casascius physical coins",
+  "5": "Early public-key outputs outside the Patoshi group",
+  "5A": "Early public-key outputs outside the Patoshi group",
+  "6": "Watched vaults and Bitcoin puzzles",
+  "6A": "Taproot vault key-signature watch",
+  "6B": "Bitcoin puzzles by key length",
+  "6C": "Proposed fork-related watch group",
+  "7": "Other Bitcoin addresses with visible keys",
+  "7A": "Exposed addresses holding at least 1 BTC",
+  "ETH-0": "Ethereum burns, frozen contracts, and mistaken transfers",
+  "ETH-1": "Reported Ethereum key losses",
+  "ETH-2": "Ethereum incident-linked accounts with published keys",
+  "ETH-2A": "Ethereum incident-linked accounts with published keys",
+  ETH: "Watched Ethereum addresses"
+};
+
+const watchReasons = {
+  PROVEN_IMPOSSIBLE: "Burn construction or reported burn",
+  DOCUMENTED_LOSS: "Public loss records",
+  CANONICAL_ATTRIBUTION: "Historical records",
+  HEURISTIC_ATTRIBUTION: "Estimated mining attribution",
+  DORMANCY: "Long inactivity",
+  COHORT_CONTROL: "Comparison group",
+  PATH_OR_PUZZLE_DEPENDENT: "Vault spending rules or puzzle history",
+  HIGH_SIGNAL_EXPOSED_EOA: "Published Ethereum transaction signatures",
+  EXPOSED_EOA_PUBKEY: "Published Ethereum transaction signatures",
+  EXPOSED_NON_QUANTUM_SAFE: "Public key recorded on-chain"
+};
+const registryStatuses = {
+  INTACT: "In registry",
+  EXPOSED: "Key exposure recorded",
+  WATCH: "Watched group",
+  INDEXED: "Searchable",
+  READY_FOR_IMPORT: "Reference records",
+  HISTORICAL_SPEND: "Historical spend recorded",
+  BURN_REFERENCE: "Burn reference",
+  STAKING_DEPOSITS: "Staking deposits",
+  DESTROYED_LIBRARY: "Library contract destroyed"
 };
 
 function tierChain(record, tier = record.tier) {
@@ -573,9 +721,12 @@ function exposureLabel(value) {
   switch (value) {
     case "EXPOSED_NON_QUANTUM_SAFE":
     case "EXPOSED_EOA_PUBKEY": return "Public key exposed";
-    case "UNEXPOSED_EOA": return "Public key hidden at rest";
-    case "NONE_OR_HASH_LOCKED": return "No key or hash-protected at rest";
-    default: return label(value);
+    case "UNEXPOSED_EOA": return "No outgoing transaction recorded at the snapshot";
+    case "NONE_OR_HASH_LOCKED": return "No key shown or output contains a hash";
+    case "MIXED": return "Varies by record";
+    case true: return "Public key exposure recorded";
+    case false: return "No exposure recorded";
+    default: return "Exposure unknown";
   }
 }
 
@@ -591,7 +742,7 @@ function renderRegistry() {
   const query = state.query.toLowerCase();
   const entries = state.tiers.filter((entry) => {
     if (!tierFilter(entry)) return false;
-    if (!query) return state.filter !== "all" || Object.hasOwn(tierLabels, entry.tier) || /^[0-7]$|^ETH-\d+$/.test(entry.tier);
+    if (!query) return state.filter !== "all" || entry.tier === "4B" || /^[0-7]$|^ETH(?:-\d+)?$/.test(entry.tier);
     const searchable = [entry.tier, entry.label, tierLabels[entry.tier], entry.proof_strength, entry.exposure_class, entry.status];
     return searchable.some((value) => String(value ?? "").toLowerCase().includes(query))
       || number(state.searchResults.get(entry.tier)?.total) > 0;
@@ -604,8 +755,7 @@ function renderRegistry() {
     tierButton.dataset.tierButton = key;
     tierButton.setAttribute("aria-expanded", String(expanded));
     if (expanded) tierButton.setAttribute("aria-controls", drawerId);
-    const classification = key === "7A" ? "Exposed addresses holding at least 1 BTC"
-      : key === "4B" || key === "7" ? tierLabels[key] : entry.label ?? tierLabels[key];
+    const classification = tierLabels[key] ?? entry.label;
     tierButton.setAttribute("aria-label", "Tier " + key + " " + (classification ?? ""));
     tierButton.append(el("span", "chevron"), document.createTextNode(key));
 
@@ -624,11 +774,11 @@ function renderRegistry() {
     row.append(
       append(el("td"), tierButton),
       classificationCell,
-      numeralText(el("td", "muted"), label(entry.proof_strength ?? entry.exposure_class)),
+      numeralText(el("td", "muted"), watchReasons[entry.proof_strength ?? entry.exposure_class] ?? missing),
       el("td", "num", format(entry.count)),
       el("td", "num", recordBalance(entry, chain)),
       el("td", "num", format(entry.balance_usd ?? entry.usd, usd)),
-      append(el("td"), badge(redacted ? "WITHHELD" : label(entry.status), redacted ? "watch" : tone(entry.status)))
+      append(el("td"), badge(redacted ? "Totals only" : registryStatuses[entry.status] ?? missing, redacted ? "watch" : tone(entry.status)))
     );
     if (!expanded) return [row];
     const drawer = el("td", "drawer-cell");
@@ -640,7 +790,7 @@ function renderRegistry() {
   });
 
   const searching = state.query && state.searchPending;
-  body.replaceChildren(...(rows.length ? rows : [emptyRow(7, searching ? "Searching registry…" : "No matching tiers")]));
+  body.replaceChildren(...(rows.length ? rows : [emptyRow(7, searching ? "Searching registry…" : staticMode && query ? "No match in published snapshot sample" : "No watch groups match this filter")]));
   if (activeTier || activePage) {
     const page = [...body.querySelectorAll("[data-tier-page]")]
       .find((element) => element.dataset.tierPage === activePage);
@@ -650,10 +800,14 @@ function renderRegistry() {
   }
 }
 
+function snapshotDrawerCount(shown, detail) {
+  return `Showing ${format(shown)} of ${format(detail.sample_total)} in snapshot (full tier: ${format(detail.full_total)})`;
+}
+
 function tierDetails(tier, chain, drawer) {
   const container = el("div", "drawer-content");
   const { detail, error, loading, exhausted } = drawer;
-  if (tier === "4B") return append(container, numeralText(el("p", "drawer-note"), antiEvasionLabel));
+  if (tier === "4B") return append(container, numeralText(el("p", "drawer-note"), privateGroupNote));
   if (!detail) return append(container, el("p", "empty", error ?? "Loading records…"));
 
   const items = detail.items.filter(canShowRecord);
@@ -668,26 +822,28 @@ function tierDetails(tier, chain, drawer) {
     }
   }
   if (detail.redacted) {
-    const note = tier === "4" ? antiEvasionLabel : "Records withheld";
+    const note = tier === "4" ? privateGroupNote : "Records withheld";
     container.append(numeralText(el("p", "drawer-note"), note));
   }
   if (!items.length) {
     if (!detail.redacted) {
-      container.append(el("p", "empty", detail.note ?? "No matching records"));
+      container.append(el("p", "empty", staticMode ? "No match in published snapshot sample" : detail.note ?? "No records in this group match your search"));
     }
+    if (staticMode) container.append(el("p", "subline mono", snapshotDrawerCount(0, detail)));
     return container;
   }
   const rows = items.map((item) => append(el("tr"),
       el("td", "mono", item.address ?? item.label ?? missing),
-      numeralText(el("td"), item.script_type ?? missing),
+      numeralText(el("td"), scriptLabel(item.script_type)),
       numeralText(el("td"), exposureLabel(item.exposure_class ?? item.exposure)),
       el("td", "num", recordBalance(item, tierChain({ ...item, chain: item.chain ?? chain }, tier))),
       el("td", "num", format(item.balance_usd ?? item.usd, usd)),
       numeralText(el("td"), item.notes || item.label || missing)));
   container.append(dataTable("detail-table", "Tier " + tier + " records",
-    ["Address", "Script", "Exposure", "Balance", "USD", "Notes"], rows));
+    ["Address", "Output type", "Exposure", "Balance", "USD at snapshot price", "Notes"], rows));
   const footer = append(el("div", "drawer-footer"),
     el("span", "subline mono", references ? "Watch reference addresses"
+      : staticMode ? snapshotDrawerCount(items.length, detail)
       : format(items.length) + " shown · " + format(detail.total ?? items.length) + " records"));
   if (!references && !exhausted && number(detail.total) > items.length) {
     const more = button(loading ? "Loading…" : "Load more", () => {
@@ -779,10 +935,10 @@ function svg(tag, attributes = {}, text) {
 }
 
 const exposureNames = {
-  secure: "Hidden at Rest",
-  exposed: "Exposed",
-  reuse: "Address Reuse",
-  structural: "Structural"
+  secure: "No recorded key exposure",
+  exposed: "Visible on-chain",
+  reuse: "Visible after address reuse",
+  structural: "Visible when funded"
 };
 
 function exposureKey(category, name, value) {
@@ -796,18 +952,18 @@ function deltaBtc(summary) {
   return format(summary.ytd_delta_exposed_btc, compactDelta).replace(/K$/, "k");
 }
 
-// Snapshot #978,177 supports older exposure responses without the driver breakdown.
+// These fallback figures belong to block 978177.
 const snapshotDrivers = {
   peak_block: 800000, peak_date: "2023-07-24", peak_secure_pct: 69.36,
   halving_block: 840000, halving_date: "2024-04-20",
   delta_secure_pp: -5.26, delta_exposed_btc: 1266298, delta_supply_btc: 681800,
   issuance_multiple: 1.86, net_reuse_share_pct: 87.1, net_reuse_btc: 1103548,
   drivers: [
-    { label: "bc1q single-sig reuse (P2WPKH)", delta_btc: 1386139, category: "reuse" },
-    { label: "bc1q multisig reuse (P2WSH)", delta_btc: 336283, category: "reuse" },
-    { label: "Taproot outputs (bc1p / P2TR)", delta_btc: 181952, category: "structural" },
-    { label: "Early P2PK outputs", delta_btc: -19237, category: "safe_shift" },
-    { label: "Legacy 1.../3... reuse", delta_btc: -618874, category: "safe_shift" }
+    { label: "Reused SegWit key-hash addresses", delta_btc: 1386139, category: "reuse" },
+    { label: "Reused SegWit script-hash addresses", delta_btc: 336283, category: "reuse" },
+    { label: "Taproot outputs", delta_btc: 181952, category: "structural" },
+    { label: "Early outputs containing a public key", delta_btc: -19237, category: "safe_shift" },
+    { label: "Reused legacy Bitcoin addresses", delta_btc: -618874, category: "safe_shift" }
   ]
 };
 
@@ -840,31 +996,29 @@ function renderDrivers(data) {
   });
   container.replaceChildren(...rows);
   byId("drivers-title").textContent = "Change in Exposed BTC Since " + monthYear.format(Date.parse(data.peak_date ?? snapshotDrivers.peak_date));
-  const net = driverAmount(data.delta_exposed_btc);
-  byId("drivers-net").textContent = net + " BTC exposed vs. " + driverAmount(data.delta_supply_btc)
-    + " BTC newly mined (" + ratio(data.issuance_multiple, 1) + " issuance).";
-  byId("drivers-reuse").textContent = percent(data.net_reuse_share_pct, whole) + " of the net increase ("
-    + driverAmount(data.net_reuse_btc) + " BTC) comes from address reuse, which users and custodians can reverse without a protocol change.";
+  byId("drivers-net").textContent = "Exposed balances grew by " + format(data.delta_exposed_btc, compactBtc)
+    + " BTC. Miners received " + format(data.delta_supply_btc, compactBtc) + " newly issued BTC over the same period.";
+  byId("drivers-reuse").textContent = "Address reuse accounted for " + percent(data.net_reuse_share_pct, whole)
+    + " of the increase, or " + format(data.net_reuse_btc, compactBtc) + " BTC.";
 }
 
 function renderSecurityMetric(summary) {
   if (!summary) return;
-  const drivers = state.exposure?.post_peak_drivers ?? snapshotDrivers;
-  const change = number(summary.secure_pct) - drivers.peak_secure_pct;
-  const peakMonth = monthYear.format(Date.parse(drivers.peak_date ?? snapshotDrivers.peak_date));
+  const peak = state.exposure?.post_peak_drivers ?? snapshotDrivers;
+  const change = number(summary.secure_pct) - peak.peak_secure_pct;
+  const peakMonth = monthYear.format(Date.parse(peak.peak_date ?? snapshotDrivers.peak_date));
   const latestDate = Date.parse(state.exposure?.snapshot_utc);
   if (Number.isFinite(latestDate)) {
-    byId("peak-summary").textContent = "Hidden-at-rest share peaked at " + percent(drivers.peak_secure_pct) + " in " + peakMonth
-      + " (block #" + format(drivers.peak_block) + ") and stood at " + percent(summary.secure_pct) + " in " + monthYear.format(latestDate)
-      + " (" + (change > 0 ? "+" : "") + format(change, hundredths) + " pp). "
-      + "Hash-protected outputs are only hidden while unspent: spending reveals the public key in the mempool, "
-      + "and funds still require post-quantum migration before fast key breaks.";
+    byId("peak-summary").textContent = "Among the snapshots shown, the share of BTC with no recorded key exposure was highest in "
+      + peakMonth + " at " + percent(peak.peak_secure_pct) + ". By " + monthYear.format(latestDate)
+      + " it was " + percent(summary.secure_pct) + ", a change of " + format(change, hundredths) + " percentage points.";
   }
+  const block = state.exposure?.snapshot_block ?? summary.snapshot_block;
+  const suffix = block == null ? " BTC" : " BTC at block #" + format(block);
   byId("metric-btc-security").textContent = percent(summary.secure_pct);
-  byId("metric-btc-exposed").textContent = format(summary.secure_btc, compactBtc)
-    + " BTC · hidden while unspent; exposed on spend unless migrated to PQ signatures";
+  byId("metric-btc-exposed").textContent = format(summary.secure_btc, compactBtc) + suffix;
   byId("metric-exposed-total").textContent = percent(summary.exposed_pct);
-  byId("metric-exposed-split").textContent = format(summary.exposed_btc, compactBtc) + " BTC · visible on-chain (reuse, P2PK, Taproot)";
+  byId("metric-exposed-split").textContent = format(summary.exposed_btc, compactBtc) + suffix;
 }
 
 function methodologyNotes(value) {
@@ -907,7 +1061,7 @@ function renderSupply(exposure) {
   byId("supply-map").replaceChildren(bar, legend);
   const foot = byId("exposure-snapshot");
   foot.replaceChildren(el("span", "mono", "Snapshot #" + format(exposure.snapshot_block)),
-    " · −150 BTC Genesis/BIP-30 adj.");
+    " · Excludes 50 BTC from the first block and 100 BTC from duplicate mining rewards.");
   foot.title = exposure.correction_note ?? "";
   foot.hidden = false;
 }
@@ -937,10 +1091,10 @@ function renderEconomicRisk() {
     return;
   }
   const mode = state.economicRiskMode;
-  const columns = ["Cost per key break", "Min balance", "Addresses", "BTC at risk", "% of BTC", "% of exposed"];
+  const columns = ["Assumed cost per key", "Minimum balance", "Addresses meeting cutoff", "BTC above cutoff", "Share of circulating BTC", "Share of all exposed BTC"];
   const rows = risk.thresholds.map((row) => {
     const addresses = row[mode + "_addresses"];
-    const count = addresses == null ? "≥" + format(row.single_key_addresses_min) : format(addresses);
+    const count = addresses == null ? "At least " + format(row.single_key_addresses_min) : format(addresses);
     const share = row[mode + "_exposed_pct"];
     const fill = el("i");
     fill.style.width = percent(share);
@@ -948,13 +1102,13 @@ function renderEconomicRisk() {
     track.setAttribute("aria-hidden", "true");
     const amount = append(el("span", "economic-risk-amount"), track, format(row[mode + "_btc"], hundredths));
     return append(el("tr", row.min_btc === 50 ? "economic-risk-cliff" : ""),
-      el("td", "num", format(row.max_cost_usd, wholeDollars)), el("td", "mono", row.label),
+      el("td", "num", format(row.max_cost_usd, wholeDollars)), el("td", "mono", row.min_btc === 0 ? "All funded exposed addresses" : row.label),
       el("td", "num", count), append(el("td", "num"), amount),
       el("td", "num", percent(row[mode + "_supply_pct"])), el("td", "num", percent(share)));
   });
   const container = byId("economic-risk-table");
-  const coverage = mode === "all" ? "All exposed BTC" : "Single-key exposed BTC";
-  container.replaceChildren(dataTable("economic-risk-table", coverage + " by break-even cost", columns, rows));
+  const coverage = mode === "all" ? "All Exposed (upper bound: 1 key/addr)" : "Single-Key Only";
+  container.replaceChildren(dataTable("economic-risk-table", coverage + " by assumed cost", columns, rows));
   container.hidden = false;
   status.hidden = true;
   byId("economic-risk-price").textContent = format(risk.btc_usd_reference, wholeDollars);
@@ -964,9 +1118,8 @@ function renderEconomicRisk() {
     const cliff = risk.thresholds[cliffIndex];
     const added = cliff.all_btc - risk.thresholds[cliffIndex - 1].all_btc;
     const note = byId("economic-risk-note");
-    note.textContent = "At ~$" + format(cliff.max_cost_usd, compactBtc) + " per key, the 50 to under 100 BTC tier adds +"
-      + format(added, compactBtc) + " BTC, driven by " + format(risk.p2pk_50btc_cliff.exposed_addresses)
-      + " early P2PK addresses near 50 BTC. Hash-protected coins face a separate cracking cost within the short mempool window when spent.";
+    note.textContent = "Addresses holding 50 to under 100 BTC add " + format(added, compactBtc)
+      + " BTC to the upper-bound total. The source gives the selected output type counts only for balances of at least 1 BTC.";
     note.hidden = false;
   }
 }
@@ -999,11 +1152,11 @@ function renderEconomicRiskChart() {
   const singleKeyMode = state.economicRiskMode === "single_key";
   visual.classList.toggle("is-single-key", singleKeyMode);
   const chart = svg("svg", { viewBox: `0 0 ${width} ${height}`, role: "group",
-    "aria-label": "BTC and USD at economic risk by cracking cost per key",
+    "aria-label": "Exposed Bitcoin above each assumed cost per key",
     "aria-describedby": "economic-risk-caption" });
 
-  chart.append(svg("text", { class: "risk-axis-title", x: left, y: 16 }, "BTC at risk"),
-    svg("text", { class: "risk-axis-title", x: right, y: 16, "text-anchor": "end" }, "USD at risk"));
+  chart.append(svg("text", { class: "risk-axis-title", x: left, y: 16 }, "BTC above cutoff"),
+    svg("text", { class: "risk-axis-title", x: right, y: 16, "text-anchor": "end" }, "Value at snapshot price"));
   for (let value = 0; value <= maxBtc; value += maxBtc / 4) {
     const axisY = y(value);
     chart.append(svg("line", { class: value === 0 ? "baseline" : "gridline", x1: left, x2: right, y1: axisY, y2: axisY }),
@@ -1060,7 +1213,7 @@ function renderEconomicRiskChart() {
     const badgeX = Math.max(left + 3, cliffX - badgeWidth - 8);
     const badgeY = top + 7;
     const text = svg("text", { class: "risk-cliff-label", x: badgeX + 8, y: badgeY + 15 },
-      compact ? "50 BTC cliff" : `50 BTC cliff: ${delta}`);
+      compact ? "50 BTC cutoff" : `50.1 to 50 BTC adds ${delta}`);
     if (compact) text.append(svg("tspan", { x: badgeX + 8, dy: 12 }, delta));
     chart.append(svg("line", { class: "risk-cliff-marker", x1: Math.min(badgeX + badgeWidth, cliffX), x2: cliffX,
       y1: badgeY + badgeHeight / 2, y2: badgeY + badgeHeight / 2 }),
@@ -1157,8 +1310,8 @@ function renderHeatmap() {
   if (!exposure) return;
   const container = byId("heatmap-table");
   const wealth = state.heatmapMode === "wealth";
-  const columns = wealth ? ["BTC Tier", "Exposed %", "Hidden at Rest %", "Exposed BTC", "Exposed / Funded", "Share"]
-    : ["Script", "Mechanism", "Exposed BTC", "% of Supply", "≥1 BTC Addresses", "Risk"];
+  const columns = wealth ? ["Address balance", "Addresses with recorded exposure", "Addresses without recorded exposure", "Exposed BTC", "Exposed / estimated funded addresses", "Share of all exposed BTC"]
+    : ["Output type", "When the key becomes visible", "Exposed BTC", "Share of circulating BTC", "Exposed addresses holding at least 1 BTC"];
   const entries = wealth ? exposure.wealth_heatmap : exposure.script_heatmap;
   const rows = (entries ?? []).map((entry) => {
     if (wealth) {
@@ -1169,17 +1322,14 @@ function renderHeatmap() {
         shareCell(entry.share_of_exposed_btc_pct));
     }
     const structural = /structural/i.test(entry.mechanism) || /^(P2PK|P2TR|P2MS)$/i.test(entry.script_type);
-    const mechanism = badge(structural ? "Structural" : "Reuse", structural ? "break" : "watch");
-    mechanism.title = entry.mechanism ?? "";
-    const risk = String(entry.risk_level ?? "").toUpperCase();
-    const riskTone = { LOW: "clear", SAFE: "clear", MEDIUM: "watch", HIGH: "break", CRITICAL: "break" }[risk] ?? "";
+    const mechanism = structural ? "When funded" : ["UNKNOWN", "P2SH", "P2WSH"].includes(entry.script_type)
+      ? "Depends on the spending script" : "After a previous spend";
     const precise = number(entry.supply_pct) > 0 && number(entry.supply_pct) < .01;
-    return append(el("tr"), el("td", "mono", entry.script_type ?? missing),
-      append(el("td"), mechanism),
+    return append(el("tr"), el("td", "", scriptLabel(entry.script_type)),
+      el("td", "", mechanism),
       el("td", "num", format(entry.exposed_btc, hundredths)),
       shareCell(entry.supply_pct, precise ? decimal : hundredths),
-      el("td", "num", format(entry.ge1_addresses)),
-      append(el("td"), badge(risk || missing, riskTone)));
+      el("td", "num", format(entry.ge1_addresses)));
   });
   container.replaceChildren(rows.length
     ? dataTable("heatmap-table", wealth ? "Balance tier exposure" : "Script type exposure", columns, rows)
@@ -1188,38 +1338,49 @@ function renderHeatmap() {
 
 function renderHistorySummary(summary) {
   const ytd = number(summary.ytd_delta_exposed_pp);
-  const signedPp = Number.isFinite(ytd) ? (ytd > 0 ? "+" : "") + hundredths.format(ytd) + " pp" : missing;
-  byId("history-summary").textContent = "Exposed YTD: " + deltaBtc(summary) + " BTC (" + signedPp + ")";
+  const signedPp = Number.isFinite(ytd) ? (ytd > 0 ? "+" : "") + hundredths.format(ytd) + " percentage points" : missing;
+  const date = timestamp(summary.ytd_baseline_date);
+  const change = deltaBtc(summary) + " BTC (" + signedPp + " of supply).";
+  byId("history-summary").textContent = Number.isFinite(date)
+    ? "Since " + historyDate.format(date) + ", exposed balances changed by " + change
+    : "Exposed balances changed by " + change;
   byId("copy-citation").disabled = false;
 }
 
 function snapshotCitation(exposure) {
-  const s = exposure.global_summary;
-  const drivers = exposure.post_peak_drivers ?? snapshotDrivers;
-  return "Crypto Canary (Exposure snapshot #" + format(exposure.snapshot_block) + ", " + exposure.snapshot_utc.slice(0, 10)
-    + ", v1.2): " + percent(s.secure_pct) + " hidden at rest (protected only while unspent; spending reveals the key until PQ migration)"
-    + " (" + format(s.secure_btc, compactBtc) + " BTC), "
-    + percent(s.exposed_pct) + " Exposed (" + format(s.exposed_btc, compactBtc) + " BTC; "
-    + percent(s.exposed_reuse_pct) + " reuse, " + percent(s.exposed_structural_pct) + " structural; "
-    + deltaBtc(s) + " BTC YTD). Since the " + monthYear.format(Date.parse(drivers.peak_date ?? snapshotDrivers.peak_date))
-    + " peak of " + percent(drivers.peak_secure_pct) + " hidden at rest at block #" + format(drivers.peak_block) + ", exposed supply rose by "
-    + format(drivers.delta_exposed_btc) + " BTC against " + format(drivers.delta_supply_btc) + " BTC issued.";
+  const summary = exposure.global_summary;
+  return "Crypto Canary exposure snapshot, block " + format(exposure.snapshot_block) + ", "
+    + exposure.snapshot_utc.slice(0, 10) + ". Public keys were visible for " + format(summary.exposed_btc, hundredths)
+    + " BTC, or " + percent(summary.exposed_pct) + " of circulating BTC. Address reuse accounted for "
+    + percent(summary.exposed_reuse_pct) + " of supply and output type for " + percent(summary.exposed_structural_pct)
+    + ". https://jconorgrogan.github.io/crypto-canary/#supply-history-title";
 }
 
-let citationTimer;
-byId("copy-citation").addEventListener("click", async (event) => {
-  const control = event.currentTarget;
-  const citation = snapshotCitation(state.exposure);
+const copyTimers = new WeakMap();
+async function copyText(control, value, fallback) {
+  const original = control.dataset.copyLabel ?? control.textContent;
+  control.dataset.copyLabel = original;
   try {
-    await navigator.clipboard.writeText(citation);
+    await navigator.clipboard.writeText(value);
     control.textContent = "Copied";
-    clearTimeout(citationTimer);
-    citationTimer = setTimeout(() => { control.textContent = "Copy citation"; }, 1800);
+    clearTimeout(copyTimers.get(control));
+    copyTimers.set(control, setTimeout(() => { control.textContent = original; }, 1800));
   } catch {
-    window.prompt("Copy this snapshot citation", citation);
+    window.prompt(fallback, value);
   }
+}
+
+byId("copy-citation").addEventListener("click", (event) => {
+  copyText(event.currentTarget, snapshotCitation(state.exposure), "Copy this snapshot citation");
 });
 
+byId("tipjar-open").addEventListener("click", () => byId("tipjar-dialog").showModal());
+for (const control of document.querySelectorAll("[data-copy-address]")) {
+  control.addEventListener("click", () =>
+    copyText(control, byId(control.dataset.copyAddress).textContent, "Copy this public receiving address"));
+}
+
+const historyDate = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
 const historyMonth = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", year: "2-digit" });
 
 function renderHistory() {
@@ -1230,8 +1391,8 @@ function renderHistory() {
   const legend = byId("history-legend");
   const zoom = state.historyMode === "zoom";
   const series = state.historyMode === "mechanisms"
-    ? [["reuse", "Address Reuse"], ["structural", "Structural"]]
-    : [["secure", "Hidden at rest"], ["exposed", "Exposed"]];
+    ? [["reuse", "Visible after reuse"], ["structural", "Visible when funded"]]
+    : [["secure", "No exposure recorded"], ["exposed", "Visible on-chain"]];
   const checkpoints = (state.exposure.history ?? [])
     .map((entry) => ({ ...entry, date: Date.parse(entry.date_est) }))
     .filter((entry) => Number.isFinite(entry.date)
@@ -1241,7 +1402,7 @@ function renderHistory() {
   legend.replaceChildren();
   readout.hidden = !checkpoints.length;
   if (!checkpoints.length) {
-    container.replaceChildren(el("p", "empty", "No historical checkpoints for this view"));
+    container.replaceChildren(el("p", "empty", "No snapshots in this date range"));
     return;
   }
   const first = checkpoints[0];
@@ -1253,7 +1414,7 @@ function renderHistory() {
   const compact = width < 510;
   const left = 43;
   const endLabelSpace = state.historyMode === "mechanisms" ? 124 : 148;
-  const right = width - endLabelSpace - (security && !compact ? 65 : 0);
+  const right = compact ? width - 16 : width - endLabelSpace - (security ? 65 : 0);
   const top = 27;
   const bottom = 210;
   const x = (entry) => left + (right - left) * (entry.date - first.date) / (last.date - first.date || 1);
@@ -1344,10 +1505,12 @@ function renderHistory() {
   for (const { key, name, value, endY, labelY } of endpoints) {
     const reversed = peak && key === "secure";
     const color = reversed ? "reversal" : key;
+    chart.append(svg("circle", { class: "endpoint " + color, cx: right, cy: endY, r: 3.2 }));
+    if (compact) continue;
     const change = reversed ? " (" + (value - peak.secure_pct).toFixed(2) + " pp)" : "";
     const text = svg("text", { class: "end-label " + color, x: right + 7, y: labelY + 4 }, value.toFixed(1) + "% " + name);
-    if (change) text.append(svg("tspan", compact ? { x: right + 7, dy: 14 } : {}, change));
-    chart.append(svg("circle", { class: "endpoint " + color, cx: right, cy: endY, r: 3.2 }), text);
+    if (change) text.append(svg("tspan", {}, change));
+    chart.append(text);
   }
   if (peak) {
     const px = x(peak);
@@ -1364,8 +1527,8 @@ function renderHistory() {
   const crosshair = svg("line", { class: "history-crosshair", y1: top, y2: bottom });
   const dots = series.map(([key]) => svg("circle", { class: "history-point " + key, r: 3 }));
   const target = svg("rect", { class: "history-target", x: left, y: top, width: right - left, height: bottom - top,
-    tabindex: 0, role: "slider", "aria-label": "Historical checkpoint", "aria-valuemin": 1, "aria-valuemax": checkpoints.length });
-  target.append(svg("title", {}, "Click to pin or unpin a checkpoint. Use arrow keys to scrub."));
+    tabindex: 0, role: "slider", "aria-label": "Select a snapshot", "aria-valuemin": 1, "aria-valuemax": checkpoints.length });
+  target.append(svg("title", {}, "Use the arrow keys to select a snapshot. Press Enter to keep it selected."));
   chart.append(crosshair, ...dots, target);
   const fields = ["Checkpoint", ...series.map(([, name]) => name), "Exposed BTC", "Exposed addresses"];
   const cells = fields.map(() => el("dd", "mono"));
@@ -1487,16 +1650,16 @@ function pulseWithUnit(value, formatter, unit) {
 }
 
 function pulseTrips(value) {
-  return pulseWithUnit(value, whole, number(value) === 1 ? "recorded canary signal" : "recorded canary signals");
+  return pulseWithUnit(value, whole, number(value) === 1 ? "recorded Tier 6 break alert" : "recorded Tier 6 break alerts");
 }
 
-function pulseBlockDetail(block, totalBreaks, networkOnly) {
+function pulseBlockDetail(block, canaryChecked) {
   const height = "#" + format(block.height);
   const time = timestamp(block.timestamp);
   const utcTime = Number.isFinite(time) ? pulseTime.format(time) + " UTC" : block.time_utc ?? missing;
-  const details = [height, utcTime, "TXs " + format(block.tx_count), "Size " + pulseWithUnit(block.size_mb, hundredths, "MB"),
+  const details = [height, utcTime, format(block.tx_count) + " transactions", "Size " + pulseWithUnit(block.size_mb, hundredths, "MB"),
     "Median fee " + pulseWithUnit(block.median_fee_sat_vb, hundredths, "sat/vB")];
-  if (!networkOnly) details.push(pulseTrips(block.canary_breaks ?? (number(totalBreaks) === 0 ? 0 : null)));
+  details.push(canaryChecked ? pulseTrips(block.canary_breaks) : "Canary activity unchecked");
   return details;
 }
 
@@ -1508,21 +1671,21 @@ function pulseWeeklySummary(windowData, weeks, selected) {
   return [
     pulseStat(selected ? "Selected week" : "Window", pulseRange(
       selected?.start ?? weeks[0].start, selected?.end ?? weeks.at(-1).end)),
-    pulseStat("Net exposed", pulseWithUnit(exposed, pulseWhole, "BTC")),
-    pulseStat("Hidden-at-rest change", pulseWithUnit(secure, pulsePp, "pp")),
-    pulseStat("Weeks rising", format(rising) + " / " + format(count))
+    pulseStat("Change in exposed BTC", pulseWithUnit(exposed, pulseWhole, "BTC")),
+    pulseStat("Change in share with no recorded exposure", pulseWithUnit(secure, pulsePp, "percentage points")),
+    pulseStat("Intervals with an increase", format(rising) + " / " + format(count))
   ];
 }
 
 function pulseBlockSummary(windowData, blocks, totalBreaks) {
   const live = windowData.source === "mempool.space";
   const verified = windowData.source === "audit_snapshot";
-  const sourceLabel = live ? "Live via mempool.space" : verified ? "Verified audit blocks" : "Source unavailable";
+  const sourceLabel = live ? "Live via mempool.space" : verified ? "Blocks from the Dec 4 audit" : "Source unavailable";
   return [
     pulseStat("Source", badge(sourceLabel, live ? "clear" : "")),
-    pulseStat("Tip height", "#" + format(windowData.tip_height ?? blocks.at(-1).height)),
-    pulseStat("Window transactions", pulseWithUnit(windowData.total_txs, whole, "TXs")),
-    pulseStat("Canary signals", staticMode && live ? "No live canary feed" : pulseTrips(totalBreaks))
+    pulseStat("Latest block shown", "#" + format(windowData.tip_height ?? blocks.at(-1).height)),
+    pulseStat("Transactions in these blocks", format(windowData.total_txs)),
+    pulseStat("Canary activity", live && !staticMode ? pulseTrips(totalBreaks) : "Unchecked for these blocks")
   ];
 }
 
@@ -1534,13 +1697,14 @@ function renderPulseStatus() {
   status.hidden = !status.textContent;
 }
 
-async function loadPulse() {
+async function loadPulse(live = false) {
+  if (live) await pulseSnapshotRequest;
   if (pulseLoading) return;
   pulseLoading = true;
   pulseError = "";
   renderPulseStatus();
   try {
-    state.pulse = await api("/api/recent-pulse");
+    state.pulse = await api("/api/recent-pulse?live=" + (live ? "1" : "0"));
     renderPulse();
   } catch {
     pulseError = state.pulse ? "Refresh unavailable. Showing previously loaded activity." : "Recent activity unavailable.";
@@ -1614,7 +1778,7 @@ function renderPulse() {
     targets[next]?.classList.add("is-active");
     active = next;
     if (hours) {
-      detail.replaceChildren(...pulseBlockDetail(items[active] ?? items.at(-1), totalBreaks, staticMode && windowData.live)
+      detail.replaceChildren(...pulseBlockDetail(items[active] ?? items.at(-1), !staticMode && windowData.live)
         .map((part) => el("span", "", part)));
     } else {
       summary.replaceChildren(...pulseWeeklySummary(windowData, items, items[active]));
@@ -1630,11 +1794,11 @@ function renderPulse() {
     const height = Math.max(1, Math.abs(baseline - position));
     const center = left + slot * (index + .5);
     const barWidth = Math.min(hours ? 35 : 64, slot * (hours ? .65 : .58));
-    const fill = hours ? (number(entry.canary_breaks) > 0 ? "var(--red-bar)" : "var(--green)")
+    const fill = hours ? (number(entry.canary_breaks) > 0 ? "var(--red-bar)" : "var(--strong)")
       : isBelow ? "var(--green)" : value > 30000 ? "var(--red-bar)" : value > 0 ? "var(--amber-bar)" : "var(--strong)";
-    const description = hours ? pulseBlockDetail(entry, totalBreaks, staticMode && windowData.live).join(" · ")
+    const description = hours ? pulseBlockDetail(entry, !staticMode && windowData.live).join(" · ")
       : [pulseRange(entry.start, entry.end), pulseWithUnit(value, pulseWhole, "BTC"),
-        "Hidden-at-rest change " + pulseWithUnit(entry.delta_secure_pp, pulsePp, "pp")].join(" · ");
+        "Change in share with no recorded exposure " + pulseWithUnit(entry.delta_secure_pp, pulsePp, "percentage points")].join(" · ");
     const target = svg("g", { class: "pulse-target", role: "img", tabindex: 0, "data-pulse-index": index, "aria-label": description });
     const barTop = isBelow ? baseline : Math.min(position, baseline - 1);
     target.append(svg("rect", { class: "pulse-slot", x: left + slot * index + 1, y: 2, width: slot - 2, height: 172 }),
@@ -1697,7 +1861,7 @@ async function searchLookup(form) {
     }
     const matches = (payload.matches ?? []).filter(canShowRecord);
     if (!matches.length) {
-      lookupStatus(staticMode ? "No matches in the notable-address snapshot." : "No matching records in the exposed or lost address registries for this search.");
+      lookupStatus(staticMode ? "No match in published snapshot sample." : "No public registry match for this search.");
       return;
     }
     const rows = matches.map((item) => {
@@ -1708,13 +1872,13 @@ async function searchLookup(form) {
       const amount = el("td", "num", balance === missing ? dollars : balance);
       if (balance !== missing && dollars !== missing) amount.append(el("span", "subline mono", dollars));
       return append(el("tr"), el("td", "mono", item.address ?? missing), el("td", "mono", chain),
-        el("td", "mono", tier || missing), el("td", "", item.label ?? missing), el("td", "", item.script_type ?? item.type ?? missing),
+        el("td", "mono", tier || missing), el("td", "", item.label ?? missing), el("td", "", scriptLabel(item.script_type ?? item.type)),
         amount, el("td", "", exposureLabel(item.exposure_class ?? item.exposure)),
-        append(el("td"), badge(label(item.status), tone(item.status))));
+        append(el("td"), badge(registryStatuses[item.status] ?? missing, tone(item.status))));
     });
     const results = byId("lookup-results");
     results.replaceChildren(dataTable("lookup-table", "Address lookup results",
-      ["Address", "Chain", "Tier / Subtier", "Label", "Script / Type", "Balance", "Exposure", "Status"], rows));
+      ["Address", "Chain", "Group / subgroup", "Label", "Address or output type", "Balance", "Exposure", "Status"], rows));
     results.hidden = false;
     lookupStatus(format(matches.length) + (matches.length === 1 ? " match shown" : " matches shown"));
   } catch {
@@ -1725,8 +1889,8 @@ async function searchLookup(form) {
 function renderControlDial(value) {
   const current = number(value);
   const available = Number.isFinite(current) && current >= 0;
-  const band = !available ? "Ratio unavailable" : current < 0.5 ? "Below normal"
-    : current < 2 ? "Normal band" : current < 3 ? "Watch band" : "Anomaly band";
+  const band = !available ? "Ratio unavailable" : current < 0.5 ? "Below example range"
+    : current < 2 ? "Within example range" : current < 3 ? "Watch range" : "Elevated range";
   const reading = available ? ratio(current) : missing;
   const dial = svg("svg", { viewBox: "0 0 280 178", role: "img", "aria-label": "Control index: " + reading + ", " + band });
   const cx = 140;
@@ -1771,9 +1935,9 @@ function renderControl() {
   methodology.hidden = !control.methodology;
   methodology.querySelector("p").replaceChildren(numeralText(el("span"), control.methodology ?? ""));
   byId("control-current").textContent = ratio(control.current_ratio ?? series.at(-1)?.ratio);
-  byId("control-series-key").textContent = control.status === "REFERENCE_BASELINE" ? "Reference baseline" : "Observed ratio";
+  byId("control-series-key").textContent = control.status === "REFERENCE_BASELINE" ? "Illustrative baseline" : "Observed ratio";
   if (!series.length) {
-    container.replaceChildren(el("p", "empty", "No quarterly observations"));
+    container.replaceChildren(el("p", "empty", "Quarterly comparison unavailable"));
     return;
   }
   const width = container.clientWidth - 20;
@@ -1815,9 +1979,10 @@ function renderControl() {
     const point = svg("circle", { class: "point", cx: x(i), cy: y(item.ratio), r: 4, tabindex: 0, "aria-label": description });
     point.append(svg("title", {}, description));
     const show = () => {
-      const exposed = format(item.exposed_rate_bps, decimal);
-      const hidden = format(item.hidden_rate_bps, decimal);
-      tooltip.textContent = description + (exposed !== missing && hidden !== missing ? " · E " + exposed + " / H " + hidden + " bps" : "");
+      const exposed = percent(number(item.exposed_rate_bps) / 100, decimal);
+      const hidden = percent(number(item.hidden_rate_bps) / 100, decimal);
+      tooltip.textContent = description + (exposed !== missing && hidden !== missing
+        ? ". Exposed coins moved at " + exposed + ". Coins with hidden keys moved at " + hidden + "." : "");
       tooltip.hidden = false;
     };
     const hide = () => { tooltip.hidden = true; };
@@ -1849,17 +2014,17 @@ async function loadPuzzles() {
     const size = years > 0 ? 8 + 92 * (Math.log10(years) - min) / (max - min || 1) : 0;
     const bar = svg("svg", { viewBox: "0 0 100 5", preserveAspectRatio: "none", "aria-hidden": "true" });
     bar.append(svg("rect", { class: "track", width: 100, height: 5 }), svg("rect", { class: "bar", width: size, height: 5 }));
-    const title = append(el("td"), el("span", "mono", "#" + format(item.number)), badge(item.status ?? missing, tone(item.status)));
+    const title = append(el("td"), el("span", "mono", "#" + format(item.number)), badge(item.status === "SOLVED" ? "Reported solved" : "No solve recorded in snapshot", tone(item.status)));
     const row = append(el("tr"),
       title,
       append(el("td"), append(el("span", "difficulty mono"), bar, format(item.bits) + " bit")),
       el("td", "num", scientific(years)),
       el("td", "num", scientific(item.est_gpu_cost_usd, true)),
-      el("td", "num", format(item.bounty_btc, decimal) + " BTC"));
+      el("td", "num", item.bounty_btc == null ? "Unknown" : format(item.bounty_btc, decimal) + " BTC"));
     if (item.signal_note) row.title = item.signal_note;
     return row;
   });
-  byId("puzzle-rows").replaceChildren(...(rows.length ? rows : [emptyRow(5, "No puzzle records")]));
+  byId("puzzle-rows").replaceChildren(...(rows.length ? rows : [emptyRow(5, "No puzzles in this snapshot")]));
 }
 
 function setMessage(text, error = false) {
@@ -1966,8 +2131,9 @@ function announceEvent(event) {
   const amount = eventAmount(event);
   const movement = "Tier " + (event.tier ?? missing) + (amount === missing ? "" : " · " + amount);
   const risk = number(event.p_break);
-  const text = hasVerdict(event) && Number.isFinite(risk) ? movement + " · Key-break estimate " + probability(risk) : movement;
-  toast(hasVerdict(event) ? label(event.verdict) : "Movement reported", text, tone(event.severity ?? event.verdict));
+  const text = hasVerdict(event) && Number.isFinite(risk) ? movement + " · Rule score " + ruleScore(risk) : movement;
+  const prefix = event.is_simulated || event.simulated ? "Simulation: " : "";
+  toast(prefix + (hasVerdict(event) ? verdictLabel(event.verdict) : "Movement reported"), text, tone(event.severity ?? event.verdict));
 }
 
 function receiveEvent(event) {
@@ -1987,30 +2153,30 @@ function scheduleStatus() {
 function announceTest(message) {
   if (Date.now() - testToastAt < 3000) return;
   testToastAt = Date.now();
-  toast("Test push", typeof message === "string" ? message : "Test alert received");
+  toast("A dashboard test event was broadcast", typeof message === "string" ? message : "Test notification");
 }
 
 function connectStream() {
   if (staticMode) {
-    connection("Static mirror", "live");
+    connection("Snapshot site", "snapshot");
     return;
   }
   state.stream?.close();
-  connection("Connecting", "pending");
+  connection("Connecting event feed", "pending");
   if (!window.EventSource) {
-    connection("SSE unavailable", "offline");
+    connection("Live event feed unavailable", "offline");
     return;
   }
   const stream = new EventSource("/api/stream");
   state.stream = stream;
   stream.onopen = () => {
     if (state.stream !== stream) return;
-    connection("SSE live", "live");
+    connection("Event feed connected", "live");
     loadEvents().catch(() => {});
   };
   stream.onerror = () => {
     if (state.stream !== stream) return;
-    connection(stream.readyState === EventSource.CLOSED ? "SSE offline" : "Reconnecting", stream.readyState === EventSource.CLOSED ? "offline" : "pending");
+    connection(stream.readyState === EventSource.CLOSED ? "Event feed offline" : "Reconnecting event feed", stream.readyState === EventSource.CLOSED ? "offline" : "pending");
   };
   function read(frame) {
     if (state.stream !== stream) return null;
@@ -2134,9 +2300,9 @@ function waitForWorker(registration) {
 
 async function updatePush(enabled) {
   if (enabled) {
-    const accepted = window.confirm("Share this browser’s push endpoint and encryption keys with Crypto Canary and use your browser’s push provider to deliver alert notifications?");
+    const accepted = window.confirm("Share this browser’s notification address and notification keys with Crypto Canary? Crypto Canary will use your browser’s notification provider to deliver alerts.");
     if (!accepted) return null;
-    if (await Notification.requestPermission() !== "granted") throw new Error("Browser notification permission was not granted.");
+    if (await Notification.requestPermission() !== "granted") throw new Error("Allow notifications in this site’s browser settings.");
     const { public_key: publicKey } = await api("/api/push/vapid-public-key");
     const registration = await waitForWorker(await navigator.serviceWorker.register("/sw.js", { scope: "/" }));
     const existing = await registration.pushManager.getSubscription();
@@ -2167,14 +2333,15 @@ async function updatePush(enabled) {
 }
 
 const walletVerdicts = new Map([
-  ["SAFE_AT_REST", ["Hidden at rest", "clear"]],
-  ["EXPOSED_REUSE", ["Exposed by reuse", "watch"]],
-  ["EXPOSED_INDEXED", ["Registry records exposure", "watch"]],
-  ["EXPOSED_STRUCTURAL", ["Structurally exposed", "break"]],
-  ["EMPTY_DO_NOT_REUSE", ["Empty · do not reuse", ""]],
-  ["CONTRACT_CHECK_SIGNERS", ["Smart contract", "info"]],
-  ["UNKNOWN_OFFLINE", ["Format valid", ""]]
+  ["SAFE_AT_REST", ""],
+  ["EXPOSED_REUSE", "watch"],
+  ["EXPOSED_INDEXED", "watch"],
+  ["EXPOSED_STRUCTURAL", "watch"],
+  ["EMPTY_DO_NOT_REUSE", ""],
+  ["CONTRACT_CHECK_SIGNERS", "info"],
+  ["UNKNOWN_OFFLINE", ""]
 ]);
+const scriptHash = (scriptType) => scriptType === "P2SH" || scriptType === "P2WSH";
 const walletSamples = new Map([
   ["eth-hidden", "0x2B6eD29A95753C3Ad948348e3e7b1A251080Ffb9"],
   ["btc-reused", "34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo"],
@@ -2221,23 +2388,62 @@ function resetWalletCheck(clearAddress = false) {
   byId("wallet-footer").hidden = !walletInput.value;
 }
 
+function walletHeadline(result) {
+  const eth = result.chain === "ETH";
+  switch (result.safety_status) {
+    case "SAFE_AT_REST": return eth ? "No outgoing transactions recorded" : "No previous spend found at this address";
+    case "EXPOSED_REUSE": return eth ? "Public key revealed in a previous send" : scriptHash(result.script_type)
+      ? "Previous spend found" : "Public key revealed in a previous spend";
+    case "EXPOSED_INDEXED": return "Key exposure listed in the registry";
+    case "EXPOSED_STRUCTURAL": return result.live_checked
+      ? "Taproot output key visible on-chain" : "Taproot address recognized. Funding history unchecked.";
+    case "EMPTY_DO_NOT_REUSE": {
+      if (eth) return "Zero ETH balance · other assets unchecked";
+      if (result.outgoing_count > 0) return "Previously spent · zero BTC balance";
+      return result.funded_count > 0 ? "Previously funded · zero BTC balance" : "Empty · never funded";
+    }
+    case "CONTRACT_CHECK_SIGNERS": return "Code found at this address";
+    default: return "Address format recognized";
+  }
+}
+
+function walletEvidence(result) {
+  if (result.registry_unavailable && !result.live_checked) return "Registry unavailable. Only the address format was checked.";
+  if (result.safety_status === "EXPOSED_INDEXED" && result.live_checked && (result.nonce ?? result.outgoing_count) === 0) {
+    return "The registry records key exposure. The provider reports no outgoing activity.";
+  }
+  if (result.live_checked && scriptHash(result.script_type) && result.outgoing_count > 0) {
+    const recorded = result.safety_status === "EXPOSED_INDEXED" ? "The registry records key exposure. " : "";
+    return recorded + "The spend revealed a script. Individual keys were not checked by the provider.";
+  }
+  if (result.safety_status === "EXPOSED_STRUCTURAL" && !result.live_checked) {
+    return "A funded Taproot output includes its public key.";
+  }
+  return result.why_summary ?? "";
+}
+
 function renderWalletCheck(result, address) {
-  const [verdict, style] = walletVerdicts.get(result.safety_status);
+  const verdict = walletHeadline(result);
+  const style = result.live_checked || result.safety_status === "EXPOSED_INDEXED"
+    ? walletVerdicts.get(result.safety_status) : "";
   const chain = result.chain;
   const balance = chain === "BTC" ? result.balance_btc : result.balance_eth_exact ?? result.balance_eth;
   const displayBalance = balance == null ? null : balance + " " + chain;
-  const keyStatus = result.is_contract ? "Review signers" : result.pubkey_exposed === true ? "Exposed" :
-    result.pubkey_exposed === false ? "No exposure identified" : null;
+  const keyStatus = result.is_contract ? "Signer exposure unchecked" : result.pubkey_exposed === true
+    ? "Exposure recorded" : result.pubkey_exposed === false ? "No exposure found in this check" : "Unchecked";
   const registrySource = result.live_source === "local_index_only";
   const localOnly = registrySource && result.live_lookup_requires_approval;
+  const registryName = staticMode ? "Downloaded registry snapshot" : "Crypto Canary registry";
   let source = result.live_source;
-  if (registrySource) source = localOnly ? "Local registry" : "Local registry · live provider unavailable";
-  const unchecked = localOnly ? "Not queried" : "Unavailable";
-  const fields = [["Chain", chain], ["Script type", result.script_type],
-    [chain === "ETH" ? "Native ETH balance" : "Balance", displayBalance]];
-  fields.push(chain === "ETH" ? ["Nonce", result.nonce] : ["Prior spends", result.outgoing_count]);
-  fields.push(["Public key", keyStatus ?? "Unverified"]);
-  if (staticMode && result.canary_match) {
+  if (registrySource) source = (result.registry_unavailable ? "Registry unavailable" : registryName)
+    + (localOnly ? " · Live lookup off" : " · Provider unavailable");
+  const unchecked = localOnly ? "Live lookup off" : "Unavailable";
+  const fields = [["Chain", chain], ["Address or account type", result.script_type ? scriptLabel(result.script_type) : null],
+    [chain === "ETH" ? "ETH balance, excluding tokens" : "BTC balance", displayBalance]];
+  fields.push(chain === "ETH" ? ["Account transaction counter (nonce)", result.nonce_exact ?? result.nonce]
+    : ["Spent Bitcoin outputs, including pending spends", result.outgoing_count]);
+  fields.push(["Public key", keyStatus]);
+  if (result.canary_match) {
     const match = result.canary_match;
     fields.push(["Registry match", (match.label || "Watched address") + " · Tier " + (match.subtier || match.tier)]);
   }
@@ -2245,30 +2451,15 @@ function renderWalletCheck(result, address) {
     append(el("div"), el("dt", "", name), el("dd", "", value ?? unchecked))));
   const header = append(el("div", "wallet-verdict"), badge(verdict, style), el("span", "wallet-source", source));
   if (result.live_lookup_requires_approval) {
-    header.append(button("Check via " + walletProvider(chain), () => checkWalletAddress(address, true)));
+    header.append(button("Check via " + walletProvider(chain), () => {
+      if (approveWalletLookup(chain, true)) checkWalletAddress(address, true);
+    }));
   }
   const summary = append(el("section"), el("h3", "", "Summary"), telemetry);
-  const freshAddress = chain === "ETH" ? "Use a fresh address for ETH deposits." : "Use a fresh receiving address for BTC.";
-  const nextSteps = {
-    SAFE_AT_REST: [
-      chain === "ETH"
-        ? "The key stays hidden while the account has no outgoing transactions. A signed send allows the public key to be recovered from the mempool."
-        : "The key stays hidden while the output is unspent. Spending reveals the public key in the mempool.",
-      "Migrate funds to post-quantum signatures once available, before fast key breaks are possible.",
-      chain === "ETH" ? "Use a separate account for outgoing transactions." : freshAddress
-    ],
-    EXPOSED_REUSE: [freshAddress, "Verify the destination on your device before signing."],
-    EXPOSED_INDEXED: [freshAddress, "Review the address history in your wallet."],
-    EXPOSED_STRUCTURAL: ["For a hash-protected output, use a fresh single-sig bc1q address."],
-    EMPTY_DO_NOT_REUSE: chain === "ETH" ? [freshAddress, "Check token balances before retiring the address."] : [freshAddress],
-    CONTRACT_CHECK_SIGNERS: ["Review signer addresses and the signing threshold.", "Check recovery and upgrade permissions."],
-    UNKNOWN_OFFLINE: ["Check balance and outgoing activity in your wallet or node."]
-  };
-  const options = append(el("ul"), ...nextSteps[result.safety_status].map((step) => el("li", "", step)));
-  const body = append(el("div", "wallet-diagnostics"), summary,
-    append(el("section", "wallet-options"), el("h3", "", "Next steps"), options));
+  const evidence = walletEvidence(result);
+  if (evidence) summary.append(el("p", "wallet-status", evidence));
   const container = byId("wallet-result");
-  container.replaceChildren(header, body);
+  container.replaceChildren(header, append(el("div", "wallet-diagnostics"), summary));
   const notices = byId("wallet-notices");
   notices.textContent = walletScamWarning;
   notices.hidden = false;
@@ -2291,11 +2482,11 @@ async function staticBtcWallet(address, scriptType, signal) {
   const [funded, outgoing, fundedSats, spentSats] = totals;
   if (outgoing > funded || spentSats > fundedSats) throw new Error("Inconsistent Bitcoin output statistics");
   const balance = (fundedSats - spentSats) / 1e8;
-  const exposed = outgoing > 0 || (scriptType === "P2TR" && funded > 0);
+  const taproot = scriptType === "P2TR";
+  const exposed = taproot ? funded > 0 : outgoing > 0 && scriptHash(scriptType) ? null : outgoing > 0;
   let status = "SAFE_AT_REST";
-  if (balance === 0 && outgoing > 0) status = "EMPTY_DO_NOT_REUSE";
-  else if (funded > 0 && scriptType === "P2TR") status = "EXPOSED_STRUCTURAL";
-  else if (funded > 0 && outgoing > 0) status = "EXPOSED_REUSE";
+  if (taproot) status = balance > 0 ? "EXPOSED_STRUCTURAL" : "EMPTY_DO_NOT_REUSE";
+  else if (outgoing > 0) status = balance > 0 ? "EXPOSED_REUSE" : "EMPTY_DO_NOT_REUSE";
   return { script_type: scriptType, balance_btc: balance, outgoing_count: outgoing, funded_count: funded,
     safety_status: status, pubkey_exposed: exposed };
 }
@@ -2332,17 +2523,24 @@ async function staticWalletCheck(address, shape, live, signal) {
   const { chain, script_type: scriptType } = shape;
   const normalize = (value) => chain === "ETH" || /^bc1/i.test(value) ? value.toLowerCase() : value;
   const normalized = normalize(address);
-  const rows = await staticNotableIndex().catch(() => []);
-  const match = rows.find((item) => item.chain === chain && normalize(item.address) === normalized);
+  const rows = await staticNotableIndex().catch(() => null);
+  const match = rows?.find((item) => item.chain === chain && normalize(item.address) === normalized);
   const exposed = match?.exposure_class?.startsWith("EXPOSED") ?? false;
   const local = {
     chain, script_type: scriptType ?? match?.script_type, ...(match ? { canary_match: match } : {}),
-    safety_status: exposed ? "EXPOSED_INDEXED" : "UNKNOWN_OFFLINE", pubkey_exposed: exposed ? true : null,
+    safety_status: exposed ? "EXPOSED_INDEXED" : scriptType === "P2TR" ? "EXPOSED_STRUCTURAL" : "UNKNOWN_OFFLINE",
+    pubkey_exposed: exposed ? true : null, registry_unavailable: rows === null,
     live_checked: false, live_source: "local_index_only", live_lookup_requires_approval: !live
   };
   if (!live || signal.aborted) return local;
   try {
     const details = chain === "BTC" ? await staticBtcWallet(normalized, scriptType, signal) : await staticEthWallet(normalized, signal);
+    if (exposed && details.pubkey_exposed !== true &&
+        ["SAFE_AT_REST", "EXPOSED_REUSE", "EMPTY_DO_NOT_REUSE"].includes(details.safety_status)) {
+      details.pubkey_exposed = true;
+      if (scriptType === "P2TR") details.why_summary = "The provider reports no funding. The registry records key exposure.";
+      else details.safety_status = "EXPOSED_INDEXED";
+    }
     return { ...local, ...details, live_checked: true, live_source: walletProvider(chain) + " (direct)" };
   } catch {
     return local;
@@ -2388,7 +2586,7 @@ async function checkWalletAddress(address, live) {
   renderWalletCheck(result ?? {
     ...shape,
     safety_status: "UNKNOWN_OFFLINE",
-    live_source: "Local format check"
+    live_source: "Crypto Canary registry unavailable", registry_unavailable: true
   }, address);
 }
 
@@ -2403,6 +2601,14 @@ function btcWalletReader() {
   return null;
 }
 
+function approveWalletLookup(chain, live) {
+  if (!live) return staticMode || window.confirm("Send this public address to Crypto Canary to search its registry?");
+  const provider = walletProvider(chain);
+  const message = staticMode ? "Send this public address directly to "
+    : "Send this public address to Crypto Canary to search its registry and forward it to ";
+  return window.confirm(message + provider + " to check the balance and transaction activity?");
+}
+
 async function connectWallet(chain) {
   const ethereum = window.ethereum;
   const read = chain === "BTC" ? btcWalletReader() : typeof ethereum?.request === "function"
@@ -2410,8 +2616,8 @@ async function connectWallet(chain) {
   resetWalletCheck();
   if (!read) {
     walletStatus(chain === "ETH"
-      ? "No browser ETH wallet detected. Paste your public 0x address instead."
-      : "No browser BTC wallet detected (UniSat, Leather, Xverse). Paste your public bc1q/bc1p/1/3 address instead.");
+      ? "No supported Ethereum wallet found in this browser. Paste your public Ethereum address."
+      : "No supported Bitcoin wallet found in this browser. Paste your public Bitcoin address.");
     return;
   }
 
@@ -2438,8 +2644,7 @@ async function connectWallet(chain) {
     return;
   }
   const live = byId("wallet-live").checked;
-  const destination = staticMode ? walletProvider(chain) : live ? "Crypto Canary and " + walletProvider(chain) : "Crypto Canary only";
-  if ((!staticMode || live) && !window.confirm(`Send this public ${chain} address to ${destination} to check its balance and exposure?\n\n${address}`)) {
+  if (!approveWalletLookup(chain, live)) {
     walletStatus("Address sharing cancelled. You can paste a public address instead.");
     return;
   }
@@ -2472,18 +2677,21 @@ bindModes(byId("history-modes"), (mode) => {
   renderHistory();
 });
 
+let requestedLivePulse = false;
 bindModes(byId("pulse-modes"), (mode) => {
   state.pulseMode = mode;
   byId("pulse-chart").scrollLeft = 0;
   renderPulse();
+  if (mode === "hours" && !requestedLivePulse) {
+    requestedLivePulse = true;
+    loadPulse(true);
+  }
 });
-byId("pulse-refresh").addEventListener("click", () => {
-  if (state.pulseMode === "hours") loadPulse();
-});
+byId("pulse-refresh").addEventListener("click", () => loadPulse(true));
 
 const viewTabs = Array.from(byId("view-tabs").querySelectorAll('[role="tab"]'));
 
-function switchTab(name) {
+function switchTab(name, updateHistory = true) {
   const selected = viewTabs.find((tab) => tab.getAttribute("aria-controls") === name);
   if (!selected) return;
   for (const tab of viewTabs) {
@@ -2492,7 +2700,7 @@ function switchTab(name) {
     tab.setAttribute("aria-selected", String(active));
     tab.tabIndex = active ? 0 : -1;
   }
-  if (location.hash !== "#" + name) history.pushState(null, "", "#" + name);
+  if (updateHistory && location.hash !== "#" + name) history.pushState(null, "", "#" + name);
   if (name === "overview") {
     renderHistory();
     renderEconomicRiskChart();
@@ -2505,8 +2713,7 @@ function routeHash() {
   const target = byId(location.hash.slice(1));
   const panel = target?.closest('[role="tabpanel"]');
   const name = panel?.id ?? "overview";
-  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
-  switchTab(name);
+  switchTab(name, false);
   if (panel && target !== panel) {
     target.focus({ preventScroll: true });
     target.scrollIntoView();
@@ -2539,7 +2746,14 @@ for (const link of document.querySelectorAll('a[href="#canaries"]')) {
   });
 }
 
+const topbar = document.querySelector(".topbar");
+function updateTopbarOffset() {
+  document.documentElement.style.setProperty("--topbar-offset", (topbar.offsetHeight + 8) + "px");
+}
+
+updateTopbarOffset();
 if (window.ResizeObserver) {
+  new ResizeObserver(updateTopbarOffset).observe(topbar);
   const renderers = new Map([
     [byId("supply-history"), renderHistory],
     [byId("economic-risk-chart"), renderEconomicRiskChart],
@@ -2556,6 +2770,7 @@ if (window.ResizeObserver) {
   });
   for (const container of renderers.keys()) resize.observe(container);
 } else {
+  window.addEventListener("resize", updateTopbarOffset);
   window.addEventListener("resize", renderPulse);
   window.addEventListener("resize", renderEconomicRiskChart);
 }
@@ -2670,7 +2885,8 @@ bind("test-push", async () => {
   if (state.browserPush || state.pushDevicesCount > 0) destinations.push("your registered browser push providers");
   if (state.alertSettings?.webhook_url) destinations.push(state.alertSettings.webhook_url);
   if (state.alertSettings?.ntfy_topic) destinations.push("ntfy.sh/" + state.alertSettings.ntfy_topic);
-  if (!window.confirm("Send a test notification to " + destinations.join(", ") + " to verify delivery?")) return;
+  const delivery = destinations.length ? " and send a test notification to " + destinations.join(", ") : "";
+  if (!window.confirm("Broadcast a test event to connected dashboards" + delivery + "?")) return;
   const result = await api("/api/push/test", "POST", {});
   const deliveries = result.delivery_results;
   if (Array.isArray(deliveries)) {
@@ -2685,7 +2901,7 @@ bind("test-push", async () => {
       return;
     }
   }
-  setMessage("Test alert sent.");
+  setMessage("The notification service accepted the test alert.");
 });
 
 byId("enable-push").addEventListener("change", async (event) => {
@@ -2708,28 +2924,31 @@ byId("enable-push").addEventListener("change", async (event) => {
   }
 });
 
+function showSupplyUnavailable() {
+  for (const id of ["metric-btc-exposed", "metric-exposed-split"]) {
+    if (byId(id).textContent === "Loading supply snapshot…") byId(id).textContent = "Supply snapshot unavailable";
+  }
+}
+
 function refreshEvents() {
   return loadEvents().catch(() => {
-    if (!state.events.size) byId("feed-rows").replaceChildren(emptyRow(7, "Feed unavailable"));
+    if (!state.events.size) byId("feed-rows").replaceChildren(emptyRow(7, "Transaction reviews could not be loaded"));
   });
 }
 
 routeHash();
-renderDrivers(snapshotDrivers);
 connectStream();
 refreshEvents();
-loadStatus().catch(() => {
-  if (state.summary) return;
-  renderConfidence(null);
-  byId("registry-rows").replaceChildren(emptyRow(7, "Registry unavailable"));
-});
+loadStatus();
 if (staticMode) {
   byId("static-alerts-notice").hidden = false;
   for (const control of byId("alerts-dialog").querySelectorAll("input, select, .push-actions button, [type=submit]")) {
     control.disabled = true;
   }
-  byId("wallet-recipient").textContent = "Registry check in this browser. A live check sends the public address directly to the selected provider.";
+  byId("wallet-recipient").textContent = "Registry search runs in this browser. A live check sends the public address directly to the named provider.";
   byId("lookup-notice").textContent = "Search runs in this browser against the notable-address snapshot.";
+  byId("simulate").querySelector("[type=submit]").textContent = "Run local example";
+  byId("wallet-section").querySelector(".wallet-trust").textContent = "Search the downloaded registry snapshot or request balance and activity from a live provider.";
 } else {
   loadAlertSettings().catch(() => {});
   syncPushToggle();
@@ -2744,9 +2963,11 @@ loadControl().catch(() => {
   renderControlDial(null);
   byId("control-chart").replaceChildren(el("p", "empty", "Control index unavailable"));
 });
-loadPuzzles().catch(() => byId("puzzle-rows").replaceChildren(emptyRow(5, "Puzzle ladder unavailable")));
-loadPulse();
+loadPuzzles().catch(() => byId("puzzle-rows").replaceChildren(emptyRow(5, "Bitcoin puzzles could not be loaded")));
+const pulseSnapshotRequest = loadPulse();
 loadExposure().catch(() => {
+  showSupplyUnavailable();
+  byId("peak-summary").textContent = "Supply history unavailable.";
   byId("economic-risk-status").textContent = "Economic risk estimates unavailable.";
   byId("supply-map").replaceChildren(el("p", "empty", "Global Bitcoin exposure unavailable"));
   byId("supply-history").replaceChildren(el("p", "empty", "Supply history unavailable"));

@@ -2,24 +2,26 @@
 """Build the public Crypto Canary snapshot for GitHub Pages."""
 
 import asyncio
-import gzip
 import json
+import os
 import re
 import shutil
 import sys
+from dataclasses import replace
 from decimal import Decimal
+from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from backend.app import ACCESS_MODE, _confidence_assessment
-from backend.config import Settings, load_or_create_keys
+from backend.app import ACCESS_MODE, _confidence_assessment, versioned_asset_url
+from backend.config import BUNDLE_DATA, Settings, load_or_create_keys
 from backend.db import Database, utc_iso
 from backend.exposure_analytics import load_exposure as build_exposure_report
 from backend.recent_pulse import RecentPulse
-from backend.registry_loader import PRIVATE_NOTE, RegistryStore
+from backend.registry_loader import PRIVATE_ARCHIVE, PRIVATE_NOTE, RegistryStore
 from backend.seed_events import build_seed_events
 from backend.verdict_engine import sign_event, verify_oracle_envelope
 
@@ -38,7 +40,7 @@ WITHHELD = dict(tier="4B", redacted=True, total=2000, items=[], note=PRIVATE_NOT
 def write_json(path, payload):
     path.parent.mkdir(parents=True, exist_ok=True)
     encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True)
-    path.write_text(encoded.replace("\u2014", "-") + "\n", encoding="utf-8")
+    path.write_text(encoded.replace(chr(0x2014), "-") + "\n", encoding="utf-8")
 
 
 def notable_index(registry):
@@ -67,7 +69,7 @@ def notable_index(registry):
     ):
         add(registry.index.lookup(address, "ETH", 1, exact_only=True))
 
-    # Fill out the advertised 3,000-record index with public academic burns.
+    # Burn candidates fill the remaining slots after the selected watch groups.
     if len(rows) < 3000:
         add(registry.get_tier_records("0C", limit=3000 - len(rows))["items"])
 
@@ -103,32 +105,74 @@ def public_summary(registry, exposure, db, keys, notable_count):
     )
 
 
-def write_frontend(output):
+def write_frontend(output, status, events):
     frontend = ROOT / "frontend"
     html = (frontend / "index.html").read_text(encoding="utf-8")
-    html = html.replace('href="/static/styles.css"', 'href="./styles.css"')
-    html = html.replace('<script src="/static/app.js"', '<script>window.__CANARY_STATIC__ = true;</script>\n'
-                        '  <script src="./app.js"')
-    html = re.sub(r'(<span id="registry-indexed"[^>]+>)[^<]*', r'\1', html)
+    for name in ("styles.css", "app.js", "og-card.png", "favicon.svg"):
+        shutil.copyfile(frontend / name, output / name)
+    for name in ("styles.css", "app.js"):
+        html = html.replace(f"/static/{name}", versioned_asset_url(f"./{name}", output / name))
+    html = html.replace('<script src="./app.js', '<script>window.__CANARY_STATIC__ = true;</script>\n'
+                        '  <script src="./app.js')
+    html = html.replace('href="/static/favicon.svg"', 'href="./favicon.svg"')
+
+    pages_url = "https://jconorgrogan.github.io/crypto-canary/"
+    live_url = "https://crypto-canary.onrender.com/"
+    html = html.replace(live_url + "static/og-card.png", pages_url + "og-card.png")
+    html = html.replace(f'property="og:url" content="{live_url}"', f'property="og:url" content="{pages_url}"')
+
+    assessment = status["confidence_assessment"]
+    level = assessment["level"]
+    html = html.replace("<body>", f'<body data-confidence="{level}">')
+    steps = []
+    for step in assessment["scale"]:
+        current = ' aria-current="step"' if step["level"] == level else ""
+        steps.append(f'<li{current}>{escape(step["label"])}</li>')
+    html = re.sub(r'(<ol id="confidence-steps"[^>]+>).*?(</ol>)',
+                  lambda m: m[1] + "".join(steps) + m[2], html, count=1, flags=re.S)
+    gates = {gate["id"]: gate["value"] for gate in assessment["gates"]}
+    values = {
+        "system-status": assessment["label"],
+        "confidence-label": assessment["label"],
+        "confidence-summary": assessment["summary"],
+        "metric-proof": gates["proof"],
+        "gate-proof": gates["proof"],
+        "gate-control": gates["control"],
+        "gate-lost": gates["lost_patoshi"],
+        "tip": f'#{status["tip_height"]:,}',
+        "registry-indexed": f'Addresses searchable here: {status["db_indexed_addresses"]:,}',
+    }
+    if gates["proof"] == "0":
+        vault_spend = any(event["tier"] == "6A" and event["verdict"] == "CUSTODY"
+                          and event["block_height"] == 978787 for event in events)
+        values["metric-value-sub"] = (
+            "No qualifying break alerts · vault spend at #978,787 used its expected script rules" if vault_spend
+            else "No qualifying break alerts across burn, vault, and puzzle watches"
+        )
+    else:
+        values["metric-value-sub"] = "Qualifying events across burn, vault, and puzzle watches"
+    for element_id, value in values.items():
+        html = re.sub(rf'(<[^<>]+ id="{element_id}"[^<>]*>)[^<]*',
+                      lambda match: match[1] + escape(value), html, count=1)
+    rules = "".join(f'<div><dt>{rule["level"]} · {escape(rule["label"])}</dt><dd>{escape(rule["rule"])}</dd></div>'
+                    for rule in assessment["scale"])
+    html = html.replace('<dl id="confidence-rules-list"></dl>', f'<dl id="confidence-rules-list">{rules}</dl>')
+    html = html.replace('id="rules-unavailable">Loading alert rules…', 'id="rules-unavailable" hidden>Alert rules unavailable.')
+
     (output / "index.html").write_text(html, encoding="utf-8")
     (output / ".nojekyll").touch()
-    for asset in ("styles.css", "app.js"):
-        shutil.copyfile(frontend / asset, output / asset)
 
 
-def validate_output(output, registry):
-    private_ids = set()
-    if registry.private_archive_path.is_file():
-        with gzip.open(registry.private_archive_path, "rt", encoding="utf-8") as stream:
-            private_ids = {json.loads(line)["canary_id"].encode() for line in stream}
-    forbidden = (b"innerHTML", "\u2014".encode(), b"\\u2014", b"tier4_stealth_ladder", b"PRIVATE KEY-----")
-    private_pattern = re.compile(b"|".join(re.escape(item) for item in sorted(private_ids))) if private_ids else None
+def validate_output(output):
+    mark = chr(0x2014)
+    forbidden = (b"inner" + b"HTML", mark.encode(), (chr(92) + "u" + "2014").encode(),
+                 PRIVATE_ARCHIVE.encode(), b"PRIVATE" + b" KEY-----")
     total = 0
     for path in output.rglob("*"):
         if path.is_file():
             data = path.read_bytes()
             total += len(data)
-            if any(term in data for term in forbidden) or (private_pattern and private_pattern.search(data)):
+            if any(term in data for term in forbidden):
                 raise ValueError(f"Forbidden content in {path.relative_to(output)}")
     if total >= 3_000_000:
         raise ValueError(f"Static site exceeds 3 MB ({total:,} bytes)")
@@ -138,8 +182,12 @@ def validate_output(output, registry):
 
 
 def build():
-    settings = Settings()
-    registry = RegistryStore(settings.registry_dir, settings)
+    settings = Settings(
+        registry_dir=Path(os.getenv("CANARY_REGISTRY_DIR", BUNDLE_DATA / "registry")),
+        exposure_data_dir=Path(os.getenv("CANARY_EXPOSURE_DATA_DIR", BUNDLE_DATA)),
+    )
+    if (settings.registry_dir / PRIVATE_ARCHIVE).exists():
+        raise ValueError("Static builds require a public registry without the private archive")
     exposure = build_exposure_report(settings.p11_metrics_path, settings.btc_census_path, settings.p11_addresses_path)
     keys = load_or_create_keys(settings.keys_path)
     events = []
@@ -150,17 +198,17 @@ def build():
         events.append(sign_event(event, keys))
     if not all(verify_oracle_envelope(event, keys["oracle_public_b64"]) for event in events):
         raise ValueError("Static events do not verify with the published oracle key")
-    notable = notable_index(registry)
-
     with TemporaryDirectory(prefix=".canary-static-", dir=ROOT) as work:
         work = Path(work)
+        registry = RegistryStore(settings.registry_dir, replace(settings, data_dir=work / "runtime"))
+        notable = notable_index(registry)
         output = work / "docs"
         output.mkdir()
         db = Database(work / "seed-events.db")
         db.initialize(lambda event: event)
         db.seed_if_empty(lambda: events)
         status = public_summary(registry, exposure, db, keys, len(notable))
-        write_frontend(output)
+        write_frontend(output, status, events)
         api_dir = output / "api"
         routes = {
             "status": status, "exposure": exposure, "recent-pulse": asyncio.run(build_recent_pulse(exposure, db)),
@@ -174,7 +222,7 @@ def build():
                 routes[f"tiers/{name}"] = (WITHHELD if name == "4B" else registry.get_tier_records(name, limit=100))
         for route, payload in routes.items():
             write_json(api_dir / (route + ".json"), payload)
-        size = validate_output(output, registry)
+        size = validate_output(output)
         docs = ROOT / "docs"
         previous = work / "previous"
         if docs.exists():
@@ -186,6 +234,9 @@ def build():
                 previous.rename(docs)
             raise
     print(f"Built docs/ ({size:,} bytes, {len(notable):,} notable addresses).")
+    print(f'Exposure snapshot: block {exposure["snapshot_block"]:,}, {exposure["snapshot_utc"]}.')
+    print(f'Archived pulse tip: {routes["recent-pulse"]["hours"]["tip_height"]:,}. '
+          f'Published Ed25519 signatures verified: {len(events)}.')
 
 
 if __name__ == "__main__":

@@ -13,11 +13,10 @@
     "tier2_satoshi_canonical.json": "706f3ec65e0c9b70acb812860e918afb7fb8d5eddfc8b907527a09bae7a001d0",
     "tier3_patoshi_unmoved.jsonl.gz": "5e92458151d57e04f00c7dc431dff1af37a8900c63aae1c71969f28bc32cc713",
     "tier3_patoshi_unmoved.summary.json": "16e882aac53bb429bdbee89a40dda191eed6fe4ce5afd6f8b5bce19a9ccecbe3",
-    "tier4_dormant_singlesig.json": "3bea6babe1f6835c4e18e9f93d5f6e751da616b1fa02ed23c6ab05c961816efc",
+    "tier4_dormant_singlesig.json": "99415ab2eb8f26415932e4d6c88ef33ab369691ab2053df1c5846328a13e5a9a",
     "tier4_physical_coins.jsonl.gz": "c07e7b1d894270d161deface2631c9bc463eca19971376e42839273fd6b2d0ad",
     "tier4_physical_coins.summary.json": "886801954d7aab6454b1d00227137f1c3b301d9f4e0f32c612d47a5a4b4aad95",
-    "tier4_stealth_ladder.jsonl.gz": "0632275bc35112109dc6a5d93899b1e2c38ac6077835a4cb9ceb3c4c7eabfca3",
-    "tier4_stealth_ladder.summary.json": "1c5d55069d4ba1b7d727aaadbbefd247e769a7b42f283d5cfd2c0c83fda198dd",
+    "tier4_stealth_ladder.summary.json": "781a21b21f72d1552b912325945e8a92ae306d96bace3e42fb830865e3b74b9d",
     "tier5_non_patoshi_p2pk.jsonl.gz": "89ef246153e68a13170fa05ba553db838c01e03bd01fcb3a1c6674babe5d22af",
     "tier5_non_patoshi_p2pk.summary.json": "1d8365f4ad96c60504479415852517d9273eefe50280831c449f86d75923988d",
     "tier6_math_canaries.json": "1e2bc5a79e4f2bd56bd4a905d3b0cb27253c233fce4fe1f2be5f1160c33f3fec"
@@ -215,7 +214,7 @@
         "4B": {
           "btc_balance": "426834.23623327",
           "count": 2000,
-          "name": "stealth_harvest_dollar_ladder",
+          "name": "Private watch group (4B)",
           "unknown_balances": 0,
           "usd_value_ref": "21061021349.57"
         },

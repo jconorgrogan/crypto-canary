@@ -11,12 +11,9 @@ INVALID_ADDRESS = (
     "Invalid Bitcoin or Ethereum public address format. "
     "Never enter a seed phrase or private key."
 )
-REASSURANCE = "Exposure describes what is visible on-chain. It does not establish that anyone has recovered a private key."
-SCAM_WARNING = (
-    "Never enter your 12 or 24-word seed phrase on any website "
-    "or sign a transaction claiming to 'quantum-upgrade' your wallet."
-)
-PRIVACY_GUARANTEE = "Crypto Canary checks the address read-only, requests no signature and does not save the submission. A live provider receives the address."
+REASSURANCE = "This check reports where a public key is visible."
+SCAM_WARNING = "Enter a public address. Keep recovery phrases and private keys in your wallet."
+PRIVACY_GUARANTEE = "Crypto Canary receives the address for the registry check. If you approve a live lookup, the named provider also receives the address."
 
 BTC_SCRIPTS = (
     (r"bc1p[02-9ac-hj-np-z]{58}", "P2TR"),
@@ -67,7 +64,7 @@ def _registry_match(index, address, chain, script_type):
             continue
         if candidate == address:
             return {
-                field: str(row[field]).replace("\u2014", "-")
+                field: str(row[field]).replace(chr(0x2014), "-")
                 for field in MATCH_FIELDS
             }
     return None
@@ -89,30 +86,29 @@ def _btc_assessment(script_type, balance, outgoing, funded):
     if script_type == "P2TR":
         if balance > 0:
             return Assessment(
-                "EXPOSED_STRUCTURAL", "HIGH", True, "Structurally Exposed (Taproot P2TR)",
-                "Taproot outputs put a public key directly on-chain. This address has a positive balance.",
+                "EXPOSED_STRUCTURAL", "HIGH", True, "Taproot output key visible on-chain",
+                "A funded Taproot output includes its public key.",
             )
         return Assessment(
-            "EMPTY_DO_NOT_REUSE", "INFO", funded > 0, "Empty Taproot Address (Do Not Reuse)",
-            f"The balance is zero and the total funded output count is {funded}. "
-            "Receiving a payment at a Taproot address puts its output key on-chain.",
+            "EMPTY_DO_NOT_REUSE", "INFO", funded > 0,
+            "Previously funded · zero BTC balance" if funded else "Empty · never funded",
+            f"The provider reports {funded} funded outputs and a zero BTC balance.",
         )
     if outgoing > 0:
+        script_hash = script_type in {"P2SH", "P2WSH"}
+        evidence = ("The spend revealed a script. Individual keys were not checked." if script_hash
+                    else "A previous spend revealed the public key.")
+        detail = f"The provider reports {outgoing} spent outputs. {evidence}"
+        exposed = None if script_hash else True
         if balance > 0:
-            return Assessment(
-                "EXPOSED_REUSE", "HIGH", True, "Exposed by Address Reuse",
-                f"The spent output count is {outgoing}, and this address still holds a balance. "
-                "Spending from this address can reveal its public key or spending script.",
-            )
+            headline = "Previous spend found" if script_hash else "Public key revealed in a previous spend"
+            return Assessment("EXPOSED_REUSE", "HIGH", exposed, headline, detail)
         return Assessment(
-            "EMPTY_DO_NOT_REUSE", "INFO", True, "Empty Address (Previously Spent - Do Not Reuse)",
-            f"The spent output count is {outgoing}, and the balance is zero. "
-            "Previous spends can reveal its public key or spending script.",
+            "EMPTY_DO_NOT_REUSE", "INFO", exposed, "Previously spent · zero BTC balance", detail,
         )
     return Assessment(
-        "SAFE_AT_REST", "SAFE", False, "Hidden at Rest (Until Spent)",
-        f"This {script_type} address has zero spent outputs. Its output commits to a hash. "
-        "Spending reveals the public key in the mempool.",
+        "SAFE_AT_REST", "SAFE", False, "No previous spend found at this address",
+        "The provider reports zero spent outputs here.",
     )
 
 
@@ -138,25 +134,19 @@ async def _check_btc(address, script_type):
 def _eth_assessment(is_contract, nonce, balance):
     if is_contract:
         return Assessment(
-            "CONTRACT_CHECK_SIGNERS", "INFO", False, "Smart Contract Address",
-            "There is bytecode at this address. Review the contract's authorization rules and signer exposure.",
+            "CONTRACT_CHECK_SIGNERS", "INFO", False, "Code found at this address",
+            "The provider found code at this address. Signer exposure is unchecked.",
         )
     if nonce > 0:
+        evidence = "A signed outgoing transaction from a key-controlled account can reveal its public key."
         if balance > 0:
-            return Assessment(
-                "EXPOSED_REUSE", "HIGH", True, "Public Key Exposed On-Chain (EOA)",
-                f"The account nonce is {nonce} and it holds ETH. "
-                "Signed outgoing transactions allow recovery of the public key.",
-            )
+            return Assessment("EXPOSED_REUSE", "HIGH", True, "Public key revealed in a previous send", evidence)
         return Assessment(
-            "EMPTY_DO_NOT_REUSE", "INFO", True, "Empty EOA (Public Key Previously Revealed)",
-            f"The account nonce is {nonce} and its ETH balance is zero. "
-            "Signed outgoing transactions allow recovery of the public key.",
+            "EMPTY_DO_NOT_REUSE", "INFO", True, "Zero ETH balance · other assets unchecked", evidence,
         )
     return Assessment(
-        "SAFE_AT_REST", "SAFE", False, "Hidden at Rest (Zero Outgoing Transactions)",
-        "The account has no bytecode and its nonce is zero. Its address is derived from a public key hash. "
-        "An outgoing transaction signature reveals enough information to recover the public key.",
+        "SAFE_AT_REST", "SAFE", False, "No outgoing transactions recorded",
+        "The provider reports an account transaction counter of zero.",
     )
 
 
@@ -186,63 +176,39 @@ async def _check_eth(address):
     return _eth_assessment(is_contract, nonce, wei), {
         "script_type": "CONTRACT" if is_contract else "EOA",
         "balance_eth": round(wei / 10**18, 6), "balance_eth_exact": exact,
-        "nonce": nonce, "is_contract": is_contract,
+        "nonce": nonce, "nonce_exact": str(nonce), "is_contract": is_contract,
     }
 
 
 def _offline_assessment(script_type, canary_match, live_approved):
-    if script_type == "P2TR":
-        return Assessment(
-            "EXPOSED_STRUCTURAL", "HIGH", True, "Structurally Exposed (Taproot P2TR)",
-            "Taproot puts the output public key on-chain when funded. The balance was not checked.",
-        )
     if canary_match and canary_match["exposure_class"].startswith("EXPOSED"):
         return Assessment(
-            "EXPOSED_INDEXED", "HIGH", True, "Public Registry Records Exposure",
-            "The public registry classifies this address as exposed. The current balance and activity are unknown.",
+            "EXPOSED_INDEXED", "HIGH", True, "Key exposure listed in the registry",
+            "The registry records key exposure. The current balance and activity are unchecked.",
         )
-    why = "The address format was recognized. Live balance and activity are unavailable."
-    if not live_approved:
-        why = "The address format was recognized. A live balance and activity check requires your approval."
-    return Assessment(
-        "UNKNOWN_OFFLINE", "INFO", None, "Format Valid (Live Node Check Unavailable)", why,
-    )
+    if script_type == "P2TR":
+        return Assessment(
+            "EXPOSED_STRUCTURAL", "HIGH", None, "Taproot address recognized. Funding history unchecked.",
+            "A funded Taproot output includes its public key.",
+        )
+    why = "The live provider is unavailable." if live_approved else "Live lookup off."
+    return Assessment("UNKNOWN_OFFLINE", "INFO", None, "Address format recognized", why)
 
 
 def _options(chain, assessment):
-    alerts = ("Follow free alerts", "Subscribe to free real-time push alerts for canary movements while you wait.")
-    if assessment.safety_status == "CONTRACT_CHECK_SIGNERS":
-        options = [
-            ("Review signer addresses", "Check the exposure of each owner or signer and review the signing threshold."),
-            ("Check other ways funds can move", "Review recovery roles and upgrade permissions with the contract maintainers."),
-        ]
-    elif assessment.safety_status == "EMPTY_DO_NOT_REUSE":
-        detail = (
-            "Generate a fresh native SegWit bc1q address in your own wallet for new deposits."
-            if chain == "BTC"
-            else "Create a fresh address for new ETH deposits and keep its nonce at zero for cold storage."
-        )
-        options = [("Use a fresh receiving address", detail)]
-        if chain == "ETH":
-            options.append(("Review other assets", "Check for tokens, NFTs, and staked assets before retiring the address."))
-    elif assessment.pubkey_exposed:
-        if chain == "BTC":
-            options = [("Plan a move to a fresh address",
-                        "If you choose to move funds, sweep to a fresh native SegWit bc1q address in your own hardware wallet.")]
-        else:
-            options = [("Set up a fresh cold vault",
-                        "If you choose to move assets, use a fresh address you control and keep its nonce at zero for cold storage.")]
-        options.append(("Verify with your wallet", "Review balances and confirm any destination on your own device before signing."))
-    elif assessment.safety_status == "SAFE_AT_REST":
-        if chain == "BTC":
-            options = [("Use a fresh receiving address", "Use a new receiving address for future deposits.")]
-        else:
-            options = [("Keep a zero-nonce cold vault", "Keep this address for receiving and use a separate account for outgoing transactions.")]
-        options.append(("Plan post-quantum migration",
-                        "Migrate to post-quantum signatures once available, before fast key breaks are possible."))
-    else:
-        options = [("Check activity in your wallet", "Use your own wallet or node to review the balance and outgoing activity.")]
-    return [dict(title=title, detail=detail) for title, detail in (*options, alerts)]
+    status = assessment.safety_status
+    review = dict(title="Check activity in your wallet",
+                  detail="Use your own wallet or node to review the balance and outgoing activity.")
+    if status == "CONTRACT_CHECK_SIGNERS":
+        return [dict(title="Review signer addresses",
+                     detail="Use the contract's documentation to identify its signers and threshold.")]
+    if status == "EMPTY_DO_NOT_REUSE" and chain == "ETH":
+        return [review, dict(title="Review other assets",
+                             detail="Check for tokens, NFTs, and staked assets in your wallet.")]
+    if chain == "BTC" and status in {"EMPTY_DO_NOT_REUSE", "EXPOSED_REUSE", "EXPOSED_INDEXED", "SAFE_AT_REST"}:
+        return [review, dict(title="Use a fresh receiving address",
+                             detail="Generate an address in your own wallet for future deposits.")]
+    return [review]
 
 
 async def check_wallet(index, address, chain, script_type, approve_live_lookup):
@@ -261,12 +227,21 @@ async def check_wallet(index, address, chain, script_type, approve_live_lookup):
         except (aiohttp.ClientError, TimeoutError, OSError, ValueError, LookupError,
                 TypeError, AttributeError, OverflowError):
             pass
-    if (live_checked and assessment.safety_status == "SAFE_AT_REST" and canary_match
+    if (live_checked and assessment.safety_status in {"SAFE_AT_REST", "EXPOSED_REUSE", "EMPTY_DO_NOT_REUSE"}
+            and assessment.pubkey_exposed is not True and canary_match
             and canary_match["exposure_class"].startswith("EXPOSED")):
-        assessment = Assessment(
-            "EXPOSED_INDEXED", "HIGH", True, "Public Registry Records Exposure",
-            "The provider reports no outgoing activity, but the public registry already records key exposure.",
-        )
+        if script_type == "P2TR":
+            assessment = Assessment(
+                assessment.safety_status, assessment.risk_level, True, assessment.headline,
+                "The provider reports no funding. The registry records key exposure.",
+            )
+        else:
+            observation = ("The provider reports no outgoing activity." if assessment.safety_status == "SAFE_AT_REST"
+                           else assessment.why_summary)
+            assessment = Assessment(
+                "EXPOSED_INDEXED", "HIGH", True, "Key exposure listed in the registry",
+                f"The registry records key exposure. {observation}",
+            )
     if not live_checked:
         assessment = _offline_assessment(script_type, canary_match, approved)
     result = {
@@ -280,7 +255,7 @@ async def check_wallet(index, address, chain, script_type, approve_live_lookup):
         "live_lookup_disclosure": {
             "recipient": provider,
             "information": "The submitted public wallet address.",
-            "purpose": "Read current blockchain balance and activity for this safety check.",
+            "purpose": "Read the address balance and transaction activity.",
             "approval_field": "approve_live_lookup",
             "approval_value": provider,
         },

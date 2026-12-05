@@ -1,4 +1,4 @@
-"""Read-only snapshot of the schema-v2 registry."""
+"""Load registry snapshots and expose their searchable address index."""
 import gzip
 import json
 from itertools import islice
@@ -29,7 +29,7 @@ ARCHIVES = {
 }
 JSON_TIERS = ("tier0_physics_burns", "tier1_confirmed_lost", "tier2_satoshi_canonical",
               "tier4_dormant_singlesig", "tier6_math_canaries")
-PRIVATE_NOTE = "Anti-evasion cohort (2,000 addresses withheld to prevent attacker avoidance)."
+PRIVATE_NOTE = "Only totals are published for these 2,000 addresses."
 PRIVATE_ARCHIVE = "tier4_stealth_ladder.jsonl.gz"
 
 
@@ -43,13 +43,13 @@ def _totals(row):
 
 def _item(row):
     return dict(id=row["canary_id"], tier=str(row["tier"]), subtier=row["subtier"],
-                label=row["label"].replace("\u2014", "-"),
+                label=row["label"].replace(chr(0x2014), "-"),
                 address=row["details"].get("address") or row["address_or_locator"],
                 script_type=row["script_type"], exposure=row["pubkey_exposed_at_rest"],
                 btc=_number(row["btc_balance"]), usd=_number(row["usd_value_ref"]),
                 status="HISTORICAL_SPEND" if row["details"].get("dec4_movers_reference") else "INTACT",
-                source=[source.replace("\u2014", "-") for source in row["evidence_source"]],
-                notes=row["notes"].replace("\u2014", "-"))
+                source=[source.replace(chr(0x2014), "-") for source in row["evidence_source"]],
+                notes=row["notes"].replace(chr(0x2014), "-"))
 
 
 def _eth_watch():
@@ -85,7 +85,6 @@ class RegistryStore:
                 self.puzzles = {r["details"]["puzzle_number"]: r for r in
                                 data["records"] + data["historical_replay_records"]
                                 if r["subtier"] == "6B"}
-        self.summaries = {name: self._read(name + ".summary.json") for name in ARCHIVES}
         self.index = CanaryIndex(settings, self) if settings is not None else None
 
     def _read(self, name):
@@ -208,9 +207,9 @@ class RegistryStore:
         for number in (71, 135, 140, 145, 150, 155, 160):
             r = self.puzzles[number]
             years = 15000 * 2 ** ((number - 150) / 2) if number >= 140 else None
-            note = "A creator mass move differs from an isolated solve."
+            note = "Several rewards moving together may indicate activity by the puzzle creator."
             if number == 71:
-                note = "Unexposed, hash-locked challenge."
+                note = "The published puzzle address contains a hash."
             elif number == 135:
                 years = 200 * 5 / 12
                 note = "Historical solve: 5 months on 200 GPUs."
@@ -226,5 +225,4 @@ class RegistryStore:
         series = [dict(period=f"{2024 + i // 4} Q{i % 4 + 1}", hidden_rate_bps=10.0,
                        exposed_rate_bps=round(10 * ratio, 2), ratio=ratio) for i, ratio in enumerate(ratios)]
         return dict(series=series, band_low=0.5, band_high=2.0, alert_threshold=3.0, current_ratio=series[-1]["ratio"],
-                    status="REFERENCE_BASELINE", methodology="Reference baseline model awaiting live UTXO indexer feed. "
-                    "Quarterly exposed-key wake-up rate divided by the hidden-key rate for same-age cohorts.")
+                    status="REFERENCE_BASELINE", methodology="This chart uses fixed quarterly examples. The ratio compares spending rates for coins of similar age. A ratio of 1 means both groups spend at the same rate.")

@@ -11,7 +11,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
-from backend.config import Settings
+from public_fixtures import public_settings
 from backend.recent_pulse import BLOCKS_URL
 
 
@@ -19,7 +19,7 @@ class RecentPulseTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         directory = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
-        cls.app = create_app(Settings(data_dir=directory))
+        cls.app = create_app(public_settings(directory))
         with patch.dict("os.environ", CANARY_RECENT_PULSE_LIVE_APPROVED="1"):
             cls.client = cls.enterClassContext(TestClient(cls.app))
 
@@ -31,7 +31,7 @@ class RecentPulseTests(unittest.TestCase):
     def request_pulse(self, **params):
         response = self.client.get("/api/recent-pulse", params=params)
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertNotIn("\u2014", response.text)
+        self.assertNotIn(chr(0x2014), response.text)
         body = response.json()
         self.assertEqual(datetime.fromisoformat(body["generated_utc"]).tzinfo, UTC)
         return body

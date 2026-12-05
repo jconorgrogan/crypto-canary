@@ -17,9 +17,8 @@ BLOCK_LIMIT = 15
 FETCH_TIMEOUT = 3
 CACHE_SECONDS = 60
 
-# Heights are from source_snapshots in the registry manifest.json. Times are
-# from the linked Dec 4 mover, NUMS balance, and Tier 1B audit snapshots.
-# Mover times can have minute precision. The last two times are audit checks.
+# Heights come from the registry manifest. The Dec 4 source times vary in precision,
+# and the last two timestamps record audit checks.
 AUDIT_BLOCKS = (
     (978770, "2026-12-04T17:08:46Z"),
     (978773, "2026-12-04T17:25:00Z"),
