@@ -205,12 +205,12 @@ def _confidence_assessment(db, registry_summary):
     eth = registry_summary["eth_watch"]["count"]
     control_value = f"{control_ratio:.2f}x"
     if level == 0:
-        summary = (f"No canary tripped across {proof_count:,} proof canaries, {control_value} control ratio, "
-                   f"and {lost_btc + patoshi:,} lost/Patoshi anchors.")
+        summary = (f"0 of {proof_count:,} proof canaries have moved, control ratio is {control_value} "
+                   f"(normal 0.5x-2.0x), and 0 anomalies are recorded across {lost_btc + patoshi:,} lost and Patoshi anchors.")
     else:
-        summary = (f"Heuristic assessment based on a {control_value} control ratio and stored signals "
-                   f"({proof_hits:,} proof, {high_probability_hits:,} with P(break) >= 0.85, "
-                   f"{elevated_hits:,} elevated, and {watch_hits:,} watch).")
+        summary = (f"The control ratio is {control_value}. Recorded signals include {proof_hits:,} proof canary hits, "
+                   f"{high_probability_hits:,} moves with a key-break estimate of at least 85%, "
+                   f"{elevated_hits:,} elevated signals, and {watch_hits:,} watch signals.")
 
     gates = [
         dict(id="proof", label="Proof canaries", value=f"{proof_hits:,} / {proof_count:,}",
@@ -218,7 +218,7 @@ def _confidence_assessment(db, registry_summary):
              detail="Tier 0 burns, 6A NUMS key-path, 6B puzzles #140-#160"),
         dict(id="control", label="Control index", value=control_value,
              state=CONFIDENCE_SCALE[control_level]["tone"],
-             detail="Exposed vs. same-age hidden wake-ups (normal 0.5x-2.0x, ref model)"),
+             detail="Movement of dormant exposed coins compared with hidden coins of the same age (normal 0.5x-2.0x)"),
         dict(id="lost_patoshi", label="Lost & Patoshi",
              value=f"{anomalies:,} {'anomaly' if anomalies == 1 else 'anomalies'}",
              state="watch" if anomalies else "clear",

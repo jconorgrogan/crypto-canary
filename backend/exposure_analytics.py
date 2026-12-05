@@ -134,11 +134,11 @@ def _post_peak_drivers(blocks, history, supply, exposed):
          "reuse", "Modern SegWit reuse"),
         ("p2wsh_reuse", "bc1q multisig reuse (P2WSH)", delta("witness_v0_scripthash_reuse"),
          "reuse", "Vault / exchange reuse"),
-        ("p2tr", "Taproot adoption (bc1p / P2TR)", delta("taproot_script_type"),
-         "structural", "Pubkey in output script"),
-        ("p2pk", "Satoshi-era P2PK", delta("p2pk_script_type") - delta_correction,
-         "safe_shift", "Not the driver"),
-        ("legacy_reuse", "Legacy 1.../3... reuse", legacy_reuse, "safe_shift", "Migrated to bc1q"),
+        ("p2tr", "Taproot outputs (bc1p / P2TR)", delta("taproot_script_type"),
+         "structural", "Public key in the output script"),
+        ("p2pk", "Early P2PK outputs", delta("p2pk_script_type") - delta_correction,
+         "safe_shift", "Public key in the output script"),
+        ("legacy_reuse", "Legacy 1.../3... reuse", legacy_reuse, "safe_shift", "Reuse of legacy addresses"),
     ]
     p2ms_delta = delta("multisig_script_type")
     if sum(driver[2] for driver in drivers) + p2ms_delta != delta_exposed:
@@ -158,8 +158,8 @@ def _post_peak_drivers(blocks, history, supply, exposed):
                  for key, label, change, category, note in drivers],
         p2ms_delta_btc=_btc(p2ms_delta, 8),
         net_reuse_btc=round(net_reuse / SATOSHIS), net_reuse_share_pct=net_reuse_share,
-        headline_takeaway=f"{net_reuse_share:.0f}% of the post-{point['date_est'][:4]} drop is self-inflicted "
-                          "address reuse. Exchanges and holders can push Bitcoin back above 70% without a soft fork.",
+        headline_takeaway=f"Address reuse accounts for {net_reuse_share:.0f}% of the net rise in exposed BTC "
+                          f"since the unexposed share peaked in {point['date_est'][:4]}.",
     )
 
 
@@ -255,7 +255,7 @@ def load_exposure(metrics_path, census_path):
         version="Accounting Adjustment", date=history[-1]["date_est"], title="Genesis and BIP-30 Accounting",
         summary=f"Removed 50 BTC from the unspendable Genesis subsidy and 100 BTC from duplicate BIP-30 "
                 f"coinbases. The adjusted total is {summary['exposed_btc']:,.2f} BTC "
-                f"({summary['exposed_pct']:.2f}% exposed, {summary['secure_pct']:.2f}% secure).",
+                f"({summary['exposed_pct']:.2f}% exposed, {summary['secure_pct']:.2f}% unexposed).",
     )
     return dict(snapshot_block=height, snapshot_utc=latest["created_at"],
                 circulating_supply_btc=_btc(supply, 8), btc_usd_reference=census["references"]["btc_usd"],

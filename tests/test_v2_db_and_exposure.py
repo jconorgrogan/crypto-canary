@@ -111,8 +111,8 @@ class CanaryV2Tests(unittest.TestCase):
         fields = ("level", "code", "label", "tone")
         self.assertEqual([tuple(entry[key] for key in fields) for entry in default["scale"]], scale)
         self.assertEqual(tuple(default[key] for key in fields), scale[0])
-        self.assertEqual(default["summary"], "No canary tripped across 81 proof canaries, "
-                         "1.04x control ratio, and 21,944 lost/Patoshi anchors.")
+        self.assertEqual(default["summary"], "0 of 81 proof canaries have moved, control ratio is 1.04x "
+                         "(normal 0.5x-2.0x), and 0 anomalies are recorded across 21,944 lost and Patoshi anchors.")
         self.assertEqual([(gate["id"], gate["value"], gate["state"]) for gate in default["gates"]],
                          [("proof", "0 / 81", "clear"), ("control", "1.04x", "clear"),
                           ("lost_patoshi", "0 anomalies", "clear")])
@@ -413,8 +413,8 @@ class CanaryV2Tests(unittest.TestCase):
         self.assertEqual(post_peak["net_reuse_btc"], 1103548)
         self.assertEqual(post_peak["net_reuse_share_pct"], Decimal("87.1"))
         self.assertEqual(post_peak["headline_takeaway"],
-                         "87% of the post-2023 drop is self-inflicted address reuse. "
-                         "Exchanges and holders can push Bitcoin back above 70% without a soft fork.")
+                         "Address reuse accounts for 87% of the net rise in exposed BTC "
+                         "since the unexposed share peaked in 2023.")
 
     def test_halving_and_p11_correction_boundaries(self):
         self.assertEqual(circulating_satoshis(0), 0)

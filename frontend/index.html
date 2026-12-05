@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>Crypto Canary | Status Monitor</title>
+  <title>Crypto Canary | Bitcoin &amp; Ethereum Key-Compromise Monitor</title>
   <link rel="stylesheet" referrerpolicy="no-referrer" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js" defer></script>
@@ -36,9 +36,11 @@
 
   <main class="workspace">
     <div id="overview" class="view" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
+      <p class="site-intro"><strong>Bitcoin and Ethereum key-compromise monitor.</strong> Tracks 81 high-assurance canary addresses, 162,740 dormant or exposed accounts, and the share of BTC supply with a public key visible on-chain.</p>
       <section class="confidence-bar" aria-label="Heuristic confidence">
         <div class="confidence-level">
-          <h2 id="confidence-label" aria-live="polite">No Signal</h2>
+          <div><span class="confidence-kicker">Key-break confidence (heuristic)</span>
+            <h2 id="confidence-label" aria-live="polite">No Signal</h2></div>
           <ol id="confidence-steps" aria-label="Confidence scale">
             <li aria-current="step">No Signal</li><li>Low</li><li>Elevated</li><li>High</li>
           </ol>
@@ -54,42 +56,43 @@
             <p id="rules-unavailable">Thresholds unavailable.</p>
           </details>
         </div>
+        <p id="confidence-summary" class="confidence-summary">0 of 81 proof canaries have moved, control ratio is 1.04x (normal 0.5x-2.0x), and 0 anomalies are recorded across lost and Patoshi cohorts.</p>
       </section>
 
       <dl class="metrics panel" aria-label="Monitor metrics">
-        <div><dt>Unexposed at Rest</dt><dd id="metric-btc-security" class="metric-value">64.10%</dd><dd id="metric-btc-exposed" class="metric-detail">12.90M BTC</dd></div>
-        <div><dt>Public Key Exposed</dt><dd id="metric-exposed-total" class="metric-value">35.90%</dd><dd id="metric-exposed-split" class="metric-detail">7.22M BTC</dd></div>
-        <div class="canary-kpi"><dt><a href="#canaries">Proof Canaries Tripped <span aria-hidden="true">↗</span></a></dt>
-          <dd id="metric-proof" class="metric-value">– / –</dd>
-          <dd id="metric-value-sub" class="metric-detail" title="Estimated P(break) for the latest assessed move"></dd></div>
+        <div><dt>Public Key Hidden (At Rest)</dt><dd id="metric-btc-security" class="metric-value">64.10%</dd><dd id="metric-btc-exposed" class="metric-detail">12.90M BTC · behind a hash, not revealed on-chain</dd></div>
+        <div><dt>Public Key Exposed</dt><dd id="metric-exposed-total" class="metric-value">35.90%</dd><dd id="metric-exposed-split" class="metric-detail">7.22M BTC · visible on-chain (reuse, P2PK, Taproot)</dd></div>
+        <div class="canary-kpi"><dt><a href="#canaries">Proof Canaries Moved <span aria-hidden="true">↗</span></a></dt>
+          <dd id="metric-proof" class="metric-value">0 / 81</dd>
+          <dd id="metric-value-sub" class="metric-detail" title="Estimated chance of a key break for the last reviewed move">Last reviewed move: owner (0.40% break est.)</dd></div>
       </dl>
 
       <section class="panel flagship" aria-labelledby="supply-history-title">
         <header class="flagship-head">
-          <h2 id="supply-history-title">Bitcoin Quantum-Safe Supply</h2>
-          <p id="peak-summary">Peak 69.36% (Jul 2023, #800k) -&gt; 64.10% (-5.26 pp)</p>
+          <h2 id="supply-history-title">Bitcoin Supply by Public-Key Exposure</h2>
+          <p id="peak-summary">Unexposed share peaked at 69.36% in Jul 2023 (block #800,000) and stood at 64.10% in Nov 2026 (-5.26 pp).</p>
         </header>
         <div class="history-toolbar">
           <div id="history-modes" class="segments" role="group" aria-label="Supply history view">
-            <button type="button" data-mode="security" aria-pressed="true">% Secure vs Exposed</button>
+            <button type="button" data-mode="security" aria-pressed="true">Unexposed vs Exposed</button>
             <button type="button" data-mode="mechanisms" aria-pressed="false">Reuse vs Structural</button>
-            <button type="button" data-mode="zoom" aria-pressed="false">2025-2026 Zoom</button>
+            <button type="button" data-mode="zoom" aria-pressed="false">2025-2026</button>
           </div>
           <button id="copy-citation" class="button" type="button" aria-live="polite" disabled>Copy citation</button>
         </div>
         <div class="flagship-body">
           <div class="history-column">
-            <div class="chart-caption"><h3>Share of circulating Bitcoin</h3><span id="checkpoint-count" class="mono"></span></div>
+            <div class="chart-caption"><h3>Share of circulating BTC</h3><span id="checkpoint-count" class="mono"></span></div>
             <dl id="history-readout" class="history-readout" aria-label="Selected checkpoint" hidden></dl>
             <div id="supply-history" class="chart supply-history"><p class="empty">Loading supply history…</p></div>
             <div id="history-legend" class="exposure-legend"></div>
             <footer class="history-foot"><span>Hover to inspect · Click to pin</span><p id="history-summary"></p></footer>
           </div>
           <section class="drivers-column" aria-labelledby="drivers-title">
-            <h3 id="drivers-title">Exposed Supply Change Since Jul 2023</h3>
-            <p id="drivers-net">+1.27M exposed vs. +682k mined (1.9x issuance)</p>
+            <h3 id="drivers-title">Change in Exposed BTC Since Jul 2023</h3>
+            <p id="drivers-net">+1.27M BTC exposed vs. +682k BTC newly mined (1.9x issuance).</p>
             <div id="peak-drivers"></div>
-            <p id="drivers-reuse" class="driver-takeaway">87% net address reuse (+1.10M BTC). Reversible without a soft fork.</p>
+            <p id="drivers-reuse" class="driver-takeaway">87% of the net increase (+1.10M BTC) comes from address reuse, which users and custodians can reverse without a protocol change.</p>
           </section>
         </div>
       </section>
@@ -117,10 +120,10 @@
         </section>
 
         <section id="overview-control-dial-panel" class="panel dial-panel" aria-labelledby="dial-title">
-          <header class="panel-head"><h2 id="dial-title">Control Index</h2><span class="muted">Ref model</span></header>
+          <header class="panel-head"><h2 id="dial-title">Control Index</h2><span class="muted">Reference model</span></header>
           <div id="control-dial"><p class="empty">Loading control index…</p></div>
           <footer class="dial-foot">
-            <p>Exposed vs. same-age hidden wake-up ratio. Owners move both; theft hits exposed only.</p>
+            <p>Ratio of dormant exposed coins moving vs. dormant hidden coins of the same age (normal 0.5x-2.0x). Legitimate owners move both; key compromise targets exposed keys.</p>
             <a href="#control-title">Quarterly chart</a>
           </footer>
         </section>
@@ -128,9 +131,9 @@
 
       <section class="panel exposure-card" aria-labelledby="heatmap-title">
         <div class="panel-head">
-          <h2 id="heatmap-title">Exposure Breakdown</h2>
+          <h2 id="heatmap-title">Exposure by Balance Tier and Script Type</h2>
           <div id="heatmap-modes" class="segments" role="group" aria-label="Heatmap grouping">
-            <button type="button" data-mode="wealth" aria-pressed="true">Wealth Tiers</button>
+            <button type="button" data-mode="wealth" aria-pressed="true">Balance Tiers</button>
             <button type="button" data-mode="script" aria-pressed="false">Script Types</button>
           </div>
         </div>
@@ -140,6 +143,7 @@
           <p id="exposure-snapshot" hidden></p>
           <details class="methodology exposure-methodology">
             <summary>Methodology (v1.2)</summary>
+            <p>Reuse can leave a public key visible after a spend. Pay-to-public-key (P2PK) and Taproot outputs include a public key when funded.</p>
             <p>1.5B addresses have revealed a key. At the snapshot, 18.83M exposed addresses held BTC.</p>
             <ul id="exposure-methodology-notes"></ul>
           </details>
@@ -147,7 +151,7 @@
       </section>
       <form id="overview-wallet-form" class="quick-wallet panel" autocomplete="off">
         <label class="sr-only" for="overview-address">Public BTC or ETH address</label>
-        <input id="overview-address" type="text" placeholder="Check any BTC or ETH public address (read-only, not stored)" autocapitalize="off" spellcheck="false" required>
+        <input id="overview-address" type="text" placeholder="Paste any public BTC or ETH address to check key exposure (read-only, not stored)" autocapitalize="off" spellcheck="false" required>
         <button class="button primary" type="submit">Check</button>
       </form>
     </div>
@@ -156,8 +160,8 @@
       <section id="wallet-section" class="panel wallet-panel" aria-labelledby="wallet-title">
         <div class="panel-head">
           <div class="wallet-heading">
-            <h2 id="wallet-title">Wallet Check</h2>
-            <span class="wallet-trust">Public address only. Read-only, not stored.</span>
+            <h2 id="wallet-title">Wallet Key-Exposure Check</h2>
+            <span class="wallet-trust">Checks whether a public BTC or ETH address has an exposed public key on-chain. Public address only. Read-only, not stored.</span>
           </div>
           <div id="wallet-samples" class="wallet-samples" role="group" aria-label="Check a public sample address">
             <button type="button" class="text-button" data-sample="eth-hidden">Sample: Unused ETH</button>
@@ -192,14 +196,14 @@
       </section>
 
       <section class="panel wallet-reference" aria-labelledby="reference-title">
-        <div class="panel-head"><h2 id="reference-title">Address Exposure Reference</h2></div>
+        <div class="panel-head"><h2 id="reference-title">How Public-Key Exposure Works</h2></div>
         <div class="table-wrap"><table aria-labelledby="reference-title">
           <thead><tr><th scope="col">Address type</th><th scope="col">Exposure</th><th scope="col">Rule</th></tr></thead>
           <tbody>
             <tr><th scope="row">Bitcoin Native SegWit <small>bc1q single-sig · 0 spends</small></th><td><span class="badge clear">Unexposed at rest</span></td><td>The first spend reveals the public key.</td></tr>
             <tr><th scope="row">Bitcoin Reused Address <small>bc1q / 1... / 3... · ≥1 spend</small></th><td><span class="badge watch">Exposed by reuse</span></td><td>A prior spend revealed the key or redeem script.</td></tr>
             <tr><th scope="row">Bitcoin Taproot <small>bc1p</small></th><td><span class="badge break">Structurally exposed</span></td><td>The output contains the tweaked public key.</td></tr>
-            <tr><th scope="row">Ethereum EOA <small>0x...</small></th><td><span class="badge clear">Unexposed at nonce 0</span> · <span class="badge watch">Exposed if nonce &gt; 0</span></td><td>The public key is recoverable from an outgoing signature.</td></tr>
+            <tr><th scope="row">Ethereum key-controlled account <small>0x...</small></th><td><span class="badge clear">Hidden before first send</span> · <span class="badge watch">Exposed after sending</span></td><td>An outgoing transaction signature reveals enough information to recover the public key.</td></tr>
           </tbody>
         </table></div>
       </section>
@@ -208,7 +212,8 @@
     <div id="canaries" class="view" role="tabpanel" aria-labelledby="tab-canaries" tabindex="0" hidden>
       <section id="verdicts-section" class="panel" aria-labelledby="feed-title">
         <div class="panel-head">
-          <h2 id="feed-title">Triage Feed</h2>
+          <div><h2 id="feed-title">Triage Feed</h2>
+            <p class="subtitle">Reviewed movements from watched dormant cohorts. Spend fingerprints score whether a move looks like normal owner custody or a possible key break.</p></div>
           <form id="simulate" class="simulate">
             <span>Simulate:</span>
             <label for="scenario" class="sr-only">Signal scenario</label>
@@ -224,14 +229,15 @@
         </div>
         <div class="table-wrap">
           <table class="feed-table" aria-labelledby="feed-title">
-            <thead><tr><th scope="col">Time / Block</th><th scope="col">Tier</th><th scope="col" class="num">Amount</th><th scope="col">Verdict</th><th scope="col" class="num">P(Break)</th><th scope="col">Spend Fingerprints</th><th scope="col">Proof</th></tr></thead>
+            <thead><tr><th scope="col">Time / Block</th><th scope="col">Tier</th><th scope="col" class="num">Amount</th><th scope="col">Verdict</th><th scope="col" class="num">Key-break estimate</th><th scope="col">Spend Fingerprints</th><th scope="col">Proof</th></tr></thead>
             <tbody id="feed-rows"><tr><td colspan="7" class="empty">Loading events…</td></tr></tbody>
           </table>
         </div>
       </section>
 
       <section id="registry-section" class="panel" aria-labelledby="registry-title">
-        <header class="panel-head"><h2 id="registry-title">Canary Registry</h2>
+        <header class="panel-head"><div><h2 id="registry-title">Canary Registry</h2>
+          <p class="subtitle">Watched Bitcoin and Ethereum cohorts ordered by proof strength, from provably unspendable burn addresses (Tier 0) to general exposed supply (Tier 7).</p></div>
           <span id="registry-indexed" class="index-count mono">162,740 indexed BTC + ETH addresses</span></header>
         <form id="address-lookup" class="lookup-bar" aria-describedby="lookup-notice">
           <h2 id="lookup-title">Address Lookup</h2>
@@ -273,13 +279,13 @@
 
       <div class="analytics">
         <section class="panel" aria-labelledby="control-title">
-          <div class="panel-head"><div><h2 id="control-title" tabindex="-1">Control Index</h2><p class="subtitle">Exposed vs. same-age hidden ratio, quarterly ref model</p></div><span id="control-current" class="badge mono">–</span></div>
+          <div class="panel-head"><div><h2 id="control-title" tabindex="-1">Control Index</h2><p class="subtitle">Ratio of exposed vs. same-age hidden dormant coin movement by quarter (reference model).</p></div><span id="control-current" class="badge mono">–</span></div>
           <div id="control-chart" class="chart"><p class="empty">Loading control index…</p></div>
           <div class="chart-legend"><span><i class="legend-band"></i>Normal band</span><span><i class="legend-line"></i><span id="control-series-key">Reference ratio</span></span><span><i class="legend-threshold"></i>Anomaly threshold</span></div>
           <details id="control-methodology" class="methodology" hidden><summary>Methodology</summary><p></p></details>
         </section>
         <section class="panel" aria-labelledby="puzzle-title">
-          <div class="panel-head"><div><h2 id="puzzle-title">Bitcoin Puzzles</h2><p class="subtitle">#71-#160 · 2^2.5x work per 5 bits</p></div><span class="muted">Log scale</span></div>
+          <div class="panel-head"><div><h2 id="puzzle-title">Bitcoin Puzzles</h2><p class="subtitle">Known-range private-key bounties #71-#160 (2^2.5x classical work per 5 bits).</p></div><span class="muted">Log scale</span></div>
           <div class="table-wrap">
             <table class="puzzle-table" aria-labelledby="puzzle-title">
               <thead><tr><th scope="col">Puzzle</th><th scope="col">Difficulty</th><th scope="col" class="num">GPU-years</th><th scope="col" class="num">GPU cost</th><th scope="col" class="num">Bounty</th></tr></thead>
@@ -295,6 +301,7 @@
   <dialog id="alerts-dialog" aria-labelledby="alerts-title">
     <div class="dialog-head"><h2 id="alerts-title">Alerts</h2><button class="button close-dialog" type="button" aria-label="Close alerts">Close</button></div>
     <div class="dialog-body">
+      <p id="static-alerts-notice" hidden>Real-time browser web push, ntfy.sh, and webhook alerts run on the <a href="https://crypto-canary.onrender.com/" rel="noreferrer">live Crypto Canary site</a>.</p>
       <h3>Browser Push Notifications</h3>
       <div class="push-actions">
         <label class="switch-label"><input id="enable-push" type="checkbox" role="switch" aria-label="Browser push notifications" disabled><span id="push-toggle-label">Enable Push</span></label>
@@ -322,6 +329,7 @@
     <div class="dialog-head"><h2 id="proof-title">Ed25519 Proof</h2><button class="button close-dialog" type="button" aria-label="Close proof inspector">Close</button></div>
     <dl class="proof-info dialog-body">
       <div><dt>Verification</dt><dd id="proof-valid" role="status"></dd></div>
+      <div id="proof-scope" hidden><dt>Static check</dt><dd>Checks the published key ID and the presence of a signature.</dd></div>
       <div><dt>Key ID</dt><dd id="proof-key" class="mono"></dd></div>
       <div><dt>Payload SHA-256</dt><dd id="proof-hash" class="mono"></dd></div>
       <div><dt>Signed at</dt><dd id="proof-signed" class="mono"></dd></div>
