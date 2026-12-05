@@ -15,7 +15,7 @@ from backend.app import create_app
 from backend.canary_db import CanaryIndex
 from backend.config import Settings
 from backend.registry_loader import PRIVATE_NOTE
-from backend.exposure_analytics import circulating_satoshis, exposure_correction_satoshis
+from backend.exposure_analytics import circulating_satoshis, exposure_correction_satoshis, load_exposure
 
 
 COUNTS = {"0": 7996, "1": 29, "2": 11, "3": 21915, "4": 2656, "5": 12375,
@@ -434,6 +434,37 @@ class CanaryV2Tests(unittest.TestCase):
             btc = Decimal(milestone["exposed_satoshis"]) / 100_000_000
             self.assertEqual(milestone["supply_pct"], (100 * btc / supply).quantize(cents))
             self.assertEqual(milestone["exposed_pct"], (100 * btc / exposed).quantize(cents))
+
+    def test_empirical_economic_risk_curve(self):
+        risk = json.loads(self.client.get("/api/exposure").content, parse_float=Decimal)["economic_risk"]
+        curve = risk["curve"]
+        for first, second in zip(curve, curve[1:]):
+            self.assertGreater(first["cost_usd"], second["cost_usd"])
+            self.assertLessEqual(first["all_btc"], second["all_btc"])
+            self.assertLessEqual(first["single_key_btc"], second["single_key_btc"])
+        for row in curve:
+            self.assertGreaterEqual(row["all_btc"], row["single_key_btc"])
+
+        by_minimum = {row["min_btc"]: row for row in curve}
+        above_cliff, at_cliff = by_minimum[Decimal("50.1")], by_minimum[50]
+        self.assertGreater(at_cliff["all_btc"] - above_cliff["all_btc"], 1_650_000)
+        delta = Decimal(at_cliff["all_satoshis"] - above_cliff["all_satoshis"]) / 100_000_000
+        self.assertEqual(risk["cliff_50btc"]["cliff_delta_btc"], delta)
+        self.assertEqual(risk["cliff_50btc"]["cliff_delta_usd"], round(delta * risk["btc_usd_reference"], 2))
+        one_btc = next(row for row in risk["thresholds"] if row["min_btc"] == 1)
+        self.assertEqual({key: value for key, value in by_minimum[1].items() if key != "cost_usd"},
+                         {key: one_btc[key] for key in by_minimum[1] if key != "cost_usd"})
+        self.assertEqual(by_minimum[1]["cost_usd"], risk["btc_usd_reference"])
+
+    def test_economic_risk_curve_without_csv(self):
+        with tempfile.TemporaryDirectory() as directory:
+            metrics = Path(directory) / self.settings.p11_metrics_path.name
+            metrics.write_bytes(self.settings.p11_metrics_path.read_bytes())
+            risk = load_exposure(metrics, self.settings.btc_census_path)["economic_risk"]
+        self.assertEqual(len(risk["curve"]), 7)
+        self.assertEqual([row["min_btc"] for row in risk["curve"]],
+                         [row["min_btc"] for row in risk["thresholds"] if row["min_btc"] >= 1])
+        self.assertIsNone(risk["cliff_50btc"])
 
     def test_post_peak_drivers_reconcile(self):
         data = json.loads(self.client.get("/api/exposure").content, parse_float=Decimal)

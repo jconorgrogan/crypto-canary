@@ -277,7 +277,7 @@ def create_app(settings=None):
         keys = load_or_create_keys(config.keys_path)
         db.initialize(lambda event: _normalize_legacy_event(event, keys))
         registry = RegistryStore(Path(config.registry_dir), config)
-        exposure = load_exposure(config.p11_metrics_path, config.btc_census_path)
+        exposure = load_exposure(config.p11_metrics_path, config.btc_census_path, config.p11_addresses_path)
         db.seed_if_empty(lambda: build_seed_events(keys))
         application.state.db = db
         application.state.keys = keys

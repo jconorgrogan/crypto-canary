@@ -7,6 +7,8 @@ const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
 const hundredths = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const compactBtc = new Intl.NumberFormat("en-US", { notation: "compact", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const compactDelta = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1, signDisplay: "exceptZero" });
+const compactRiskCost = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumSignificantDigits: 3 });
+const compactRiskUsd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 });
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2, minimumFractionDigits: 2 });
 const wholeDollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const utc = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -40,6 +42,7 @@ const state = {
   tiers: [],
   exposure: null,
   economicRiskMode: "all",
+  economicRiskPinnedCost: null,
   heatmapMode: "wealth",
   historyMode: "security",
   pulseMode: "days_30",
@@ -955,6 +958,7 @@ function renderEconomicRisk() {
   container.hidden = false;
   status.hidden = true;
   byId("economic-risk-price").textContent = format(risk.btc_usd_reference, wholeDollars);
+  renderEconomicRiskChart();
   const cliffIndex = risk.thresholds.findIndex((row) => row.min_btc === 50);
   if (cliffIndex > 0 && risk.p2pk_50btc_cliff) {
     const cliff = risk.thresholds[cliffIndex];
@@ -965,6 +969,187 @@ function renderEconomicRisk() {
       + " early P2PK addresses near 50 BTC. Hash-protected coins face a separate cracking cost within the short mempool window when spent.";
     note.hidden = false;
   }
+}
+
+function renderEconomicRiskChart() {
+  const risk = state.exposure?.economic_risk;
+  const visual = byId("economic-risk-visual");
+  const curve = risk?.curve ?? [];
+  visual.hidden = !curve.length;
+  if (!curve.length) return;
+  const container = byId("economic-risk-chart");
+  const width = container.clientWidth;
+  if (width < 140) return;
+  const height = 265;
+  const left = 54;
+  const right = width - 58;
+  const top = 28;
+  const bottom = 226;
+  const price = risk.btc_usd_reference;
+  const last = curve.length - 1;
+  const lowCost = curve[last].cost_usd;
+  const highCost = Math.max(10_000_000_000, curve[0].cost_usd);
+  const highLog = Math.log10(highCost);
+  const logSpan = highLog - Math.log10(lowCost);
+  const maxBtc = Math.max(8_000_000, Math.ceil(curve[last].all_btc / 2_000_000) * 2_000_000);
+  const x = (cost) => left + (right - left) * (highLog - Math.log10(cost)) / logSpan;
+  const y = (btc) => bottom - (bottom - top) * btc / maxBtc;
+  const costLabel = (cost) => format(cost, compactRiskCost).replace(/K$/, "k");
+  const positions = curve.map((point) => x(point.cost_usd));
+  const singleKeyMode = state.economicRiskMode === "single_key";
+  visual.classList.toggle("is-single-key", singleKeyMode);
+  const chart = svg("svg", { viewBox: `0 0 ${width} ${height}`, role: "group",
+    "aria-label": "BTC and USD at economic risk by cracking cost per key",
+    "aria-describedby": "economic-risk-caption" });
+
+  chart.append(svg("text", { class: "risk-axis-title", x: left, y: 16 }, "BTC at risk"),
+    svg("text", { class: "risk-axis-title", x: right, y: 16, "text-anchor": "end" }, "USD at risk"));
+  for (let value = 0; value <= maxBtc; value += maxBtc / 4) {
+    const axisY = y(value);
+    chart.append(svg("line", { class: value === 0 ? "baseline" : "gridline", x1: left, x2: right, y1: axisY, y2: axisY }),
+      svg("text", { x: left - 8, y: axisY + 3, "text-anchor": "end" }, value ? value / 1_000_000 + "M" : "0"));
+  }
+  for (const value of [0, 100_000_000_000, 200_000_000_000, 300_000_000_000, 350_000_000_000]) {
+    const axisY = y(value / price);
+    if (axisY < top) continue;
+    chart.append(svg("line", { class: "baseline", x1: right, x2: right + 4, y1: axisY, y2: axisY }),
+      svg("text", { x: right + 8, y: axisY + 3 }, costLabel(value)));
+  }
+  for (const axisX of [left, right]) {
+    chart.append(svg("line", { class: "baseline", x1: axisX, x2: axisX, y1: top, y2: bottom }));
+  }
+
+  let previousLabelX = -Infinity;
+  for (const cost of [10_000_000_000, 1_000_000_000, 100_000_000, 10_000_000, 1_000_000, 100_000, lowCost]) {
+    if (cost < lowCost) continue;
+    const axisX = x(cost);
+    chart.append(svg("line", { class: "gridline", x1: axisX, x2: axisX, y1: top, y2: bottom }),
+      svg("line", { class: "baseline", x1: axisX, x2: axisX, y1: bottom, y2: bottom + 4 }));
+    const end = cost === lowCost;
+    if (axisX - previousLabelX < (end ? 45 : 38)) continue;
+    chart.append(svg("text", { x: axisX, y: bottom + 18, "text-anchor": "middle" }, costLabel(cost)));
+    previousLabelX = axisX;
+  }
+
+  const gradient = svg("linearGradient", { id: "economic-risk-wash", x1: "0%", x2: "0%", y1: "0%", y2: "100%" });
+  gradient.append(svg("stop", { offset: "0%", "stop-color": "#C82829", "stop-opacity": .09 }),
+    svg("stop", { offset: "100%", "stop-color": "#C82829", "stop-opacity": 0 }));
+  const line = (key) => "M" + curve.map((point, index) => `${positions[index]},${y(point[key])}`).join(" L");
+  const allPath = line("all_btc");
+  chart.append(append(svg("defs"), gradient),
+    svg("path", { class: "risk-wash", d: `${allPath} L${right},${bottom} L${positions[0]},${bottom} Z`, fill: "url(#economic-risk-wash)" }));
+
+  const cliffIndex = curve.findIndex((point) => point.min_btc === 50);
+  const cliff = risk.cliff_50btc;
+  const cliffX = positions[cliffIndex];
+  if (cliff && cliffIndex >= 0) {
+    chart.append(svg("line", { class: "risk-cliff-marker", x1: cliffX, x2: cliffX, y1: top, y2: bottom }));
+  }
+  chart.append(svg("path", { class: "risk-line risk-all", d: allPath }),
+    svg("path", { class: "risk-line risk-single-key", d: line("single_key_btc") }));
+
+  const crosshair = svg("line", { class: "history-crosshair", y1: top, y2: bottom });
+  const allDot = svg("circle", { class: "risk-dot risk-all", r: 4.5 });
+  const singleDot = svg("circle", { class: "risk-dot risk-single-key", r: 3 });
+  chart.append(crosshair, allDot, singleDot);
+  if (cliff && cliffIndex >= 0) {
+    const delta = `+${format(cliff.cliff_delta_btc, compactBtc)} BTC / +${costLabel(cliff.cliff_delta_usd)}`;
+    const compact = cliffX - left < 240;
+    const badgeWidth = compact ? 116 : 219;
+    const badgeHeight = compact ? 33 : 23;
+    const badgeX = Math.max(left + 3, cliffX - badgeWidth - 8);
+    const badgeY = top + 7;
+    const text = svg("text", { class: "risk-cliff-label", x: badgeX + 8, y: badgeY + 15 },
+      compact ? "50 BTC cliff" : `50 BTC cliff: ${delta}`);
+    if (compact) text.append(svg("tspan", { x: badgeX + 8, dy: 12 }, delta));
+    chart.append(svg("line", { class: "risk-cliff-marker", x1: Math.min(badgeX + badgeWidth, cliffX), x2: cliffX,
+      y1: badgeY + badgeHeight / 2, y2: badgeY + badgeHeight / 2 }),
+    svg("rect", { class: "risk-cliff-badge", x: badgeX, y: badgeY, width: badgeWidth, height: badgeHeight, rx: 3 }), text);
+  }
+
+  const target = svg("rect", { class: "history-target risk-target", x: left, y: top, width: right - left, height: bottom - top,
+    tabindex: 0, role: "slider", "aria-label": "Cracking cost milestone", "aria-valuemin": 1, "aria-valuemax": curve.length });
+  chart.append(target);
+  const pin = byId("economic-risk-pin");
+  const costCell = byId("economic-risk-cost");
+  const allCell = byId("economic-risk-all");
+  const singleCell = byId("economic-risk-single");
+  const addressCell = byId("economic-risk-addresses");
+  const presets = Array.from(byId("economic-risk-controls").querySelectorAll("button"), (control) => ({
+    control,
+    index: curve.findIndex((point) => point.cost_usd === Number(control.dataset.costUsd) || point.min_btc === Number(control.dataset.minBtc))
+  }));
+  let selected;
+  function show(index) {
+    if (selected === index) return;
+    selected = index;
+    const point = curve[index];
+    const cost = `${costLabel(point.cost_usd)} (${format(point.min_btc, decimal)} BTC)`;
+    const amount = (key) => `${format(point[key + "_btc"], compactBtc)} BTC · ${format(point[key + "_usd"], compactRiskUsd)} (${percent(point[key + "_supply_pct"])} of BTC)`;
+    costCell.textContent = cost;
+    allCell.textContent = amount("all");
+    singleCell.textContent = amount("single_key");
+    addressCell.textContent = `${format(point.all_addresses)} all · ${format(point.single_key_addresses)} single-key`;
+    costCell.title = format(point.cost_usd, usd) + " per key";
+    target.setAttribute("aria-valuenow", index + 1);
+    target.setAttribute("aria-valuetext", `${cost}. All exposed ${allCell.textContent}. Single-key only ${singleCell.textContent}. Addresses ${addressCell.textContent}.`);
+    crosshair.setAttribute("x1", positions[index]);
+    crosshair.setAttribute("x2", positions[index]);
+    allDot.setAttribute("cx", positions[index]);
+    allDot.setAttribute("cy", y(point.all_btc));
+    singleDot.setAttribute("cx", positions[index]);
+    singleDot.setAttribute("cy", y(point.single_key_btc));
+  }
+  function select(index, pinned) {
+    state.economicRiskPinnedCost = pinned ? curve[index].cost_usd : null;
+    show(index);
+    pin.textContent = pinned ? "Unpin" : "Pin";
+    pin.setAttribute("aria-pressed", String(pinned));
+    for (const preset of presets) preset.control.setAttribute("aria-pressed", String(pinned && preset.index === index));
+  }
+  function nearest(event) {
+    const bounds = target.getBoundingClientRect();
+    const position = left + (event.clientX - bounds.left) * (right - left) / bounds.width;
+    return positions.reduce((best, point, index) => Math.abs(point - position) < Math.abs(positions[best] - position) ? index : best, 0);
+  }
+  for (const { control, index } of presets) {
+    control.disabled = index < 0;
+    control.onclick = () => select(index, true);
+    if (index >= 0 && control.dataset.minBtc) {
+      const point = curve[index];
+      const cost = point.min_btc === 1 ? Math.round(point.cost_usd / 1000) * 1000 : point.cost_usd;
+      control.textContent = `${costLabel(cost)} (${point.min_btc} BTC)`;
+    }
+  }
+  pin.onclick = () => select(selected, state.economicRiskPinnedCost == null);
+  target.addEventListener("pointermove", (event) => {
+    if (state.economicRiskPinnedCost == null) show(nearest(event));
+  });
+  target.addEventListener("pointerleave", () => {
+    if (state.economicRiskPinnedCost == null && document.activeElement !== target) show(last);
+  });
+  target.addEventListener("blur", () => {
+    if (state.economicRiskPinnedCost == null) show(last);
+  });
+  target.addEventListener("click", (event) => {
+    const pinning = state.economicRiskPinnedCost == null;
+    select(pinning ? nearest(event) : selected, pinning);
+  });
+  target.addEventListener("keydown", (event) => {
+    const pinned = state.economicRiskPinnedCost != null;
+    const next = { ArrowLeft: selected - 1, ArrowDown: selected - 1, ArrowRight: selected + 1,
+      ArrowUp: selected + 1, Home: 0, End: last, Escape: last, Enter: selected, " ": selected }[event.key];
+    if (next == null) return;
+    event.preventDefault();
+    const keepPin = event.key === "Enter" || event.key === " " ? !pinned : pinned && event.key !== "Escape";
+    select(Math.max(0, Math.min(last, next)), keepPin);
+  });
+
+  const focused = document.activeElement?.classList.contains("risk-target");
+  container.replaceChildren(chart);
+  const pinnedIndex = curve.findIndex((point) => point.cost_usd === state.economicRiskPinnedCost);
+  select(pinnedIndex >= 0 ? pinnedIndex : last, pinnedIndex >= 0);
+  if (focused) target.focus({ preventScroll: true });
 }
 
 function renderHeatmap() {
@@ -2310,6 +2495,7 @@ function switchTab(name) {
   if (location.hash !== "#" + name) history.pushState(null, "", "#" + name);
   if (name === "overview") {
     renderHistory();
+    renderEconomicRiskChart();
     renderPulse();
   }
   if (name === "canaries") renderControl();
@@ -2356,6 +2542,7 @@ for (const link of document.querySelectorAll('a[href="#canaries"]')) {
 if (window.ResizeObserver) {
   const renderers = new Map([
     [byId("supply-history"), renderHistory],
+    [byId("economic-risk-chart"), renderEconomicRiskChart],
     [byId("control-chart"), renderControl],
     [byId("pulse-chart"), renderPulse]
   ]);
@@ -2370,6 +2557,7 @@ if (window.ResizeObserver) {
   for (const container of renderers.keys()) resize.observe(container);
 } else {
   window.addEventListener("resize", renderPulse);
+  window.addEventListener("resize", renderEconomicRiskChart);
 }
 
 byId("overview-wallet-form").addEventListener("submit", (event) => {

@@ -140,7 +140,7 @@ def validate_output(output, registry):
 def build():
     settings = Settings()
     registry = RegistryStore(settings.registry_dir, settings)
-    exposure = build_exposure_report(settings.p11_metrics_path, settings.btc_census_path)
+    exposure = build_exposure_report(settings.p11_metrics_path, settings.btc_census_path, settings.p11_addresses_path)
     keys = load_or_create_keys(settings.keys_path)
     events = []
     for seed in build_seed_events(keys):

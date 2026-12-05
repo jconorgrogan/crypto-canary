@@ -195,6 +195,34 @@ tbody tr:last-child > td { border-bottom: 0; }
 .exposure-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 10px; min-height: 45px; padding: 7px var(--panel-x); margin-top: auto; border-top: 1px solid var(--line); background: var(--subtle); color: var(--ink-secondary); font-size: 11px; }
 #economic-risk-panel .panel-head { flex-wrap: wrap; }
 #economic-risk-panel .panel-head > :first-child { flex: 1 1 450px; }
+#economic-risk-controls { display: flex; flex-wrap: wrap; gap: 5px; padding: 10px var(--panel-x) 12px; }
+#economic-risk-controls button { min-height: 27px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--subtle); color: var(--ink-secondary); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+#economic-risk-controls button:hover { border-color: var(--strong); color: var(--ink); }
+#economic-risk-controls button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--panel); }
+#economic-risk-readout { gap: 6px 18px; padding-inline: var(--panel-x); }
+#economic-risk-readout > div:first-child { min-width: 158px; }
+.chart.economic-risk-chart { padding: 0; }
+.economic-risk-chart svg { height: 265px; }
+.economic-risk-chart .risk-axis-title { fill: var(--ink-secondary); font-weight: 600; }
+.risk-all { --risk-color: var(--red-bar); }
+.risk-single-key { --risk-color: var(--amber); }
+.risk-line { fill: none; stroke: var(--risk-color); stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.4; }
+.risk-line.risk-single-key { stroke-width: 2; stroke-dasharray: 6 3; }
+.risk-dot { stroke: var(--risk-color); stroke-width: 1.8; fill: var(--panel); }
+.risk-dot.risk-single-key { fill: var(--risk-color); stroke: var(--panel); stroke-width: 1; }
+.risk-cliff-marker { stroke: var(--red-bar); stroke-opacity: .48; stroke-dasharray: 4 4; }
+.risk-cliff-badge { fill: var(--red-bg); stroke: #E7B6B4; }
+.economic-risk-chart .risk-cliff-label { fill: var(--red); font-size: 9px; font-weight: 600; }
+.risk-target:focus-visible { outline: none; stroke: var(--focus); stroke-width: 1.5; }
+.chart-caption.economic-risk-caption { flex-wrap: wrap; gap: 5px 16px; padding: 0 var(--panel-x) 11px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.economic-risk-legend { display: flex; flex-wrap: wrap; gap: 5px 13px; margin: 0; padding: 0; list-style: none; }
+.economic-risk-legend li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.economic-risk-legend li::before { content: ""; width: 19px; border-top: 2px solid var(--risk-color); }
+.economic-risk-legend .risk-single-key::before { border-top-style: dashed; }
+.is-single-key .economic-risk-legend .risk-all::before { opacity: .35; }
+.is-single-key :is(.risk-line.risk-all, .risk-dot.risk-all, .risk-wash) { opacity: .35; }
+.is-single-key .risk-line.risk-single-key { stroke-width: 2.6; stroke-dasharray: none; }
+.is-single-key .economic-risk-legend .risk-single-key::before { border-top-style: solid; }
 .economic-risk-table { min-width: 660px; font-size: 12px; }
 .economic-risk-table tr > :first-child { padding-left: var(--panel-x); }
 .economic-risk-table tr > :last-child { padding-right: var(--panel-x); }

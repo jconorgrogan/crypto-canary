@@ -1,9 +1,13 @@
 """Bitcoin exposure history and census for the local P11 snapshot."""
 
+import csv
+import gzip
 import json
+from bisect import bisect_right
 from datetime import UTC, date, datetime
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 from fractions import Fraction
+from pathlib import Path
 
 SATOSHIS = 100_000_000
 HALVING_INTERVAL = 210_000
@@ -29,6 +33,10 @@ SCRIPT_DETAILS = {
     "P2MS": ("p2ms", "Bare Multisig (P2MS)", "structural", "Structural pubkeys in script", "MEDIUM"),
 }
 SINGLE_KEY_SCRIPTS = ("P2PK", "P2PKH", "P2WPKH", "P2TR")
+P11_SINGLE_KEY_SCRIPTS = {"PUBKEY", "PUBKEYHASH", "WITNESS_V0_KEYHASH", "WITNESS_V1_TAPROOT"}
+RISK_BTC_MILESTONES = (200_000, 100_000, 50_000, 10_000, 5_000, 1_000, 500, 100,
+                       Decimal("50.1"), 50, 10, 5, 1)
+RISK_USD_MILESTONES = (1_000_000_000, 100_000_000, 10_000_000, 1_000_000, 100_000)
 CORRECTION_NOTE = (
     "P11 exposure is reduced by 50 BTC for Genesis, plus 100 BTC for the "
     "BIP-30 duplicate coinbases from block 91,880 onward."
@@ -207,7 +215,60 @@ def _script_maps(rows, correction, supply, secure):
     return supply_map, heatmap, balances
 
 
-def _economic_risk(census, correction, supply, exposed, single_key):
+def _risk_amounts(addresses, sats, price, supply, exposed):
+    return dict(addresses=addresses, satoshis=sats, btc=_btc(sats),
+                usd=float(round(sats * price / SATOSHIS, 2)),
+                supply_pct=_pct(sats, supply), exposed_pct=_pct(sats, exposed))
+
+
+def _risk_totals(all_addresses, all_sats, single_addresses, single_sats, price, supply, exposed):
+    return {
+        f"{coverage}_{field}": value
+        for coverage, addresses, sats in (("all", all_addresses, all_sats),
+                                         ("single_key", single_addresses, single_sats))
+        for field, value in _risk_amounts(addresses, sats, price, supply, exposed).items()
+    }
+
+
+def _empirical_risk_curve(path, price, supply, exposed):
+    minimums = sorted(set(RISK_BTC_MILESTONES) | {cost / price for cost in RISK_USD_MILESTONES if cost >= price})
+    satoshi_cutoffs = [int((Decimal(btc) * SATOSHIS).to_integral_value(rounding=ROUND_CEILING)) for btc in minimums]
+    counts = [0] * len(minimums)
+    balances = [0] * len(minimums)
+    single_counts = [0] * len(minimums)
+    single_balances = [0] * len(minimums)
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", newline="", encoding="utf-8-sig") as stream:
+        rows = csv.reader(stream)
+        header = next(rows)
+        balance_column = header.index("balance_btc")
+        script_column = header.index("script_type")
+        for row in rows:
+            sats = _sats(row[balance_column])
+            # Bucket each address at the highest cutoff it meets, then accumulate once.
+            index = bisect_right(satoshi_cutoffs, sats) - 1
+            if index >= 0:
+                counts[index] += 1
+                balances[index] += sats
+                if row[script_column].upper() in P11_SINGLE_KEY_SCRIPTS:
+                    single_counts[index] += 1
+                    single_balances[index] += sats
+
+    curve = []
+    all_addresses = all_sats = single_addresses = single_sats = 0
+    for index in reversed(range(len(minimums))):
+        minimum = minimums[index]
+        all_addresses += counts[index]
+        all_sats += balances[index]
+        single_addresses += single_counts[index]
+        single_sats += single_balances[index]
+        curve.append(dict(min_btc=float(round(minimum, 4)), cost_usd=float(round(minimum * price, 2)),
+                          **_risk_totals(all_addresses, all_sats, single_addresses, single_sats,
+                                         price, supply, exposed)))
+    return curve
+
+
+def _economic_risk(census, correction, supply, exposed, single_key, p11_csv_path):
     price = census["references"]["btc_usd"]
     dollars_per_btc = Decimal(str(price))
     thresholds = []
@@ -228,19 +289,25 @@ def _economic_risk(census, correction, supply, exposed, single_key):
             id=f"ge{minimum}" if minimum else "all", min_btc=minimum,
             label=f">={minimum:,} BTC" if minimum else "All exposed (>0)",
             max_cost_usd=round(minimum * dollars_per_btc),
-            all_addresses=all_addresses, all_btc=_btc(all_sats),
-            all_supply_pct=_pct(all_sats, supply), all_exposed_pct=_pct(all_sats, exposed),
-            all_usd=float(round(all_sats * dollars_per_btc / SATOSHIS, 2)),
-            single_key_addresses=single_key_addresses_min if minimum else None,
-            single_key_addresses_min=single_key_addresses_min, single_key_btc=_btc(single_key_sats),
-            single_key_supply_pct=_pct(single_key_sats, supply), single_key_exposed_pct=_pct(single_key_sats, exposed),
-            single_key_usd=float(round(single_key_sats * dollars_per_btc / SATOSHIS, 2)),
+            single_key_addresses_min=single_key_addresses_min,
+            **_risk_totals(all_addresses, all_sats, single_key_addresses_min if minimum else None,
+                           single_key_sats, dollars_per_btc, supply, exposed),
         ))
     if (all_sats, single_key_sats) != (exposed, single_key):
         raise ValueError("Economic risk tiers do not reconcile with P11 exposure totals")
 
     callouts = census["callouts"]
     cliff = callouts["p2pk_49_9_to_50_1_btc_inclusive"]
+    if p11_csv_path is not None and p11_csv_path.is_file():
+        curve = _empirical_risk_curve(p11_csv_path, dollars_per_btc, supply, exposed)
+        cliff_sats = next(row["all_satoshis"] for row in curve if row["min_btc"] == 50) - next(
+            row["all_satoshis"] for row in curve if row["min_btc"] == 50.1)
+        cliff_50btc = dict(cliff_delta_btc=_btc(cliff_sats, 8),
+                           cliff_delta_usd=float(round(cliff_sats * dollars_per_btc / SATOSHIS, 2)))
+    else:
+        curve = [dict(row, cost_usd=float(round(row["min_btc"] * dollars_per_btc, 2)))
+                 for row in thresholds if row["min_btc"] >= 1]
+        cliff_50btc = None
     return dict(
         btc_usd_reference=price,
         methodology="Cumulative exposed BTC held in addresses with balance at or above each break-even cracking "
@@ -253,10 +320,19 @@ def _economic_risk(census, correction, supply, exposed, single_key):
                              exposed_pct=_pct(row["exposed_satoshis"], exposed))
                         for row in callouts["usd_thresholds"]],
         thresholds=thresholds,
+        curve=curve,
+        cliff_50btc=cliff_50btc,
     )
 
 
-def load_exposure(metrics_path, census_path):
+def load_exposure(metrics_path, census_path, p11_csv_path=None):
+    metrics_path = Path(metrics_path)
+    if p11_csv_path is None:
+        preferred = metrics_path.parent / "p11_risq_addresses_ge1btc_2026-12-04.csv.gz"
+        p11_csv_path = preferred if preferred.is_file() else next(
+            iter(sorted(metrics_path.parent.glob("p11_risq_addresses_ge1btc_*.csv.gz"))), None)
+    else:
+        p11_csv_path = Path(p11_csv_path)
     blocks = sorted(json.loads(metrics_path.read_bytes())["blocks"], key=lambda row: int(row["block_height"]))
     census = json.loads(census_path.read_bytes())
     first_weekly = next(row for row in blocks if int(row["block_height"]) >= FIRST_WEEKLY_HEIGHT)
@@ -314,7 +390,7 @@ def load_exposure(metrics_path, census_path):
                 census_reference_supply_btc=census["references"]["circulating_supply_btc"],
                 census_reference_supply_block=census["references"]["circulating_supply_block"],
                 correction_note=CORRECTION_NOTE, global_summary=summary, supply_map=supply_map,
-                economic_risk=_economic_risk(census, correction, supply, exposed, single_key),
+                economic_risk=_economic_risk(census, correction, supply, exposed, single_key, p11_csv_path),
                 methodology_notes=[*METHODOLOGY_REVISIONS, accounting],
                 ever_revealed_addresses_est=1_500_000_000,
                 wealth_heatmap=_wealth_heatmap(wealth, correction, exposed), script_heatmap=script_heatmap,

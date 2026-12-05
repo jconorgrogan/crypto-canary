@@ -154,15 +154,39 @@
       <section id="economic-risk-panel" class="panel" aria-labelledby="economic-risk-title">
         <div class="panel-head">
           <div>
-            <h2 id="economic-risk-title">Supply at Economic Risk of Cracking</h2>
+            <h2 id="economic-risk-title">BTC &amp; USD at Economic Risk vs. Cracking Cost per Key</h2>
             <p class="subtitle">Exposed BTC economically worth cracking at each assumed cost per key break (at <span id="economic-risk-price">$49,342</span>/BTC snapshot price). Multisig outputs require breaking multiple keys, so single-key supply is shown separately.</p>
           </div>
           <div id="economic-risk-modes" class="segments" role="group" aria-label="Economic risk coverage">
-            <button type="button" data-mode="all" aria-pressed="true" aria-controls="economic-risk-table">All Exposed</button>
-            <button type="button" data-mode="single_key" aria-pressed="false" aria-controls="economic-risk-table">Single-Key Only</button>
+            <button type="button" data-mode="all" aria-pressed="true" aria-controls="economic-risk-chart economic-risk-table">All Exposed</button>
+            <button type="button" data-mode="single_key" aria-pressed="false" aria-controls="economic-risk-chart economic-risk-table">Single-Key Only</button>
           </div>
         </div>
         <p id="economic-risk-status" class="empty" role="status">Loading economic risk estimates…</p>
+        <div id="economic-risk-visual" hidden>
+          <div id="economic-risk-controls" role="group" aria-label="Cost per key milestones">
+            <button type="button" data-cost-usd="1000000000" aria-pressed="false">$1B</button>
+            <button type="button" data-cost-usd="100000000" aria-pressed="false">$100M</button>
+            <button type="button" data-cost-usd="10000000" aria-pressed="false">$10M</button>
+            <button type="button" data-min-btc="50" aria-pressed="false">$2.47M (50 BTC)</button>
+            <button type="button" data-cost-usd="1000000" aria-pressed="false">$1M</button>
+            <button type="button" data-cost-usd="100000" aria-pressed="false">$100k</button>
+            <button type="button" data-min-btc="1" aria-pressed="false">$49k (1 BTC)</button>
+          </div>
+          <dl id="economic-risk-readout" class="history-readout" aria-label="Selected cost per key">
+            <div><dt>Cost / key</dt><dd class="mono"><span id="economic-risk-cost"></span><button id="economic-risk-pin" class="checkpoint-pin" type="button" aria-pressed="false">Pin</button></dd></div>
+            <div><dt>All exposed</dt><dd id="economic-risk-all" class="mono exposed"></dd></div>
+            <div><dt>Single-key only</dt><dd id="economic-risk-single" class="mono reuse"></dd></div>
+            <div><dt>Addresses</dt><dd id="economic-risk-addresses" class="mono"></dd></div>
+          </dl>
+          <div id="economic-risk-chart" class="chart economic-risk-chart"></div>
+          <div class="chart-caption economic-risk-caption">
+            <p id="economic-risk-caption">Cumulative BTC &amp; USD economically worth cracking as cost per key falls (log scale)</p>
+            <ul class="economic-risk-legend" aria-label="Chart legend">
+              <li class="risk-all">All exposed</li><li class="risk-single-key">Single-key only</li>
+            </ul>
+          </div>
+        </div>
         <div id="economic-risk-table" class="table-wrap" role="region" aria-labelledby="economic-risk-title" tabindex="0" hidden></div>
         <footer id="economic-risk-note" hidden></footer>
       </section>
