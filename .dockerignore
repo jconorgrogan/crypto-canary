@@ -6,6 +6,8 @@
 !frontend/**
 !bundle_data/
 !bundle_data/**
+!scripts/
+!scripts/live_canary_sweep.py
 !docs/
 !docs/api/
 !docs/api/live-heartbeat.json

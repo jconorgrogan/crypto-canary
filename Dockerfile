@@ -4,7 +4,8 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     CANARY_DATA_DIR=/data \
-    CANARY_RECENT_PULSE_LIVE_APPROVED=1
+    CANARY_RECENT_PULSE_LIVE_APPROVED=1 \
+    CANARY_METRICS_CHECKPOINT_LIVE=1
 WORKDIR /app
 
 RUN groupadd --gid 10001 canary \
@@ -15,6 +16,7 @@ RUN pip install --no-cache-dir --no-compile -r requirements.txt
 COPY backend/ backend/
 COPY frontend/ frontend/
 COPY bundle_data/ bundle_data/
+COPY scripts/live_canary_sweep.py scripts/live_canary_sweep.py
 # The Atom endpoint is generated from the latest validated heartbeat at runtime.
 COPY docs/api/live-heartbeat.json docs/api/live-heartbeat.json
 COPY docs/api/site-metrics.json docs/api/site-metrics.json

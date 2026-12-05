@@ -550,6 +550,14 @@ class LiveHeartbeat:
             self._task = None
 
     async def _run(self, on_update):
+        try:
+            await self._run_loops(on_update)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._record_error(exc)
+
+    async def _run_loops(self, on_update):
         from scripts.live_canary_sweep import (
             PublicChainClient, refresh_blocks, sweep_addresses, encode, iso, merge_wakeups, rolling_moves,
         )

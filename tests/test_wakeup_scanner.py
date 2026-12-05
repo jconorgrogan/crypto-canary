@@ -101,16 +101,21 @@ class ScannerTests(unittest.TestCase):
             self.assertIs(watch[field], sys.intern(watch[field]))
         self.assertTrue(all(row["tier"] != "4B" for row in self.watches.values()))
         script = """
-import resource, sys
+import tracemalloc
 from backend.config import BUNDLE_DATA
 from backend.wakeup_scanner import load_full_public_btc_watches
+tracemalloc.start()
 watches = load_full_public_btc_watches(BUNDLE_DATA)
 assert len(watches) == 43053
-rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-print(rss if sys.platform == 'darwin' else rss * 1024)
+_, peak = tracemalloc.get_traced_memory()
+print(peak)
 """
-        rss = int(subprocess.check_output([sys.executable, "-c", script], cwd=BUNDLE_DATA.parent))
-        self.assertLess(rss, 100_000_000)
+        peak = int(subprocess.check_output([sys.executable, "-c", script], cwd=BUNDLE_DATA.parent))
+        self.assertLess(peak, 35_000_000)
+        dockerfile = (BUNDLE_DATA.parent / "Dockerfile").read_text(encoding="utf-8")
+        dockerignore = (BUNDLE_DATA.parent / ".dockerignore").read_text(encoding="utf-8")
+        self.assertIn("COPY scripts/live_canary_sweep.py scripts/live_canary_sweep.py", dockerfile)
+        self.assertIn("!scripts/live_canary_sweep.py", dockerignore)
 
     def test_script_types(self):
         for address, expected in [(DEST, "P2WSH"), ("bc1q" + "q" * 38, "P2WPKH"),
