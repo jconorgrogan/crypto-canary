@@ -342,7 +342,9 @@ def create_app(settings=None):
 
         def heartbeat_update(heartbeat, new_wakeups):
             application.state.hub.publish("heartbeat", dict(wakeup_summary(heartbeat),
-                                          blocks=heartbeat["blocks"], btc_usd_live=heartbeat["btc_usd_live"]))
+                                          blocks=heartbeat["blocks"], btc_usd_live=heartbeat["btc_usd_live"],
+                                          activated_moves=heartbeat["activated_moves"],
+                                          new_activations_24h=heartbeat["new_activations_24h"]))
             for wakeup in new_wakeups:
                 application.state.hub.publish("wakeup", wakeup)
 
@@ -642,7 +644,6 @@ def create_app(settings=None):
         state.db.save_event(event)
         visible = _public_event(event, state.keys)
         state.hub.publish("event", event)
-        state.push.dispatch(visible)
         response.headers["Cache-Control"] = "private, no-store"
         return visible
 

@@ -239,7 +239,7 @@ class APIIntegrationTests(unittest.TestCase):
         self.assertTrue(headers["Authorization"].startswith("vapid "))
         self.assertEqual(headers["content-encoding"], "aes128gcm")
 
-    def test_severity_filter_test_delivery_and_simulation_fanout(self):
+    def test_test_delivery_and_simulation_dispatch_block(self):
         self.transport.side_effect = None
         self.transport.return_value = MockResponse(204)
         profile = self.client.post("/api/alerts/preferences", json={
@@ -266,18 +266,25 @@ class APIIntegrationTests(unittest.TestCase):
         self.client.portal.call(self._wait_for_dispatch)
         self.webpush.assert_not_called()
         self.transport.assert_not_called()
-        event = self.client.post("/api/simulate", json=SCENARIO).json()
+        with patch.object(self.app.state.push, "dispatch") as dispatch:
+            event = self.client.post("/api/simulate", json=SCENARIO).json()
+            dispatch.assert_not_called()
         self.client.portal.call(self._wait_for_dispatch)
-        self.webpush.assert_called_once()
-        self.check_delivery(secret, ["canary-test_1", "second"], "Simulation: " + event["reason_short"], "5", "bell", title="Simulation: Crypto Canary")
-        self.assertEqual(json.loads(self.webpush.call_args.kwargs["data"])["event"], event)
-        self.assertEqual(json.loads(self._webhook_call().kwargs["data"]), event)
+        self.webpush.assert_not_called()
+        self.transport.assert_not_called()
+        self.client.portal.call(self._dispatch_simulation, event)
+        self.webpush.assert_not_called()
+        self.transport.assert_not_called()
         with sqlite3.connect(self.settings.db_path) as connection:
             rows = connection.execute(
                 "SELECT channel, status FROM alert_delivery_logs WHERE event_id = ? ORDER BY channel",
                 (event["id"],),
             ).fetchall()
-        self.assertEqual(rows, [("ntfy", "sent"), ("ntfy", "sent"), ("push", "sent"), ("webhook", "sent")])
+        self.assertEqual(rows, [])
+
+    async def _dispatch_simulation(self, event):
+        self.app.state.push.dispatch(event)
+        await self._wait_for_dispatch()
 
     def _webhook_call(self):
         hook, = [call for call in self.transport.call_args_list if call.args[2] == WEBHOOK_URL]

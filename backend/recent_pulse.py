@@ -144,6 +144,7 @@ class RecentPulse:
         if live_blocks:
             source, label = "mempool.space", "Last ~2.5 hours (15 blocks)"
             blocks = live_blocks
+            # The scanner's activations count only high/critical wakeups, never routine spends.
             breaks = (Counter({block["height"]: block["activations"] for block in blocks}) if heartbeat_blocks
                       else await asyncio.to_thread(_recorded_breaks, self.db, blocks[0]["height"], blocks[-1]["height"]))
         else:

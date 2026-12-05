@@ -157,13 +157,17 @@ def build_atom_feed(heartbeat):
         if wakeup["concern"] in FLAGGED:
             entry("wakeup:" + wakeup["id"], wakeup["classification"], wakeup["block_time_utc"],
                   wakeup["tx_url"], wakeup["description"])
-    for move in heartbeat["activated_moves"]:
+    eligible = [move for move in heartbeat["activated_moves"]
+                if move["tier"] != "ETH-2" and (move["chain"] != "BTC" or (move.get("txid")
+                    and move.get("block_height") is not None
+                    and not (move["tier"] == "6A" and "Taproot script-path spend" in move.get("note", ""))))]
+    for move in eligible:
         move_entry(move, True)
     check = heartbeat["hourly"][-1] if heartbeat["hourly"] else {}
     checked = check.get("watches_checked", 0)
     tip = check.get("btc_tip", heartbeat["btc_tip_height"])
     entry("heartbeat:" + updated,
-          f"Canary sweep: {heartbeat['new_activations_24h']} new activations across {checked} watches (BTC #{tip})",
+          f"Canary sweep: {len(eligible)} new activations across {checked} watches (BTC #{tip})",
           updated, PAGES_URL + "#live-activity-strip",
           f"{heartbeat.get('flagged_wakeups_24h', 0)} flagged wakeups and "
           f"{heartbeat.get('wakeups_24h', 0)} total wakeups in the last 24 hours.")
@@ -376,7 +380,7 @@ def validate_wakeups(payload, full_watches):
         if cursor > payload["btc_tip_height"]:
             raise ValueError("Scan cursor above tip")
     if (payload["block_scan_watches"] != len(full_watches) or not isinstance(recent, list)
-            or len(recent) > 40 or payload["wakeups_24h"] != len(recent)):
+            or len(recent) > 200 or payload["wakeups_24h"] != len(recent)):
         raise ValueError("Invalid wakeup counters")
     seen = set()
     sort_keys = []

@@ -47,9 +47,9 @@ class OracleTests(unittest.TestCase):
         cases = [
             ("0A", {}, "BREAK", .995, 1), ("0B", {}, "BREAK", .995, 1),
             ("6A", {"taproot_key_path": True}, "BREAK", .995, 1),
-            ("6A", {"witness_len": 1}, "BREAK", .995, 1),
+            ("6A", {"witness_len": 1}, "CUSTODY", 0, .005),
             ("6A", {"witness_len": 3, "taproot_key_path": True}, "CUSTODY", 0, .005),
-            ("6A", {}, "WATCH", 0, 1),
+            ("6A", {}, "CUSTODY", 0, .005),
             ("6B", {"puzzle_number": 150, "puzzle_single_solve": True}, "HIGH", .90, 1),
             ("6B", {"puzzle_number": 160, "puzzle_single_solve": True, "puzzle_mass_move": True},
              "CREATOR", 0, .08),

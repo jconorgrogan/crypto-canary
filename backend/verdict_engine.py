@@ -30,6 +30,8 @@ def _classify(event):
     f = event.get("fingerprints", {})
     tags = [tag for key, _, tag in SWEEP_EVIDENCE if _yes(f.get(key))]
     if tier in {"0A", "0B"}:
+        if _yes(f.get("burn_candidate")) or _yes(f.get("burn_uncorroborated")):
+            return "OWNER", 0.02, "Speculative burn candidate or unverified burn spend; awaiting confirmation.", tags + ["Burn Candidate"]
         return "BREAK", 0.9999, "Spend of a registered burn output.", tags + ["Burn Spend"]
     if tier == "6A":
         witness = f.get("witness_len", event.get("witness_len"))
@@ -37,9 +39,11 @@ def _classify(event):
         # Length refers to witness stack items after removal of an optional annex.
         if _yes(f.get("taproot_script_path")) or path == "SCRIPT_PATH" or (str(witness).isdigit() and int(witness) > 1):
             return "CUSTODY", 0.001, "The vault spend used its expected script rules.", tags + ["Script Path"]
-        if _yes(f.get("taproot_key_path")) or path == "KEY_PATH" or str(witness) == "1":
+        if _yes(f.get("witness_unverified")):
+            return "CUSTODY", 0.001, "The vault moved funds; Taproot witness verification is still pending across providers.", tags
+        if _yes(f.get("taproot_key_path")) or path == "KEY_PATH":
             return "BREAK", 0.9999, "A key signature was observed for a Taproot vault configured for script spending.", tags + ["Key Path"]
-        return "WATCH", 0.08, "The vault moved funds. The spending method still needs review.", tags
+        return "CUSTODY", 0.001, "The vault moved funds; Taproot witness verification is still pending across providers.", tags
 
     if tier == "6B":
         if _yes(f.get("puzzle_mass_move")):
@@ -48,9 +52,14 @@ def _classify(event):
         if number is None:
             match = re.search(r"(?:puzzle\s*#?\s*|#)(\d+)\b", event.get("label", ""), re.I)
             number = match[1] if match else None
+        if _yes(f.get("puzzle_classical_range")) or (str(number).isdigit() and int(number) < 150):
+            return "CREATOR", 0.02, "Sub-150 bit puzzle activity fits classical searches or creator moves.", tags
         if _yes(f.get("puzzle_single_solve")) and str(number).isdigit() and int(number) >= 150:
             return "HIGH", 0.95, "Isolated solve of a puzzle at or above 150 bits.", tags + ["Single Solve"]
         return "WATCH", 0.06, "Puzzle movement requires solver or creator attribution.", tags
+
+    if tier in {"3A", "3B"} and _yes(f.get("nonce_unverified")):
+        return "OWNER", 0.02, "Origin block nonce check pending.", tags + ["Nonce Unverified"]
 
     zero_patoshi = str(f.get("patoshi_overlap", "")).lower() in {"0", "0.0", "false", "none", "0/15"}
     if zero_patoshi:

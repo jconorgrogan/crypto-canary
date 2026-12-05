@@ -355,7 +355,9 @@ function validHeartbeat(payload, partial = false) {
   return Number.isFinite(timestamp(payload?.generated_utc))
     && records(payload.blocks) && payload.blocks.length > 0
     && payload.blocks.every((block) => Number.isSafeInteger(block.height) && Number.isFinite(timestamp(block.timestamp)))
-    && (partial || (records(payload.hourly) && records(payload.activated_moves) && records(payload.recent_verified_moves)))
+    && records(payload.activated_moves)
+    && (partial ? payload.new_activations_24h === payload.activated_moves.length
+      : records(payload.hourly) && records(payload.recent_verified_moves))
     && (!partial && wakeups == null || records(wakeups)
       && wakeups.every((wake) => ["low", "review", "high", "critical"].includes(wake.concern)
         && typeof wake.classification === "string" && typeof wake.description === "string"
@@ -523,7 +525,7 @@ function renderConfidenceVerdict() {
   const assessment = state.assessment;
   const heartbeat = state.heartbeat;
   const wakeups = recentWakeups();
-  const flagged = Math.max(heartbeat.flagged_wakeups_24h ?? 0, wakeups.filter(isFlaggedWakeup).length);
+  const flagged = wakeups.filter(isFlaggedWakeup).length;
   const unmatched = unmatchedActivations(wakeups);
   const review = wakeups.filter((wake) => wake.concern === "review").length;
   const liveLevel = wakeups.some((wake) => wake.concern === "critical") ? 3
@@ -537,7 +539,7 @@ function renderConfidenceVerdict() {
   const pendingLabel = state.assessmentLoading ? "Checking…" : "Status unavailable";
   byId("confidence-label").textContent = known ? confidenceLabels[level] : pendingLabel;
   byId("system-status").textContent = known ? ["Clear", "Watch", "Elevated", "High alert"][level] : pendingLabel;
-  const count = heartbeat.wakeups_24h ?? wakeups.length;
+  const count = wakeups.length;
   let summary;
   if (assessment?.level > 0 && assessment.level >= liveLevel) {
     summary = assessment.summary;
@@ -552,14 +554,11 @@ function renderConfidenceVerdict() {
     summary = "Awaiting verified block scans.";
   } else if (count > 0) {
     const wallets = new Set(wakeups.map((wake) => wake.address)).size;
-    const complete = wakeups.length === count;
-    const routine = complete && wakeups.every((wake) => ["OWNER", "CUSTODY"].includes(wake.verdict));
-    if (complete && wallets > 0 && wallets !== count) {
+    const routine = wakeups.every((wake) => ["OWNER", "CUSTODY", "CREATOR"].includes(wake.verdict));
+    if (wallets > 0 && wallets !== count) {
       summary = format(count) + " moves across " + format(wallets) + " old Bitcoin " + (wallets === 1 ? "wallet" : "wallets");
-    } else if (complete) {
-      summary = format(count) + " old Bitcoin " + (count === 1 ? "wallet moved" : "wallets moved");
     } else {
-      summary = "The scanner recorded " + format(count) + " old Bitcoin wallet " + (count === 1 ? "move" : "moves");
+      summary = format(count) + " old Bitcoin " + (count === 1 ? "wallet moved" : "wallets moved");
     }
     summary += " in the last 24h, with " + (routine ? "signs of routine owner or vault activity and " : "") + "0 break alerts.";
   } else {
@@ -1896,6 +1895,7 @@ let liveRefreshTimer = null;
 let liveFreshnessTimer = null;
 let lastLiveRefresh = null;
 let liveRefreshFailed = false;
+let lastRenderedLiveCounts = null;
 
 function renderLiveFreshness() {
   const freshness = byId("live-freshness");
@@ -1914,7 +1914,13 @@ function scheduleLiveRefresh() {
   clearInterval(liveFreshnessTimer);
   if (document.hidden) return;
   renderLiveFreshness();
-  liveFreshnessTimer = setInterval(renderLiveFreshness, 10000);
+  liveFreshnessTimer = setInterval(() => {
+    const counts = [recentWakeups().length, liveActivations().length];
+    if (lastRenderedLiveCounts && counts.some((count, i) => count !== lastRenderedLiveCounts[i])) {
+      renderLiveActivity();
+      renderEvents();
+    } else renderLiveFreshness();
+  }, 10000);
   const elapsed = lastLiveRefresh == null ? liveRefreshMs : Date.now() - lastLiveRefresh;
   if (elapsed >= liveRefreshMs) refreshLiveActivity();
   else liveRefreshTimer = setTimeout(refreshLiveActivity, liveRefreshMs - elapsed);
@@ -1935,7 +1941,9 @@ function liveActivations() {
   const now = Date.now();
   return (state.heartbeat.activated_moves ?? []).filter((move) => {
     const time = timestamp(move.observed_at_utc);
-    return time >= now - 86400000 && time <= now && canShowRecord(move);
+    return time >= now - 86400000 && time <= now && canShowRecord(move)
+      && (move.chain !== "BTC" || (Boolean(move.txid) && move.block_height != null
+        && !(move.tier === "6A" && (move.note ?? "").includes("Taproot script-path spend"))));
   });
 }
 
@@ -1972,7 +1980,8 @@ function liveMoveRow(move) {
   if (amount !== missing) row.append(el("span", "mono", amount));
   if (time) row.append(el("time", "live-detail", dateLabel(time)));
   if (added.length) row.append(append(el("span", "explorer-links"), ...added));
-  if (move.note) row.append(el("span", "live-detail", move.note));
+  if (move.tier === "ETH-2") row.append(el("span", "live-detail", "Active controller activity, not evidence of a key break."));
+  else if (move.note) row.append(el("span", "live-detail", move.note));
   return row;
 }
 
@@ -1981,7 +1990,10 @@ function isFlaggedWakeup(wakeup) {
 }
 
 function recentWakeups() {
-  return (state.heartbeat.recent_wakeups ?? []).filter(canShowRecord).slice()
+  const heartbeat = state.heartbeat;
+  const cutoff = Math.max(Date.now(), timestamp(heartbeat.generated_utc)) - 86400000;
+  return (heartbeat.recent_wakeups ?? []).filter((wake) => canShowRecord(wake)
+    && (heartbeat.source === "audit_snapshot" || timestamp(wake.block_time_utc) >= cutoff)).slice()
     .sort((a, b) => b.block_height - a.block_height || timestamp(b.block_time_utc) - timestamp(a.block_time_utc));
 }
 
@@ -1989,9 +2001,10 @@ function movementKey(move) {
   return move.txid ? [move.chain, move.txid, move.address].join(":") : move.id;
 }
 
-function unmatchedActivations(wakeups) {
+function unmatchedActivations(wakeups, includeControllers = false) {
   const seen = new Set(wakeups.map(movementKey));
   return liveActivations().filter((move) => {
+    if ((move.chain === "BTC" && !move.txid) || (move.tier === "ETH-2" && !includeControllers)) return false;
     const key = movementKey(move);
     if (seen.has(key)) return false;
     seen.add(key);
@@ -2125,11 +2138,12 @@ function revealWakeupHash(hash) {
 function renderLiveActivity() {
   const heartbeat = state.heartbeat;
   const wakeups = recentWakeups();
-  const moves = unmatchedActivations(wakeups);
-  const flagged = Math.max(heartbeat.flagged_wakeups_24h ?? 0, wakeups.filter(isFlaggedWakeup).length);
+  const moves = unmatchedActivations(wakeups, true);
+  lastRenderedLiveCounts = [wakeups.length, liveActivations().length];
+  const flagged = wakeups.filter(isFlaggedWakeup).length;
   const scanned = heartbeat.last_scanned_btc_height != null;
   byId("live-activations-count").textContent = scanned || flagged ? format(flagged) : missing;
-  byId("live-wakeups-count").textContent = scanned || wakeups.length ? format(heartbeat.wakeups_24h ?? wakeups.length) : missing;
+  byId("live-wakeups-count").textContent = scanned || wakeups.length ? format(wakeups.length) : missing;
   byId("live-watch-coverage").textContent = format(heartbeat.block_scan_watches ?? heartbeat.btc_watches)
     + " BTC · " + format(heartbeat.eth_watches) + " ETH";
   const block = liveBlockWindow().blocks.at(-1);
@@ -2162,7 +2176,7 @@ function applyLiveHeartbeat(payload, partial = false) {
   if (partial) {
     // The SSE frame contains only scanner summary fields, not the hourly sweep history.
     const fields = ["generated_utc", "btc_tip_height", "last_scanned_btc_height", "block_scan_watches",
-      "wakeups_24h", "flagged_wakeups_24h", "recent_wakeups", "blocks", "btc_usd_live"];
+      "wakeups_24h", "flagged_wakeups_24h", "recent_wakeups", "blocks", "btc_usd_live", "activated_moves", "new_activations_24h"];
     state.heartbeat = { ...state.heartbeat, source: "live_scan",
       ...Object.fromEntries(fields.filter((field) => Object.hasOwn(payload, field)).map((field) => [field, payload[field]])) };
   } else {

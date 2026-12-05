@@ -117,6 +117,8 @@ class PushService:
         )
 
     def dispatch(self, event):
+        if event.get("is_simulated"):
+            return
         task = asyncio.create_task(self._dispatch(event))
         self.tasks.add(task)
         task.add_done_callback(self._done)

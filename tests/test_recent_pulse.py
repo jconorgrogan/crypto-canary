@@ -83,6 +83,16 @@ class RecentPulseTests(unittest.TestCase):
                     ))
                 self.assertEqual(window["positive_weeks"], positive)
 
+    def test_routine_scanner_wakeups_keep_pulse_clear(self):
+        heartbeat = {"source": "live_scan", "blocks": [
+            {"height": 978792, "tx_count": 3000, "wakeups": 100, "activations": 0}]}
+        with patch.object(self.app.state.live_heartbeat, "report", new_callable=AsyncMock, return_value=heartbeat):
+            hours = self.request_pulse()["hours"]
+        self.assertEqual(hours["canary_breaks"], 0)
+        self.assertEqual(hours["blocks"][0]["wakeups"], 100)
+        self.assertEqual(hours["blocks"][0]["status"], "CLEAR")
+        self.open_blocks.assert_not_called()
+
     def test_live_blocks_cache_expiry_and_offline_fallback(self):
         tip = 978792
         rows = [dict(height=tip - offset, timestamp=1796418527 - offset * 600,

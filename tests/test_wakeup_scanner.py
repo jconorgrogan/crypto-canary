@@ -24,7 +24,7 @@ from backend.verdict_engine import _classify
 from backend.wakeup_scanner import (
     PublicWatch, PUBLIC_BTC_SCAN_FILES, classify_output_script, classify_wakeup, extract_block_wakeups,
     fetch_origin_nonce_lsb, fetch_rawblock, fetch_tx_witness_info, load_full_public_btc_watches,
-    scan_new_blocks,
+    scan_new_blocks, parse_taproot_witness, confirm_btc_tx_spend,
 )
 from public_fixtures import public_settings
 from scripts.live_canary_sweep import PublicChainClient, encode, merge_wakeups, refresh_blocks
@@ -155,23 +155,66 @@ print(peak)
         self.assertIn("script path", script["description"])
         self.assertIn("4 witness items", script["description"])
         self.assertIn("control block present", script["description"])
-        key = classify_wakeup(self.hit(VAULT), witness_info={"witness_len": 1})
+        key = classify_wakeup(self.hit(VAULT), witness_info={"witness_len": 1, "sig_byte_len": 64, "corroborated_key_path": True})
         self.assertEqual((key["verdict"], key["concern"]), ("BREAK", "critical"))
         self.assertIn("1 witness item", key["description"])
         self.assertIn("urgent review", key["description"])
-        self.assertEqual(classify_wakeup(self.hit(VAULT))["verdict"], "WATCH")
+        self.assertEqual(classify_wakeup(self.hit(VAULT))["verdict"], "CUSTODY")
         miner = next(address for address, watch in self.watches.items() if watch["tier"] == "5A")
         out = classify_wakeup(self.hit(miner))
         self.assertEqual((out["verdict"], out["concern"]), ("OWNER", "low"))
         self.assertIn("single SegWit (P2WSH)", out["description"])
         self.assertIn("routine owner migration", out["description"])
         self.assertNotIn("single", classify_wakeup(dict(self.hit(miner), output_count=2))["description"])
-        out = classify_wakeup(self.hit(BURN))
+        out = classify_wakeup(self.hit(BURN), burn_corroborated=True)
         self.assertEqual((out["verdict"], out["concern"]), ("BREAK", "critical"))
+
+    def test_routine_cohorts_and_preserved_genuine_review(self):
+        def hit(tier, **overrides):
+            address = next(a for a, w in self.watches.items() if w["tier"] == tier)
+            return dict(self.hit(address), **overrides)
+        for script, outputs in (("P2TR", 1), ("P2PKH", 3), ("P2SH", 4)):
+            wake = classify_wakeup(hit("5A", dest_script_type=script, output_count=outputs))
+            self.assertEqual((wake["verdict"], wake["concern"]), ("OWNER", "low"))
+        patoshi = hit("3A", dest_script_type="P2TR", output_count=3)
+        self.assertEqual(classify_wakeup(patoshi, nonce_lsb=53)["concern"], "low")
+        self.assertEqual(classify_wakeup(patoshi)["classification"], "Origin block nonce check pending")
+        for nonce in (0, 9, 19, 29):
+            self.assertEqual(classify_wakeup(patoshi, nonce_lsb=nonce)["concern"], "review")
+        self.assertEqual(classify_wakeup(hit("6B", label="Bitcoin Puzzle #71"))["verdict"], "CREATOR")
+        self.assertEqual(classify_wakeup(hit("6B", label="Bitcoin Puzzle #150"))["concern"], "review")
+        self.assertEqual(classify_wakeup(hit("1A", dest_script_type="P2TR", output_count=3))["concern"], "review")
+        self.assertIn(classify_wakeup(hit("2A"))["concern"], {"review", "high", "critical"})
+
+    def test_proof_burns_candidates_and_uncorroborated(self):
+        canonical = dict(self.hit(BURN), tier="0A", proof_burn=True)
+        self.assertEqual(classify_wakeup(canonical)["concern"], "low")
+        self.assertEqual(classify_wakeup(canonical, burn_corroborated=True)["concern"], "critical")
+        for prefix in ("1Counterparty", "1Chancecoin", "1111111111111111111114oLvT2", BURN):
+            address = next(a for a in self.watches if a.startswith(prefix))
+            self.assertTrue(self.watches[address].proof_burn)
+            self.assertEqual(classify_wakeup(self.hit(address))["concern"], "low")
+            self.assertEqual(classify_wakeup(self.hit(address), burn_corroborated=True)["concern"], "critical")
+        for prefix in ("3BurnBabyBurn", "1JoinTheFLooN"):
+            address = next(a for a in self.watches if a.startswith(prefix))
+            self.assertFalse(self.watches[address].proof_burn)
+            self.assertEqual(classify_wakeup(self.hit(address), burn_corroborated=True)["concern"], "low")
+
+    def test_taproot_parser_handles_annex_future_leaf_versions_and_malformed(self):
+        for leaf in ("c0", "c1", "c2", "c3", "fe"):
+            result = parse_taproot_witness(["ab", leaf + "11" * 32, "50ff"])
+            self.assertTrue(result["has_control_block"])
+        self.assertFalse(parse_taproot_witness(["ab", "c001"])["has_control_block"])
+        self.assertIsNone(parse_taproot_witness(["not hex"]))
+        for size in (63, 64, 65, 66):
+            result = parse_taproot_witness(["ab" * size, "50ff"])
+            self.assertEqual(result["sig_byte_len"], size)
+            self.assertEqual(result["witness_len"], 1)
+            self.assertEqual(classify_wakeup(self.hit(VAULT), witness_info=result)["concern"], "low")
 
     def test_validation_dest_exception_and_feed(self):
         watchlist = load_public_watches(BUNDLE_DATA)
-        wake = classify_wakeup(self.hit(BURN))
+        wake = classify_wakeup(self.hit(BURN), burn_corroborated=True)
         state = dict(build_fallback_heartbeat(), generated_utc=NOW.isoformat(),
                      recent_wakeups=[wake], wakeups_24h=1, flagged_wakeups_24h=1)
         self.assertNotIn(DEST, self.watches)
@@ -197,12 +240,31 @@ print(peak)
         self.assertEqual(read_heartbeat(encode(legacy), watchlist), build_fallback_heartbeat())
 
     def test_merge_limit_and_expiry(self):
-        wake = classify_wakeup(self.hit(BURN))
-        entries = [dict(wake, id=str(i), block_height=TIP + i) for i in range(50)]
+        wake = classify_wakeup(self.hit(BURN), burn_corroborated=True)
+        entries = [dict(wake, id=str(i), block_height=TIP + i) for i in range(210)]
         stale = dict(wake, id="old", block_time_utc=(NOW - timedelta(hours=25)).isoformat())
         merged = merge_wakeups(entries + [stale], [entries[-1]], NOW)
-        self.assertEqual(len(merged), 40)
-        self.assertEqual([item["id"] for item in merged], [str(i) for i in range(49, 9, -1)])
+        self.assertEqual(len(merged), 200)
+        self.assertEqual([item["id"] for item in merged], [str(i) for i in range(209, 9, -1)])
+        miner = next(a for a, w in self.watches.items() if w["tier"] == "5A")
+        matched = classify_wakeup(self.hit(miner))
+        benign = [dict(matched, id=str(i), block_height=TIP+i+1) for i in range(100)]
+        self.assertIn(matched, merge_wakeups([matched], benign, NOW))
+
+    def test_large_valid_heartbeat_keeps_matched_wakeup(self):
+        watchlist = load_public_watches(BUNDLE_DATA)
+        miner = next(a for a, w in self.watches.items() if w["tier"] == "5A")
+        matched = classify_wakeup(self.hit(miner))
+        entries = [matched]
+        for i in range(100):
+            txid = f"{i:064x}"
+            hit = dict(self.hit(miner), txid=txid)
+            entries.append(classify_wakeup(hit))
+        merged = merge_wakeups([matched], entries[1:], NOW)
+        state = dict(build_fallback_heartbeat(), generated_utc=NOW.isoformat(),
+                     recent_wakeups=merged, wakeups_24h=101, flagged_wakeups_24h=0)
+        self.assertEqual(read_heartbeat(encode(state), watchlist), state)
+        self.assertIn(matched, merged)
 
     def test_public_endpoints(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(
@@ -244,12 +306,50 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_witness_fallback_and_annex(self):
         session = MagicMock()
-        data = {"vin": [{"prevout": {"scriptpubkey_address": VAULT},
-                         "witness": ["a", "b", "c", "c001", "50ff"]}]}
+        data = {"txid": "a" * 64, "status": {"confirmed": True},
+                "vin": [{"prevout": {"scriptpubkey_address": VAULT},
+                         "witness": ["aa", "bb", "cc", "c0" + "01" * 32, "50ff"]}]}
         session.request.side_effect = [response_context({}, 404), response_context(data)]
         result = await fetch_tx_witness_info(session, "a" * 64, VAULT)
-        self.assertEqual(result, {"witness_len": 4, "has_control_block": True})
+        self.assertEqual(result, {"witness_len": 4, "has_control_block": True, "sig_byte_len": None})
         self.assertIn("blockstream.info", session.request.call_args.args[1])
+
+    async def test_key_path_quorum_and_burn_spend_corroboration(self):
+        txid = "a" * 64
+        def tx(address, length):
+            return {"txid": txid, "status": {"confirmed": True},
+                    "vin": [{"prevout": {"scriptpubkey_address": address}, "witness": ["ab" * length]}]}
+        for second, expected in ((response_context({}, 404), False), (response_context(tx(VAULT, 63)), False),
+                                 (response_context(tx(BURN, 64)), False), (response_context(tx(VAULT, 64)), True)):
+            session = MagicMock()
+            session.request.side_effect = [response_context(tx(VAULT, 64)), second]
+            result = await fetch_tx_witness_info(session, txid, VAULT)
+            self.assertEqual(result["corroborated_key_path"], expected)
+            self.assertEqual(session.request.call_count, 2)
+        session = MagicMock()
+        session.request.side_effect = [response_context(tx(VAULT, 64)), response_context(tx(BURN, 64))]
+        self.assertTrue(await confirm_btc_tx_spend(session, txid, BURN))
+        self.assertEqual(session.request.call_count, 2)
+        session.request.side_effect = [response_context(tx(VAULT, 64)), response_context({}, 404)]
+        self.assertFalse(await confirm_btc_tx_spend(session, txid, BURN))
+
+    async def test_unverified_witness_nonce_and_burn_keep_scan_gap(self):
+        watches = load_full_public_btc_watches(BUNDLE_DATA)
+        for address in (VAULT, PATOSHI, BURN):
+            with (patch("backend.wakeup_scanner.fetch_rawblock", new_callable=AsyncMock,
+                        return_value={"tx": [transaction(address)]}),
+                  patch("backend.wakeup_scanner.fetch_tx_witness_info", new_callable=AsyncMock, return_value=None),
+                  patch("backend.wakeup_scanner.fetch_origin_nonce_lsb", new_callable=AsyncMock, return_value=None),
+                  patch("backend.wakeup_scanner.confirm_btc_tx_spend", new_callable=AsyncMock, return_value=False)):
+                tip, hits = await scan_new_blocks(None, [block(TIP+1)], watches, after_height=TIP)
+                self.assertEqual(tip, TIP)
+                self.assertEqual(hits[0]["concern"], "low")
+        with (patch("backend.wakeup_scanner.fetch_rawblock", new_callable=AsyncMock,
+                    return_value={"tx": [transaction(BURN)]}),
+              patch("backend.wakeup_scanner.confirm_btc_tx_spend", new_callable=AsyncMock, return_value=True)):
+            tip, hits = await scan_new_blocks(None, [block(TIP+1)], watches, after_height=TIP)
+            self.assertEqual(tip, TIP+1)
+            self.assertEqual(hits[0]["concern"], "critical")
 
     async def test_nonce_cache_and_fallback(self):
         session = MagicMock()
@@ -272,7 +372,7 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
             return {"tx": [transaction(address, digest)]}
         with (patch("backend.wakeup_scanner.fetch_rawblock", side_effect=raw) as fetch,
               patch("backend.wakeup_scanner.fetch_tx_witness_info", new_callable=AsyncMock,
-                    return_value={"witness_len": 1}) as witness,
+                    return_value={"witness_len": 1, "sig_byte_len": 64, "corroborated_key_path": True}) as witness,
               patch("backend.wakeup_scanner.fetch_origin_nonce_lsb", new_callable=AsyncMock,
                     return_value=53) as nonce):
             tip, hits = await scan_new_blocks(None, blocks, watches, max_blocks=3)
@@ -346,14 +446,18 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.request.call_args.args[1], "https://blockchain.info/latestblock")
 
     async def test_ethereum_rpc_failover(self):
-        from scripts.live_canary_sweep import ETH_RPC_PROVIDERS
+        from scripts.live_canary_sweep import ETH_RPC_OPERATORS
         session = MagicMock()
-        rows = [{"id": i, "result": hex(i+10)} for i in range(3)]
-        session.request.side_effect = [response_context({}, 404), response_context(rows)]
-        tip, stats = await PublicChainClient(session).ethereum(["0x" + "a"*40])
+        rows = [{"id": i, "result": hex(i+11)} for i in range(2)]
+        block_response = {"result": {"number": "0xa", "hash": "0x" + "a" * 64}}
+        session.request.side_effect = [response_context({}, 404), response_context(block_response), response_context(rows)]
+        client = PublicChainClient(session)
+        tip, stats = await client.ethereum(["0x" + "a"*40])
         self.assertEqual(tip, 10)
         self.assertEqual(stats["0x" + "a"*40], {"nonce": 11, "balance_wei": 12})
-        self.assertEqual([call.args[1] for call in session.request.call_args_list], list(ETH_RPC_PROVIDERS[:2]))
+        self.assertEqual(client.eth_operator, "publicnode")
+        self.assertEqual([call.args[1] for call in session.request.call_args_list],
+                         [*ETH_RPC_OPERATORS[0][1], ETH_RPC_OPERATORS[0][1][1]])
         session.request.side_effect = [response_context({}, 404)] * 4
         with self.assertRaises(ValueError):
             await PublicChainClient(session).ethereum([])
@@ -368,7 +472,8 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
         updates = AsyncMock()
         async def raw(_session, digest):
             return {"tx": [transaction(BURN, digest)]}
-        with patch("backend.wakeup_scanner.fetch_rawblock", side_effect=raw) as fetch:
+        with (patch("backend.wakeup_scanner.fetch_rawblock", side_effect=raw) as fetch,
+              patch("backend.wakeup_scanner.confirm_btc_tx_spend", new_callable=AsyncMock, return_value=True)):
             state = await refresh_blocks(client, build_fallback_heartbeat(), watches, now=NOW, on_update=updates)
             self.assertEqual(fetch.await_count, 18)
             self.assertEqual(updates.await_count, 6)
@@ -553,7 +658,7 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
             async with app.router.lifespan_context(app):
                 watch = load_full_public_btc_watches(BUNDLE_DATA)
                 hit = extract_block_wakeups({"tx": [transaction(BURN)]}, block(TIP+1), watch)[0]
-                wake = classify_wakeup(hit)
+                wake = classify_wakeup(hit, burn_corroborated=True)
                 blocks = [block(h) for h in range(TIP-13, TIP+2)]
                 blocks[-1].update(activations=1, wakeups=1)
                 state = dict(build_fallback_heartbeat(), source="live_scan", generated_utc=NOW.isoformat(),
@@ -566,6 +671,8 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
                 name, summary = viewer.queue.get_nowait()
                 self.assertEqual(name, "heartbeat")
                 self.assertEqual(summary["recent_wakeups"], [wake])
+                self.assertEqual(summary["activated_moves"], state["activated_moves"])
+                self.assertEqual(summary["new_activations_24h"], state["new_activations_24h"])
                 self.assertEqual(viewer.queue.get_nowait(), ("wakeup", wake))
                 async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
                     health = await client.get("/api/health")

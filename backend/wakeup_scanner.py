@@ -54,6 +54,7 @@ class PublicWatch(Mapping):
     origin_height: int | None
     pubkey_exposed_at_rest: bool
     both_lopp_and_bensig: bool | None
+    proof_burn: bool = False
 
     def __post_init__(self):
         for key in ("tier", "major_tier", "label"):
@@ -116,11 +117,16 @@ def _load_watches(bundle_dir):
                 continue
             height = details.get("origin_height", record.get("origin_height"))
             overlap = details.get("both_lopp_and_bensig")
+            notes = str(record.get("notes", "")).lower()
+            proof_burn = tier == "0A" or (tier == "0B" and "candidate" not in label.lower()
+                and "keep as candidate" not in notes and "no claim of independent" not in notes
+                and "message-encoded" not in label.lower() and not address.startswith("3BurnBabyBurn"))
             watches.setdefault(address, PublicWatch(
                 address=address, tier=tier, major_tier=tier[0], label=label, canary_id=canary_id,
                 origin_height=height if type(height) is int and height >= 0 else None,
                 pubkey_exposed_at_rest=bool(record.get("pubkey_exposed_at_rest")),
                 both_lopp_and_bensig=overlap if type(overlap) is bool else None,
+                proof_burn=proof_burn,
             ))
     return watches
 
@@ -199,26 +205,67 @@ async def fetch_rawblock(session, block_hash):
     return await _get(session, "https://blockchain.info/rawblock/" + block_hash, gzip_response=True)
 
 
+def parse_taproot_witness(witness):
+    if not isinstance(witness, list) or not witness:
+        return None
+    if any(not isinstance(item, str) or not re.fullmatch(r"(?:[0-9a-fA-F]{2})*", item)
+           for item in witness):
+        return None
+    items = [bytes.fromhex(item) for item in witness]
+    if len(items) > 1 and items[-1].startswith(b"\x50"):
+        items.pop()
+    n = len(items)
+    last = items[-1]
+    # The low bit encodes output-key parity, not the leaf version.
+    control = n > 1 and 33 <= len(last) <= 33 + 32 * 128 and (len(last) - 33) % 32 == 0
+    return dict(witness_len=n, has_control_block=control,
+                sig_byte_len=len(last) if n == 1 else None)
+
+
+def corroborated_key_path(info):
+    return bool(info and info.get("corroborated_key_path") is True
+                and info.get("witness_len") == 1 and info.get("sig_byte_len") in {64, 65})
+
+
+def _matched_inputs(tx, watched_address):
+    return [vin for vin in tx["vin"]
+            if (vin.get("prevout") or {}).get("scriptpubkey_address") == watched_address]
+
+
 async def fetch_tx_witness_info(session, txid, watched_address):
+    reports = []
     for provider in PROVIDERS:
         try:
             tx = await _get(session, f"{provider}/tx/{txid}")
-            stacks = []
-            for vin in tx["vin"]:
-                if (vin.get("prevout") or {}).get("scriptpubkey_address") != watched_address:
-                    continue
-                witness = list(vin.get("witness") or [])
-                if len(witness) > 1 and witness[-1].lower().startswith("50"):
-                    witness.pop()
-                if witness:
-                    stacks.append(dict(witness_len=len(witness), has_control_block=(
-                        len(witness) > 1 and witness[-1].lower().startswith(("c0", "c1")))))
-            if stacks:
-                # Any key-path input takes precedence over routine script spends.
-                return min(stacks, key=lambda stack: stack["witness_len"])
+            if tx.get("txid") != txid or not tx.get("status", {}).get("confirmed"):
+                continue
+            stacks = [parse_taproot_witness(vin.get("witness")) for vin in _matched_inputs(tx, watched_address)]
+            if not stacks or any(stack is None for stack in stacks):
+                continue
+            candidate = next((stack for stack in stacks if stack["witness_len"] == 1
+                              and stack["sig_byte_len"] in {64, 65}), None)
+            if candidate:
+                reports.append(candidate)
+            elif all(stack["has_control_block"] for stack in stacks):
+                reports.append(min(stacks, key=lambda stack: stack["witness_len"]))
         except FETCH_ERRORS:
             continue
-    return None
+    keys = [report for report in reports if report["witness_len"] == 1]
+    if keys:
+        return dict(keys[0], corroborated_key_path=len(keys) == len(PROVIDERS))
+    return reports[0] if reports else None
+
+
+async def confirm_btc_tx_spend(session, txid, watched_address):
+    for provider in PROVIDERS:
+        try:
+            tx = await _get(session, f"{provider}/tx/{txid}")
+            if (tx.get("txid") == txid and tx.get("status", {}).get("confirmed")
+                    and _matched_inputs(tx, watched_address)):
+                return True
+        except FETCH_ERRORS:
+            continue
+    return False
 
 
 async def fetch_origin_nonce_lsb(session, origin_height, cache):
@@ -241,7 +288,7 @@ async def fetch_origin_nonce_lsb(session, origin_height, cache):
     return None
 
 
-def classify_wakeup(raw_hit, *, witness_info=None, nonce_lsb=None):
+def classify_wakeup(raw_hit, *, witness_info=None, nonce_lsb=None, burn_corroborated=False):
     hit = raw_hit
     tier = hit["tier"]
     if tier not in PUBLIC_TIERS or FORBIDDEN.search(hit["label"]):
@@ -260,38 +307,53 @@ def classify_wakeup(raw_hit, *, witness_info=None, nonce_lsb=None):
     else:
         route = f"had {output} as its largest addressed output"
 
+    single = hit.get("distinct_watched_addresses") == 1
+    if tier in {"0A", "0B"}:
+        fingerprints.update(burn_candidate=tier == "0B" and not hit.get("proof_burn", False),
+                            burn_uncorroborated=not burn_corroborated)
     if tier == "6A":
         n = (witness_info or {}).get("witness_len", 0)
-        if witness_info:
-            fingerprints.update(witness_len=n, taproot_script_path=n > 1, taproot_key_path=n == 1)
+        key_verified = corroborated_key_path(witness_info)
+        fingerprints.update(witness_len=n, taproot_script_path=n > 1,
+                            taproot_key_path=bool(key_verified), witness_unverified=not (n > 1 or key_verified))
         if n > 1:
             control = "control block present" if witness_info.get("has_control_block") else "control block unidentified"
             description = f"The vault used its expected Taproot script path ({n} witness items, {control})."
-        elif n == 1:
-            description = "A key-path signature on a script-only Taproot vault (1 witness item) requires urgent review."
+        elif key_verified:
+            description = "A corroborated key-path signature on a script-only Taproot vault (1 witness item) requires urgent review."
         else:
-            description = "The vault moved funds, but missing witness data leaves its spending path unverified."
+            description = "The vault moved funds; Taproot witness verification is still pending across providers."
     elif tier in {"3A", "3B"}:
         strict = nonce_lsb is not None and (0 <= nonce_lsb <= 9 or 19 <= nonce_lsb <= 29)
-        fingerprints.update(pubkey_exposed_at_rest=True, non_patoshi_nonce_byte=nonce_lsb is not None and not strict)
+        fingerprints.update(pubkey_exposed_at_rest=True, non_patoshi_nonce_byte=nonce_lsb is not None and not strict,
+                            nonce_unverified=nonce_lsb is None, single_owner=single and not strict)
         origin = f" #{height:,}" if height is not None else ""
         if strict:
             description = (f"Patoshi-listed block{origin} (nonce byte {nonce_lsb} inside Lerner's bands) "
-                           f"spent to {output}, warranting a watch for coordinated moves.")
+                           f"spent to {output}.")
         elif nonce_lsb is not None:
             description = (f"Block{origin} appears on Patoshi lists, but nonce byte {nonce_lsb} falls outside "
                            f"Lerner's bands in this spend to {output}.")
         else:
             description = f"This spend from Patoshi-listed block{origin} {route}, but its origin nonce is unverified."
     elif tier == "5A":
-        fingerprints.update(pubkey_exposed_at_rest=True, patoshi_overlap="0")
+        fingerprints.update(pubkey_exposed_at_rest=True, patoshi_overlap="0", single_owner=single)
         if consolidation:
             description = f"Outside the Patoshi lists, this spend {route}, consistent with routine owner migration."
         else:
             description = f"This spend {route} and comes from an early reward outside published Patoshi lists."
     else:
-        fingerprints["single_owner"] = hit.get("distinct_watched_addresses") == 1
+        fingerprints["single_owner"] = single
+        if tier == "6B":
+            match = re.search(r"(?:puzzle\s*#?\s*|#)(\d+)\b", hit["label"], re.I)
+            if match:
+                fingerprints.update(puzzle_number=int(match[1]), puzzle_classical_range=int(match[1]) < 150)
     verdict, score, _, tags = _classify(dict(tier=tier, label=hit["label"], fingerprints=fingerprints))
+    if tier == "1A" and verdict == "HIGH" and single:
+        verdict = "WATCH"
+    if tier == "2A" and verdict == "OWNER":
+        # Satoshi-linked movements warrant attribution review even with owner-like routing.
+        verdict = "WATCH"
     concern, label = {
         "BREAK": ("critical", "Critical alert · Key break signal"),
         "HIGH": ("high", "High alert · Needs urgent review"),
@@ -300,7 +362,9 @@ def classify_wakeup(raw_hit, *, witness_info=None, nonce_lsb=None):
         "CREATOR": ("low", "Low concern · Puzzle creator move"),
         "WATCH": ("review", "Review · Dormant wakeup"),
     }[verdict]
-    if tier == "0A":
+    if tier in {"0A", "0B"} and verdict != "BREAK":
+        description = "Speculative burn candidate or unverified burn spend; awaiting confirmation."
+    elif tier == "0A":
         description = "Spending this registered burn contradicts its invalid spending script and warrants urgent protocol review."
     elif tier == "0B":
         description = "This registered hash-only burn moved, warranting checks for a hash or elliptic-curve break or a protocol bug."
@@ -311,16 +375,22 @@ def classify_wakeup(raw_hit, *, witness_info=None, nonce_lsb=None):
                   "4P": "physical bitcoin", "6B": "puzzle reward"}[tier]
         reason = {"OWNER": "a pattern consistent with owner activity",
                   "HIGH": "a move requiring urgent ownership checks",
-                  "WATCH": "a move whose spender remains unidentified"}[verdict]
+                  "WATCH": "a move whose spender remains unidentified",
+                  "CREATOR": "activity within the classically searchable puzzle range"}[verdict]
         description = f"The {cohort} spend {route}, {reason}."
     if verdict == "BREAK" and tier in {"0A", "0B"}:
         label = "Critical alert · Burn spend"
     elif verdict == "BREAK" and tier == "6A":
         label = "Critical alert · Vault key-path signature"
     elif verdict == "CUSTODY" and tier == "6A":
-        label = "Low concern · Vault script spend"
-    elif verdict == "OWNER" and tier == "5A" and consolidation:
-        label = "Low concern · Early miner migration"
+        label = ("Low concern · Vault script spend" if n > 1 else
+                 "Low concern · Vault witness verification pending")
+    elif verdict == "OWNER" and tier == "5A":
+        label = "Low concern · Early miner migration" if consolidation else "Low concern · Early miner move"
+    elif verdict == "OWNER" and tier in {"3A", "3B"} and nonce_lsb is None:
+        label = "Origin block nonce check pending"
+    elif verdict == "CREATOR" and tier == "6B":
+        label = "Low concern · Sub-150 bit puzzle activity"
     address, txid, digest = hit["address"], hit["txid"], hit["block_hash"]
     result = {key: hit[key] for key in ("address", "txid", "tier", "label", "block_height", "block_hash",
               "block_time_utc", "amount_btc", "input_count", "dest_script_type", "dest_address", "output_count")}
@@ -357,11 +427,21 @@ async def scan_new_blocks(session, blocks, watch_map, *, after_height=None, max_
             del raw
         for hit in raw_hits:
             witness = nonce = None
+            burn_corroborated = False
             if hit["tier"] == "6A":
                 witness = await fetch_tx_witness_info(session, hit["txid"], hit["address"])
+                if not witness or not (witness.get("has_control_block") or corroborated_key_path(witness)):
+                    gap = True
             elif hit["tier"] in {"3A", "3B"}:
                 nonce = await fetch_origin_nonce_lsb(session, hit.get("origin_height"), cache)
-            hits.append(classify_wakeup(hit, witness_info=witness, nonce_lsb=nonce))
+                if nonce is None:
+                    gap = True
+            elif hit["tier"] == "0A" or (hit["tier"] == "0B" and hit.get("proof_burn")):
+                burn_corroborated = await confirm_btc_tx_spend(session, hit["txid"], hit["address"])
+                if not burn_corroborated:
+                    gap = True
+            hits.append(classify_wakeup(hit, witness_info=witness, nonce_lsb=nonce,
+                                        burn_corroborated=burn_corroborated))
         if not gap:
             tip = block["height"]
     return tip, hits

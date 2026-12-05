@@ -30,7 +30,7 @@ const makeWakeup = (i, concern, tier) => ({
 const heartbeat = (minutes = 1, wakeups = []) => ({
   generated_utc: at(minutes), source: "live_scan", btc_tip_height: 978890, block_scan_watches: 43053,
   btc_watches: 127, eth_watches: 8, last_scanned_btc_height: 978890, hourly: [],
-  activated_moves: [], recent_verified_moves: [], blocks: makeBlocks(978890), btc_usd_live: 44000,
+  activated_moves: [], new_activations_24h: 0, recent_verified_moves: [], blocks: makeBlocks(978890), btc_usd_live: 44000,
   wakeups_24h: wakeups.length, flagged_wakeups_24h: wakeups.filter((w) => ["high", "critical"].includes(w.concern)).length,
   recent_wakeups: wakeups
 });
@@ -367,6 +367,8 @@ test("SSE applies the partial scanner frame synchronously and rejects older full
   const { get, context, run } = client(false);
   const full = heartbeat(2);
   full.hourly = [{ hour_utc: at(60) }];
+  full.activated_moves = [{ id: "old-eth", chain: "ETH", tier: "ETH-1", observed_at_utc: at(2) }];
+  full.new_activations_24h = 1;
   context.full = full;
   run("applyLiveHeartbeat(full)");
   const fresh = heartbeat(0, [makeWakeup(1, "high", "3B")]);
@@ -374,7 +376,7 @@ test("SSE applies the partial scanner frame synchronously and rejects older full
   fresh.blocks.at(-1).wakeups = 1;
   fresh.blocks.at(-1).activations = 1;
   const frame = Object.fromEntries(["generated_utc", "btc_tip_height", "last_scanned_btc_height", "block_scan_watches",
-    "wakeups_24h", "flagged_wakeups_24h", "recent_wakeups", "blocks", "btc_usd_live"].map((key) => [key, fresh[key]]));
+    "wakeups_24h", "flagged_wakeups_24h", "recent_wakeups", "blocks", "btc_usd_live", "activated_moves", "new_activations_24h"].map((key) => [key, fresh[key]]));
   class EventSource {
     constructor() { this.listeners = {}; }
     addEventListener(event, handler) { this.listeners[event] = handler; }
@@ -387,6 +389,8 @@ test("SSE applies the partial scanner frame synchronously and rejects older full
   assert.equal(get("live-wakeups-count").textContent, "1");
   assert.equal(run("state.liveBtcUsd"), 46000);
   assert.equal(run("state.heartbeat.hourly.length"), 1);
+  assert.equal(run("state.heartbeat.activated_moves.length"), 0);
+  assert.equal(run("state.heartbeat.new_activations_24h"), 0);
   assert.match(run("pulseBlockDetail(liveBlockWindow().blocks.at(-1)).join(' ')"), /Ancient wakeups: 1 · Flagged alerts: 1/);
   await new Promise(setImmediate);
   assert.equal(run("state.heartbeat.generated_utc"), fresh.generated_utc);
@@ -458,4 +462,35 @@ test("closed SSE reconnects with capped backoff, resets on open, and catches up"
   assert.equal(timers.size, 0);
   stream.onerror();
   assert.equal(timers.size, 0);
+});
+
+
+test("100 benign wakeups keep matched moves clear and controller movements visible but non-escalating", () => {
+  const { get, context, run } = client();
+  const wakes = Array.from({ length: 101 }, (_, i) => ({ ...makeWakeup(i, "low", "5A"), verdict: "OWNER" }));
+  context.payload = heartbeat(1, wakes);
+  context.payload.activated_moves = [
+    { ...wakes[0], observed_at_utc: at(1) },
+    { id: "phantom", chain: "BTC", tier: "0B", address, observed_at_utc: at(1), label: "Phantom" },
+    { id: "controller", chain: "ETH", tier: "ETH-2", label: "Known controller",
+      address: "0x" + "a".repeat(40), observed_at_utc: at(1) }
+  ];
+  context.payload.new_activations_24h = 3;
+  run("state.assessment = { level: 0 }; applyLiveHeartbeat(payload)");
+  assert.equal(get("system-status").textContent, "Clear");
+  assert.equal(get("live-wakeups-count").textContent, "101");
+  assert.equal(get("live-activated-moves").children.length, 1);
+  assert.match(get("live-activated-moves").textContent, /Active controller activity/);
+  assert.equal(run("unmatchedActivations(recentWakeups()).length"), 0);
+});
+
+test("wall-clock expiry removes stale flagged wakeups even if heartbeat counters are stale", () => {
+  const { get, context, run } = client();
+  const stale = { ...makeWakeup(1, "critical", "6A"), block_time_utc: at(25 * 60) };
+  context.payload = heartbeat(1, [stale]);
+  run("state.assessment = { level: 0 }; applyLiveHeartbeat(payload)");
+  assert.equal(get("system-status").textContent, "Clear");
+  assert.equal(get("live-activations-count").textContent, "0");
+  assert.equal(get("live-wakeups-count").textContent, "0");
+  assert.equal(run("recentWakeups().length"), 0);
 });
