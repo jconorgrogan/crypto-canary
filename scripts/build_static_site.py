@@ -110,9 +110,9 @@ def public_summary(registry, exposure, db, keys, notable_count):
     )
 
 
-def write_frontend(output, status, events):
+def write_frontend(output, status, heartbeat):
     frontend = ROOT / "frontend"
-    html = embed_heartbeat_seed((frontend / "index.html").read_text(encoding="utf-8"))
+    html = embed_heartbeat_seed((frontend / "index.html").read_text(encoding="utf-8"), heartbeat)
     for name in ("styles.css", "app.js", "metrics.js", "og-card.png", "favicon.svg"):
         shutil.copyfile(frontend / name, output / name)
     for name in ("styles.css", "app.js"):
@@ -132,22 +132,15 @@ def write_frontend(output, status, events):
     assessment = status["confidence_assessment"]
     level = assessment["level"]
     html = html.replace("<body>", f'<body data-confidence="{level}">')
-    steps = []
-    for step in assessment["scale"]:
-        current = ' aria-current="step"' if step["level"] == level else ""
-        steps.append(f'<li{current}>{escape(step["label"])}</li>')
-    html = re.sub(r'(<ol id="confidence-steps"[^>]+>).*?(</ol>)',
-                  lambda m: m[1] + "".join(steps) + m[2], html, count=1, flags=re.S)
     gates = {gate["id"]: gate["value"] for gate in assessment["gates"]}
     headline = "No credible key-break signal" if level == 0 else assessment["label"]
     values = {
-        "system-status": headline,
+        "system-status": ["Clear", "Watch", "Elevated", "High alert"][level],
         "confidence-label": headline,
         "confidence-summary": assessment["summary"],
         "gate-proof": gates["proof"],
         "gate-control": gates["control"],
         "gate-lost": gates["lost_patoshi"],
-        "tip": f'#{status["tip_height"]:,}',
         "registry-indexed": f'Addresses searchable here: {status["db_indexed_addresses"]:,}',
     }
     for element_id, value in values.items():
@@ -215,7 +208,6 @@ def build():
         db.initialize(lambda event: event)
         db.seed_if_empty(lambda: events)
         status = public_summary(registry, exposure, db, keys, len(notable))
-        write_frontend(output, status, events)
         api_dir = output / "api"
         routes = {
             "status": status, "exposure": exposure, "recent-pulse": asyncio.run(build_recent_pulse(exposure, db)),
@@ -247,6 +239,7 @@ def build():
         else:
             payload = build_fallback_heartbeat()
             write_json(heartbeat, payload)
+        write_frontend(output, status, payload)
         feed = build_atom_feed(payload)
         if FEED_PATH.is_file():
             existing_feed = FEED_PATH.read_bytes()

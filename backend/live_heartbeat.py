@@ -175,8 +175,8 @@ def build_atom_feed(heartbeat):
     return data
 
 
-def embed_heartbeat_seed(html):
-    seed = json.dumps(build_fallback_heartbeat(), separators=(",", ":")).replace("<", "\\u003c")
+def embed_heartbeat_seed(html, heartbeat=None):
+    seed = json.dumps(heartbeat if heartbeat is not None else build_fallback_heartbeat(), separators=(",", ":")).replace("<", "\\u003c")
     return html.replace('id="live-heartbeat-seed">{}</script>', f'id="live-heartbeat-seed">{seed}</script>')
 
 

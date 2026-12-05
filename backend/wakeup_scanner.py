@@ -248,54 +248,71 @@ def classify_wakeup(raw_hit, *, witness_info=None, nonce_lsb=None):
         raise ValueError("Nonpublic wakeup watch")
     height = hit.get("origin_height")
     destination = hit["dest_script_type"]
-    consolidation = destination in {"P2WSH", "P2WPKH"} and hit["output_count"] <= 2
-    evidence = (f"Spent {hit['amount_btc']:.8f} BTC from {hit['input_count']} watched input(s); "
-                f"largest addressed output is {destination} ({hit['output_count']} total outputs).")
+    segwit = destination in {"P2WSH", "P2WPKH"}
+    consolidation = segwit and hit["output_count"] <= 2
     fingerprints = dict(pubkey_exposed_at_rest=hit.get("pubkey_exposed_at_rest", False),
                         p2wsh_consolidation=consolidation)
-    groups = {"0A": "Registered physics burn", "0B": "Registered proof-of-burn address",
-              "0C": "Academic burn-pattern candidate", "1A": "Reported lost Bitcoin",
-              "1B": "Reported lost Bitcoin", "1C": "Reported lost Bitcoin",
-              "2A": "Canonical Satoshi-linked registry", "4A": "Dormant whale registry",
-              "4C": "Dormant whale registry", "4D": "Dormant whale registry",
-              "4P": "Physical Bitcoin coin registry", "6B": "Bitcoin puzzle registry"}
-    group = groups.get(tier, "Public registry address")
+    output = f"SegWit ({destination})" if segwit else destination
+    if destination == "OTHER":
+        route = "used an unclassified destination"
+    elif hit["output_count"] == 1:
+        route = f"went to a single {output} address"
+    else:
+        route = f"had {output} as its largest addressed output"
+
     if tier == "6A":
-        group = "BIP-341 NUMS Taproot vault"
+        n = (witness_info or {}).get("witness_len", 0)
         if witness_info:
-            n = witness_info["witness_len"]
             fingerprints.update(witness_len=n, taproot_script_path=n > 1, taproot_key_path=n == 1)
-            if n > 1:
-                control = "present" if witness_info.get("has_control_block") else "not identified"
-                evidence += f" Observed script-path witness ({n} witness items, control block {control})."
-            elif n == 1:
-                evidence += " Observed key-path spend (one witness item)."
+        if n > 1:
+            control = "control block present" if witness_info.get("has_control_block") else "control block unidentified"
+            description = f"The vault used its expected Taproot script path ({n} witness items, {control})."
+        elif n == 1:
+            description = "A key-path signature on a script-only Taproot vault (1 witness item) requires urgent review."
         else:
-            evidence += " Witness information unavailable; spending path not verified."
+            description = "The vault moved funds, but missing witness data leaves its spending path unverified."
     elif tier in {"3A", "3B"}:
-        group = "Listed in published Patoshi datasets"
         strict = nonce_lsb is not None and (0 <= nonce_lsb <= 9 or 19 <= nonce_lsb <= 29)
         fingerprints.update(pubkey_exposed_at_rest=True, non_patoshi_nonce_byte=nonce_lsb is not None and not strict)
-        if nonce_lsb is not None:
-            origin = f" #{height:,}" if height is not None else ""
-            evidence += (f" Origin block{origin} header nonce last byte is {nonce_lsb} "
-                         f"({'inside' if strict else 'outside'} Lerner's 0-9 and 19-29 Patoshi bands).")
+        origin = f" #{height:,}" if height is not None else ""
+        if strict:
+            description = (f"Patoshi-listed block{origin} (nonce byte {nonce_lsb} inside Lerner's bands) "
+                           f"spent to {output}, warranting a watch for coordinated moves.")
+        elif nonce_lsb is not None:
+            description = (f"Block{origin} appears on Patoshi lists, but nonce byte {nonce_lsb} falls outside "
+                           f"Lerner's bands in this spend to {output}.")
         else:
-            evidence += " Origin nonce unavailable; Patoshi attribution remains uncertain."
+            description = f"This spend from Patoshi-listed block{origin} {route}, but its origin nonce is unverified."
     elif tier == "5A":
-        group = "Early 2009-2010 P2PK output outside the Patoshi cluster"
         fingerprints.update(pubkey_exposed_at_rest=True, patoshi_overlap="0")
+        if consolidation:
+            description = f"Outside the Patoshi lists, this spend {route}, consistent with routine owner migration."
+        else:
+            description = f"This spend {route} and comes from an early reward outside published Patoshi lists."
     else:
         fingerprints["single_owner"] = hit.get("distinct_watched_addresses") == 1
     verdict, score, _, tags = _classify(dict(tier=tier, label=hit["label"], fingerprints=fingerprints))
-    concern, label, conclusion = {
-        "BREAK": ("critical", "Critical alert · Key break signal", "Critical concern: requires independent cryptographic review; a spend alone is not proof of compromise."),
-        "HIGH": ("high", "High alert · Needs urgent review", "High concern: the rule score warrants urgent forensic review."),
-        "CUSTODY": ("low", "Low concern · Custody move", "Low concern: consistent with expected custody activity."),
-        "OWNER": ("low", "Low concern · Likely owner", "Low concern: consistent with owner migration; not evidence of key compromise."),
-        "CREATOR": ("low", "Low concern · Puzzle creator move", "Low concern: consistent with a puzzle creator move."),
-        "WATCH": ("review", "Review · Dormant wakeup", "Review: the spending party and cause remain uncertain."),
+    concern, label = {
+        "BREAK": ("critical", "Critical alert · Key break signal"),
+        "HIGH": ("high", "High alert · Needs urgent review"),
+        "CUSTODY": ("low", "Low concern · Custody move"),
+        "OWNER": ("low", "Low concern · Likely owner"),
+        "CREATOR": ("low", "Low concern · Puzzle creator move"),
+        "WATCH": ("review", "Review · Dormant wakeup"),
     }[verdict]
+    if tier == "0A":
+        description = "Spending this registered burn contradicts its invalid spending script and warrants urgent protocol review."
+    elif tier == "0B":
+        description = "This registered hash-only burn moved, warranting checks for a hash or elliptic-curve break or a protocol bug."
+    elif tier not in {"3A", "3B", "5A", "6A"}:
+        cohort = {"0C": "suspected burn", "1A": "reported lost-key address", "1B": "reported lost-key address",
+                  "1C": "theft or defunct-service watch", "2A": "Satoshi-linked address",
+                  "4A": "dormant whale", "4C": "seizure or sanctions watch", "4D": "dormant address",
+                  "4P": "physical bitcoin", "6B": "puzzle reward"}[tier]
+        reason = {"OWNER": "a pattern consistent with owner activity",
+                  "HIGH": "a move requiring urgent ownership checks",
+                  "WATCH": "a move whose spender remains unidentified"}[verdict]
+        description = f"The {cohort} spend {route}, {reason}."
     if verdict == "BREAK" and tier in {"0A", "0B"}:
         label = "Critical alert · Burn spend"
     elif verdict == "BREAK" and tier == "6A":
@@ -304,9 +321,6 @@ def classify_wakeup(raw_hit, *, witness_info=None, nonce_lsb=None):
         label = "Low concern · Vault script spend"
     elif verdict == "OWNER" and tier == "5A" and consolidation:
         label = "Low concern · Early miner migration"
-    if verdict == "OWNER" and tier in {"3A", "3B"} and nonce_lsb is not None and not strict:
-        conclusion = "Low concern: consistent with routine owner migration; the nonce is outside the strict Patoshi bands and does not establish Satoshi attribution or key compromise."
-    origin = f", block #{height:,}" if height is not None else ""
     address, txid, digest = hit["address"], hit["txid"], hit["block_hash"]
     result = {key: hit[key] for key in ("address", "txid", "tier", "label", "block_height", "block_hash",
               "block_time_utc", "amount_btc", "input_count", "dest_script_type", "dest_address", "output_count")}
@@ -315,7 +329,7 @@ def classify_wakeup(raw_hit, *, witness_info=None, nonce_lsb=None):
                 tx_url=f"{MEMPOOL}/tx/{txid}", address_url=f"{MEMPOOL}/address/{address}",
                 block_url=f"{MEMPOOL}/block/{digest}", nonce_lsb=nonce_lsb, verdict=verdict,
                 severity=SEVERITIES[verdict], concern=concern, classification=label, rule_score=score,
-                tags=tags, description=f"{group} (Tier {tier}{origin}). {evidence} {conclusion}")
+                tags=tags, description=description)
 
 
 async def scan_new_blocks(session, blocks, watch_map, *, after_height=None, max_blocks=18, nonce_cache=None):

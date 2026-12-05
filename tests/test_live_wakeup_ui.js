@@ -8,6 +8,7 @@ const vm = require("node:vm");
 const path = require("node:path");
 
 const app = fs.readFileSync(path.join(__dirname, "../frontend/app.js"), "utf8");
+const html = fs.readFileSync(path.join(__dirname, "../frontend/index.html"), "utf8");
 const source = app.slice(0, app.lastIndexOf("\nrouteHash();"));
 const now = Date.now();
 const at = (minutes) => new Date(now - minutes * 60000).toISOString();
@@ -103,18 +104,27 @@ test("wakeups render newest five, filter, expand, display evidence literally, an
   ];
   assert.equal(run("applyLiveHeartbeat(payload)"), true);
   assert.equal(get("live-wakeups-count").textContent, "8");
-  assert.equal(get("live-activations-count").textContent, "2");
-  assert.equal(get("live-wakeups-detail").textContent, "6 low concern · 1 review · 1 flagged");
+  assert.equal(get("live-activations-count").textContent, "1");
+  assert.equal(get("confidence-label").textContent, "High alert");
   assert.equal(get("live-activated-moves").children.length, 1);
+  assert.match(get("live-activated-moves").textContent, /Ethereum watch/);
   const rows = get("live-wakeup-stream");
   assert.equal(rows.children.length, 5);
-  assert.match(rows.children[0].children[0].children[0].className, /break/);
-  assert.match(rows.children[0].textContent, /50\.00 BTC.*<0\.1% rule score/);
-  assert.match(rows.children[0].textContent, /Nonce byte 0/);
-  assert.equal(rows.children[0].children[2].textContent, wakes[7].description);
-  assert.equal(rows.children[0].children[1].children.filter((node) => node.tagName === "A").length, 3);
-  assert.doesNotMatch(rows.children[0].textContent, /Evidence D/);
-  assert.equal(get("wakeup-expand").textContent, "Show all 8 wakeups");
+  const [head, reason] = rows.children[0].children;
+  const [pill, amount, cohort, links] = head.children;
+  assert.match(pill.className, /break/);
+  assert.equal(pill.textContent, "Critical");
+  assert.equal(amount.textContent, "50.00 BTC");
+  assert.equal(cohort.textContent, "Taproot NUMS vault");
+  assert.equal(reason.textContent, wakes[7].description);
+  assert.equal(reason.children.length, 0);
+  assert.equal(links.children.length, 3);
+  const [time, tx, block] = links.children;
+  assert.equal(time.title, wakes[7].block_time_utc);
+  assert.equal(tx.href, wakes[7].tx_url);
+  assert.equal(block.href, wakes[7].block_url);
+  assert.doesNotMatch(rows.children[0].textContent, /rule score|Nonce byte|Evidence [A-D]|->/);
+  assert.equal(get("wakeup-expand").textContent, "Show all 8");
   get("wakeup-expand").listeners.click();
   assert.equal(rows.children.length, 8);
   get("wakeup-filters").listeners.click({ target: { closest: () => filters[1] } });
@@ -124,7 +134,31 @@ test("wakeups render newest five, filter, expand, display evidence literally, an
   assert.equal(rows.children.length, 4);
   get("wakeup-filters").listeners.click({ target: { closest: () => filters[3] } });
   assert.equal(rows.children.length, 4);
-  assert.equal(get("live-recent-spends").open, undefined);
+  assert.doesNotMatch(html, /id="live-recent-spends"/);
+});
+
+test("hero distinguishes routine moves, scan gaps, review and elevated assessments", () => {
+  const { get, context, run } = client();
+  context.payload = heartbeat(1);
+  run("state.assessment = { level: 0 }; applyLiveHeartbeat(payload)");
+  assert.equal(get("confidence-label").textContent, "No credible key-break signal");
+  assert.match(get("confidence-summary").textContent, /0 break alerts across 43,053 Bitcoin and 8 Ethereum watches/);
+  context.payload = heartbeat(1, [1, 2].map((i) => ({ ...makeWakeup(i, "low", "5A"), verdict: "OWNER" })));
+  run("applyLiveHeartbeat(payload)");
+  assert.equal(get("live-wakeups-count").textContent, "2");
+  assert.match(get("confidence-summary").textContent, /^1 old Bitcoin wallet moved.*routine owner or vault/);
+  for (const [concern, headline] of [["review", "Watch"], ["high", "Elevated alert"]]) {
+    context.payload = heartbeat(1, [makeWakeup(3, concern, "3B")]);
+    run("applyLiveHeartbeat(payload)");
+    assert.equal(get("confidence-label").textContent, headline);
+    assert.doesNotMatch(get("confidence-summary").textContent, /routine/);
+  }
+  run('state.assessment = {level: 3, summary: "Registered burn moved."}; renderConfidenceVerdict()');
+  assert.equal(get("confidence-summary").textContent, "Registered burn moved.");
+  context.payload = { ...heartbeat(1), last_scanned_btc_height: null };
+  run("state.assessment = { level: 0 }; applyLiveHeartbeat(payload)");
+  assert.match(get("confidence-summary").textContent, /Awaiting verified block scans/);
+  assert.equal(get("live-wakeups-count").textContent, "–");
 });
 
 test("Pages selects newest valid generation and reports stale scanner data independently of network", async () => {
@@ -139,7 +173,8 @@ test("Pages selects newest valid generation and reports stale scanner data indep
   await run("loadLiveHeartbeat()");
   assert.equal(run("state.heartbeat.generated_utc"), pages.generated_utc);
   assert.equal(get("live-freshness").classList.contains("is-stale"), true);
-  assert.match(get("live-wakeup-status").textContent, /43,053 Tier 0-6 BTC addresses/);
+  assert.equal(get("live-watch-coverage").textContent, "43,053 BTC · 8 ETH");
+  assert.equal(get("live-wakeup-status").textContent, "No moves in this scan window.");
   assert.equal(requests[0].options.cache, "no-store");
   assert.equal(requests[0].options.credentials, "omit");
   assert.equal(requests[0].options.referrerPolicy, "no-referrer");
@@ -210,7 +245,7 @@ test("static status is live on clean block fallback and snapshot when both live 
   assert.equal(get("stream-status").dataset.state, "live");
   assert.equal(get("stream-status").lastElementChild.textContent, "Live feed");
   assert.equal(get("live-freshness").classList.contains("is-stale"), true);
-  assert.equal(get("live-latest-block").textContent, "#978,900 ↗");
+  assert.equal(get("live-latest-block").textContent, "Block #978,900 ↗");
   context.fetch = async (url) => {
     if (url.startsWith("./api/")) return { ok: true, json: async () => heartbeat(32) };
     throw new Error("Unavailable");

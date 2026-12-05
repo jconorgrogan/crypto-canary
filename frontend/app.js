@@ -91,7 +91,10 @@ let notableRecords;
 
 const state = {
   summary: null,
-  assessment: null,
+  assessmentLoading: true,
+  assessment: staticMode && document.body?.dataset.confidence != null
+    ? { level: Number(document.body.dataset.confidence), summary: byId("confidence-summary").textContent }
+    : null,
   control: null,
   alertSettings: null,
   browserPush: false,
@@ -498,19 +501,8 @@ const confidenceLabels = ["No credible key-break signal", "Watch", "Elevated ale
 
 function renderConfidence(assessment) {
   const valid = Number.isInteger(assessment?.level) && assessment.level >= 0 && assessment.level < confidenceLabels.length;
+  state.assessmentLoading = false;
   state.assessment = valid ? assessment : null;
-  const level = valid ? assessment.level : null;
-  const current = valid ? confidenceLabels[level] : "Status unavailable";
-  if (valid) document.body.dataset.confidence = level;
-  else delete document.body.dataset.confidence;
-  byId("system-status").textContent = current;
-  byId("confidence-label").textContent = current;
-  byId("confidence-summary").textContent = assessment?.summary ?? "Current alert level unavailable.";
-  Array.from(byId("confidence-steps").children).forEach((step, index) => {
-    if (valid && index === level) step.setAttribute("aria-current", "step");
-    else step.removeAttribute("aria-current");
-  });
-
   const gates = Array.isArray(assessment?.gates) ? assessment.gates : [];
   const gateValue = (id) => gates.find((gate) => gate.id === id)?.value;
   const proof = gateValue("proof");
@@ -537,43 +529,48 @@ function renderConfidenceVerdict() {
   const liveLevel = wakeups.some((wake) => wake.concern === "critical") ? 3
     : flagged ? 2 : review || unmatched.length ? 1 : 0;
   const level = Math.max(assessment?.level ?? 0, liveLevel);
-  if (!assessment && !liveLevel) return;
-  if (document.body) document.body.dataset.confidence = level;
-  byId("confidence-label").textContent = confidenceLabels[level];
-  byId("system-status").textContent = confidenceLabels[level];
+  const known = Boolean(assessment || liveLevel);
+  if (document.body) {
+    if (known) document.body.dataset.confidence = level;
+    else delete document.body.dataset.confidence;
+  }
+  const pendingLabel = state.assessmentLoading ? "Checking…" : "Status unavailable";
+  byId("confidence-label").textContent = known ? confidenceLabels[level] : pendingLabel;
+  byId("system-status").textContent = known ? ["Clear", "Watch", "Elevated", "High alert"][level] : pendingLabel;
   const count = heartbeat.wakeups_24h ?? wakeups.length;
-  const reasons = [...wakeups.filter((wake) => isFlaggedWakeup(wake) || wake.concern === "review")
-    .map((wake) => wake.label + " (" + wake.classification + ")"),
-    ...unmatched.map((move) => move.label + " (unclassified activation)")];
   let summary;
-  if (level > 0) {
-    summary = [assessment?.level > 0 ? assessment.summary : null,
-      reasons.length ? "Recent activity: " + reasons.join("; ") + "." : null,
-      flagged && !reasons.length ? format(flagged) + " flagged wakeups reported." : null].filter(Boolean).join(" ");
+  if (assessment?.level > 0 && assessment.level >= liveLevel) {
+    summary = assessment.summary;
+  } else if (flagged) {
+    summary = format(flagged) + (flagged === 1 ? " flagged move needs" : " flagged moves need") + " urgent review.";
+  } else if (review || unmatched.length) {
+    const pending = review + unmatched.length;
+    summary = format(pending) + (pending === 1 ? " move needs" : " moves need") + " review to identify who spent the funds.";
+  } else if (!known) {
+    summary = "Awaiting the alert assessment.";
   } else if (heartbeat.last_scanned_btc_height == null) {
-    summary = "No recorded events meet the alert rules. Awaiting verified block scan coverage.";
+    summary = "Awaiting verified block scans.";
   } else if (count > 0) {
-    summary = format(count) + " older Bitcoin " + (count === 1 ? "address moved" : "addresses moved")
-      + " in the last 24h" + (wakeups.length === count && wakeups.every((wake) => wake.concern === "low")
-        ? ", all classified low concern (routine owner or vault activity)." : ".")
-      + " 0 qualifying burn, lost-key, or Taproot key-path break alerts.";
+    const wallets = new Set(wakeups.map((wake) => wake.address)).size;
+    summary = wakeups.length === count
+      ? format(wallets) + " old Bitcoin " + (wallets === 1 ? "wallet moved" : "wallets moved")
+      : format(count) + " old Bitcoin wallet moves";
+    summary += " in the last 24h. ";
+    if (wakeups.length === count && wakeups.every((wake) => ["OWNER", "CUSTODY"].includes(wake.verdict))) {
+      summary += (count === 1 ? "It looks" : "All look") + " like routine owner or vault activity. ";
+    }
+    summary += "0 break alerts.";
   } else {
     summary = "0 break alerts across " + format(heartbeat.block_scan_watches ?? heartbeat.btc_watches)
-      + " watched Bitcoin addresses and " + format(heartbeat.eth_watches)
-      + " Ethereum canaries. No watched ancient coins moved in the last 24h.";
+      + " Bitcoin and " + format(heartbeat.eth_watches) + " Ethereum watches. No watched old wallets moved in the last 24h.";
   }
-  if (Date.now() - timestamp(heartbeat.generated_utc) > 25 * 60000) summary += " Scanner snapshot is stale; latest activity may be missing.";
   byId("confidence-summary").textContent = summary;
-  for (const [index, step] of Array.from(byId("confidence-steps").children).entries()) {
-    if (index === level) step.setAttribute("aria-current", "step");
-    else step.removeAttribute("aria-current");
-  }
 }
 
 function renderStatus() {
   const summary = state.summary;
   renderConfidence(summary.confidence_assessment);
-  byId("tip").textContent = "#" + format(summary.tip_height);
+  if (byId("tip")) byId("tip").textContent = "#" + format(summary.tip_height);
   renderIndexedCount();
   renderSecurityMetric(state.exposure?.global_summary ?? summary.global_exposure_summary);
 }
@@ -1118,9 +1115,9 @@ function svg(tag, attributes = {}, text) {
 }
 
 const exposureNames = {
-  secure: "No recorded key exposure",
+  secure: "Hidden at rest",
   exposed: "Visible on-chain",
-  reuse: "Visible after address reuse",
+  reuse: "Reused address",
   structural: "Visible when funded"
 };
 
@@ -1192,9 +1189,8 @@ function renderSecurityMetric(summary) {
   const peakMonth = monthYear.format(Date.parse(peak.peak_date ?? snapshotDrivers.peak_date));
   const latestDate = Date.parse(state.exposure?.snapshot_utc);
   if (Number.isFinite(latestDate)) {
-    byId("history-disclosure-summary").textContent = "Historical supply exposure (2009 to " + new Date(latestDate).getUTCFullYear()
-      + ") · Peak " + percent(peak.peak_secure_pct) + " in " + peakMonth + ", now " + percent(summary.secure_pct)
-      + " (" + (change > 0 ? "+" : "") + format(change, hundredths) + " pp)";
+    byId("history-disclosure-summary").textContent = "2009-" + new Date(latestDate).getUTCFullYear()
+      + " Supply History · Peak " + percent(peak.peak_secure_pct) + " (" + peakMonth + ") → " + percent(summary.secure_pct) + " now";
     byId("peak-summary").textContent = "Among the snapshots shown, the share of BTC with no recorded key exposure was highest in "
       + peakMonth + " at " + percent(peak.peak_secure_pct) + ". By " + monthYear.format(latestDate)
       + " it was " + percent(summary.secure_pct) + ", a change of " + format(change, hundredths) + " percentage points.";
@@ -1246,8 +1242,7 @@ function renderSupply(exposure) {
   }
   byId("supply-map").replaceChildren(bar, legend);
   const foot = byId("exposure-snapshot");
-  foot.replaceChildren(el("span", "mono", "Snapshot #" + format(exposure.snapshot_block)),
-    " · Excludes 50 BTC from the first block and 100 BTC from duplicate mining rewards.");
+  foot.textContent = "Snapshot #" + format(exposure.snapshot_block);
   foot.title = exposure.correction_note ?? "";
   foot.hidden = false;
 }
@@ -1295,8 +1290,8 @@ function renderEconomicRiskPriceModes() {
       button.textContent = `Snapshot (${shortPrice(snapshot)})`;
     }
   }
-  byId("economic-risk-price").textContent = format(activeBtcUsd, usd);
-  byId("economic-risk-price-label").textContent = priceLabel;
+  byId("economic-risk-price").textContent = format(activeBtcUsd, wholeDollars);
+  byId("economic-risk-price-label").textContent = priceLabel.replace(/ price$/, "");
 }
 
 function renderEconomicRisk() {
@@ -1340,6 +1335,21 @@ function renderEconomicRisk() {
       + " BTC (" + format(added * activeBtcUsd, compactRiskUsd) + ") to the upper-bound total. The source gives the selected output type counts only for balances of at least 1 BTC.";
     note.hidden = false;
   }
+}
+
+// Illustrative cost bands shared by the chart readout and its price-scaled presets.
+const computeRegimes = [
+  { min: 500_000_000, tag: "Prototype", detail: "~1-2 keys/year on a prototype fault-tolerant quantum computer." },
+  { min: 50_000_000, tag: "~1 key/mo", detail: "~1 key/month on a $1B system, near the IonQ projection." },
+  { min: 5_000_000, tag: "~1 key/wk", detail: "~1 key/week on a $500M-$1B fault-tolerant system." },
+  { min: 1_500_000, tag: "~1 key/day", detail: "~1 key/day on a $500M-$1B fault-tolerant system." },
+  { min: 300_000, tag: "Several keys/day", detail: "Several keys/day with scaled fault-tolerant hardware." },
+  { min: 30_000, tag: "~10 min/key", detail: "~1 key/10 min at 6.9M qubits (Litinski), threatening pending transactions." },
+  { min: 0, tag: "<1 min/key", detail: "Sub-minute keys put pending spends and smaller exposed balances at risk." }
+];
+
+function computeRegimeForCost(costUsd) {
+  return computeRegimes.find((regime) => costUsd >= regime.min);
 }
 
 function renderEconomicRiskChart() {
@@ -1456,16 +1466,6 @@ function renderEconomicRiskChart() {
     control,
     index: curve.findIndex((point) => point.cost_usd === Number(control.dataset.costUsd) || point.min_btc === Number(control.dataset.minBtc))
   }));
-  function computeRegimeForCost(costUsd) {
-    if (costUsd >= 500_000_000) return "Prototype fault-tolerant QC (~1 to 2 keys/yr on a $1B+ machine; far beyond today's ~100 to 1,000 noisy qubits).";
-    if (costUsd >= 50_000_000) return "First-gen nation-state QC (~1 key/month on a ~$1B system; ~19k to 500k physical qubits per 2026 IonQ/Google estimates).";
-    if (costUsd >= 5_000_000) return "Early fault-tolerant cluster (~1 key/week on a ~$500M to $1B system).";
-    if (costUsd >= 1_500_000) return "Daily-rate FTQC (~1 key/day on a ~$500M to $1B system; crosses the 50 BTC cliff, unlocking +1.70M BTC of 2009 to 2010 P2PK rewards).";
-    if (costUsd >= 300_000) return "Scaled FTQC (several keys/day; sub-day runtime per key).";
-    if (costUsd >= 30_000) return "Mempool-speed FTQC (~1 key / 10 min, ~50k keys/yr; Google 2026 <500k qubits or Litinski 2023 6.9M qubits; also threatens unspent spends in mempool).";
-    return "High-throughput FTQC (sub-minute per key; threatens nearly all exposed balances and active mempool spends).";
-  }
-
   let selected;
   function show(index) {
     if (selected === index) return;
@@ -1475,7 +1475,8 @@ function renderEconomicRiskChart() {
     const cost = `${costLabel(scaledUsd)} (${format(point.min_btc, decimal)} BTC)`;
     const amount = (key) => `${format(point[key + "_btc"], hundredths)} BTC · ${format(point[key + "_btc"] * price, compactRiskUsd)} (${percent(point[key + "_supply_pct"])} of BTC)`;
     costCell.textContent = cost;
-    computeCell.textContent = computeRegimeForCost(scaledUsd);
+    computeCell.textContent = computeRegimeForCost(scaledUsd).detail;
+    if (index === cliffIndex && cliff) computeCell.textContent += " 50 BTC cliff (+" + format(cliff.cliff_delta_btc, compactBtc) + " BTC).";
     allCell.textContent = amount("all");
     singleCell.textContent = amount("single_key");
     addressCell.textContent = `${format(point.all_addresses)} all · ${format(point.single_key_addresses)} single-key`;
@@ -1508,7 +1509,7 @@ function renderEconomicRiskChart() {
       const point = curve[index];
       const cost = scaleCost(point);
       const formatted = costLabel(cost);
-      const tag = control.dataset.computeTag ? ` · ${control.dataset.computeTag}` : "";
+      const tag = " · " + computeRegimeForCost(cost).tag;
       control.textContent = (control.dataset.minBtc ? `${point.min_btc} BTC (${formatted})` : formatted) + tag;
     }
   }
@@ -1897,7 +1898,7 @@ function renderLiveFreshness() {
   freshness.classList.toggle("is-stale", stale);
   freshness.textContent = (stale ? "Stale" : "Live") + " · "
     + (Number.isFinite(time) ? activityAge(generated) : "awaiting update")
-    + " · auto-refresh 60s" + (liveRefreshFailed ? " · retrying" : "");
+    + (liveRefreshFailed ? " · retrying" : "");
   freshness.title = Number.isFinite(time) ? "Scanner data generated " + dateLabel(generated) : "";
 }
 
@@ -1951,7 +1952,7 @@ function liveBlockWindow() {
   };
 }
 
-function liveMoveRow(move, verified) {
+function liveMoveRow(move) {
   const links = eventExplorerLinks({ ...move, heartbeat_move: true });
   const row = el("li");
   const time = move.block_time_utc ?? move.observed_at_utc;
@@ -1959,13 +1960,12 @@ function liveMoveRow(move, verified) {
     ? (number(move.delta_eth) === 0 ? "Balance unchanged"
       : (number(move.delta_eth) < 0 ? "Balance rose " : "Balance fell ") + format(Math.abs(move.delta_eth), decimal) + " ETH")
     : pulseWithUnit(move.amount_btc, decimal, "BTC");
-  if (verified && links.block) links.block.textContent = "Block " + links.block.textContent;
   const added = [links.block, links.tx, links.address].filter(Boolean);
   row.append(el("strong", "", move.label), el("span", "mono", "Tier " + move.tier));
   if (amount !== missing) row.append(el("span", "mono", amount));
   if (time) row.append(el("time", "live-detail", dateLabel(time)));
   if (added.length) row.append(append(el("span", "explorer-links"), ...added));
-  if (!verified && move.note) row.append(el("span", "live-detail", move.note));
+  if (move.note) row.append(el("span", "live-detail", move.note));
   return row;
 }
 
@@ -1992,37 +1992,53 @@ function unmatchedActivations(wakeups) {
   });
 }
 
+const wakeupCohorts = {
+  "0A": "Burn address", "0B": "Burn address", "0C": "Possible burn",
+  "1A": "Lost-key watch", "1B": "Lost-key watch", "1C": "Theft or service watch",
+  "2A": "Satoshi-linked coin", "3A": "Published Patoshi list", "3B": "Published Patoshi list",
+  "4A": "Dormant whale", "4C": "Seizure or sanctions watch", "4D": "Dormant wallet",
+  "4P": "Physical bitcoin", "5A": "2009-2010 coin", "6A": "Taproot NUMS vault", "6B": "Puzzle reward"
+};
+
+function wakeupDescription(wake) {
+  // Older scanner checkpoints put the witness evidence only in the long description.
+  const text = wake.description;
+  if (!text.includes(" watched input(s); largest addressed output is ")) return text;
+  const script = wake.dest_script_type;
+  if (wake.tier === "5A" && wake.output_count === 1 && ["P2WSH", "P2WPKH"].includes(script)) {
+    return "Outside the Patoshi lists, this sweep to a single SegWit (" + script + ") address fits routine owner migration.";
+  }
+  if (["3A", "3B"].includes(wake.tier) && wake.nonce_lsb != null) {
+    const band = wake.tags.includes("Non-Patoshi Nonce Byte") ? "outside" : "inside";
+    return "Nonce byte " + wake.nonce_lsb + " falls " + band + " Lerner's Patoshi bands, and the largest output is " + script + ".";
+  }
+  const witness = text.match(/Observed script-path witness (\(\d+ witness items, control block (?:present|not identified)\))\./);
+  if (witness) return "The vault used its expected Taproot script path " + witness[1] + ".";
+  // Historical rows end with the scanner's reason, after its repeated concern label.
+  return text.split(/ (?:Critical concern|High concern|Low concern|Review): /).at(-1).replace(/^./, (c) => c.toUpperCase());
+}
+
 function renderWakeup(wakeup) {
   const tone = isFlaggedWakeup(wakeup) ? "break" : wakeup.concern === "review" ? "watch" : "clear";
-  const classification = badge(wakeup.classification, tone);
-  classification.classList.add("wakeup-badge");
-  const score = number(wakeup.rule_score) * 100;
-  const scoreLabel = Number.isFinite(score) ? (score > 0 && score < .1 ? "<0.1%" : score.toFixed(1) + "%") : missing;
-  const cohort = "Tier " + wakeup.tier + " · " + wakeup.label;
-  const head = append(el("div", "wakeup-head"), classification,
-    el("strong", "mono", format(wakeup.amount_btc, hundredths) + " BTC"));
-  const observed = timestamp(wakeup.block_time_utc);
-  const time = el("time", "", activityAge(wakeup.block_time_utc) + " · "
-    + (Number.isFinite(observed) ? pulseUtcTime(observed) : missing));
-  if (Number.isFinite(observed)) time.dateTime = new Date(observed).toISOString();
-  const short = (value) => String(value ?? "").slice(0, 8) + "…";
+  const concern = { low: "Low concern", review: "Review", high: "High alert", critical: "Critical" };
+  const pill = badge(concern[wakeup.concern], tone);
+  pill.classList.add("wakeup-badge");
+  let cohort = wakeupCohorts[wakeup.tier] ?? "Watched wallet";
+  if (["3A", "3B"].includes(wakeup.tier) && wakeup.origin_height != null) cohort += " · #" + format(wakeup.origin_height);
+  const time = el("time", "", activityAge(wakeup.block_time_utc));
+  time.dateTime = wakeup.block_time_utc;
+  time.title = wakeup.block_time_utc;
   const links = [
-    explorerLink("BTC", "tx", wakeup.tx_url, "tx " + short(wakeup.txid)),
-    explorerLink("BTC", "block", wakeup.block_url, "Block #" + format(wakeup.block_height)),
-    explorerLink("BTC", "address", wakeup.address_url, short(wakeup.address))
+    explorerLink("BTC", "tx", wakeup.tx_url, "tx " + String(wakeup.txid ?? "").slice(0, 8) + "…"),
+    explorerLink("BTC", "block", wakeup.block_url, "#" + format(wakeup.block_height))
   ].filter(Boolean);
-  const evidence = [];
-  if (wakeup.dest_script_type) evidence.push("-> " + wakeup.dest_script_type);
-  if (wakeup.nonce_lsb != null) evidence.push("Nonce byte " + wakeup.nonce_lsb);
-  evidence.push(...(wakeup.tags ?? []).slice(0, 3));
-  const meta = append(el("div", "wakeup-meta"), ...links, time,
-    el("span", "wakeup-cohort", cohort), el("span", "mono wakeup-score", scoreLabel + " rule score"),
-    ...evidence.map((tag) => el("span", "tag", tag)));
-  return append(el("li", "wakeup-item"), head, meta, el("p", "wakeup-desc", wakeup.description));
+  const head = append(el("div", "wakeup-head"), pill,
+    el("strong", "mono", format(wakeup.amount_btc, hundredths) + " BTC"), el("span", "wakeup-cohort", cohort),
+    append(el("span", "wakeup-links"), time, ...links));
+  return append(el("li", "wakeup-item"), head, el("p", "wakeup-desc", wakeupDescription(wakeup)));
 }
 
 function renderWakeups(wakeups = recentWakeups()) {
-  const scope = format(state.heartbeat.block_scan_watches ?? state.heartbeat.btc_watches ?? 127);
   const filter = state.wakeupFilter;
   const filtered = wakeups.filter((wakeup) => filter === "all" ||
     (filter === "flagged" && isFlaggedWakeup(wakeup)) ||
@@ -2035,17 +2051,11 @@ function renderWakeups(wakeups = recentWakeups()) {
   list.replaceChildren(...(state.wakeupsExpanded ? filtered : filtered.slice(0, 5)).map(renderWakeup));
   const status = byId("live-wakeup-status");
   status.hidden = filtered.length > 0;
-  status.textContent = wakeups.length ? "No wakeups match this filter."
-    : state.heartbeat.last_scanned_btc_height == null
-      ? "Awaiting the first verified block-by-block scan."
-      : "No watched ancient coins have moved in the last 24 hours (" + scope + " Tier 0-6 BTC addresses scanned block-by-block).";
-  byId("live-wakeup-subtitle").textContent = state.heartbeat.block_scan_watches == null
-    ? "Block-by-block scan coverage is unavailable in this snapshot."
-    : "Live block-by-block scan of " + scope
-      + " early, dormant, burn, vault, and puzzle Bitcoin addresses. Each wakeup shows its transaction link, concern level, and forensic classification.";
+  status.textContent = wakeups.length ? "No moves match this filter."
+    : state.heartbeat.last_scanned_btc_height == null ? "Awaiting the first verified scan." : "No moves in this scan window.";
   const expand = byId("wakeup-expand");
   expand.hidden = filtered.length <= 5;
-  expand.textContent = state.wakeupsExpanded ? "Show fewer" : "Show all " + format(filtered.length) + " wakeups";
+  expand.textContent = state.wakeupsExpanded ? "Show fewer" : "Show all " + format(filtered.length);
   expand.setAttribute("aria-expanded", String(state.wakeupsExpanded && filtered.length > 5));
 }
 
@@ -2053,40 +2063,30 @@ function renderLiveActivity() {
   const heartbeat = state.heartbeat;
   const wakeups = recentWakeups();
   const moves = unmatchedActivations(wakeups);
-  const flagged = wakeups.filter(isFlaggedWakeup).length;
-  const review = wakeups.filter((wake) => wake.concern === "review").length;
-  const alerts = flagged + moves.length;
-  byId("live-activity-strip").dataset.activated = String(alerts > 0);
-  byId("live-activations-count").textContent = format(alerts);
-  byId("live-activations-detail").textContent = format(flagged) + " break alerts across watched cohorts"
-    + (moves.length ? " · " + format(moves.length) + " unclassified activations" : "");
-  byId("live-wakeups-count").textContent = format(heartbeat.wakeups_24h ?? wakeups.length);
-  byId("live-wakeups-detail").textContent = wakeups.length
-    ? format(wakeups.length - flagged - review) + " low concern · " + format(review) + " review · " + format(flagged) + " flagged"
-    : heartbeat.last_scanned_btc_height == null ? "Awaiting verified scanner data" : "No ancient coins moved in the last 24h";
-  byId("live-watch-coverage").textContent = format(heartbeat.block_scan_watches ?? heartbeat.btc_watches ?? 127)
-    + " BTC · " + format(heartbeat.eth_watches ?? 8) + " ETH";
-  byId("live-coverage-detail").textContent = heartbeat.block_scan_watches == null
-    ? "Address-sweep coverage only" : "Public block and address watches";
+  const flagged = Math.max(heartbeat.flagged_wakeups_24h ?? 0, wakeups.filter(isFlaggedWakeup).length);
+  const scanned = heartbeat.last_scanned_btc_height != null;
+  byId("live-activations-count").textContent = scanned || flagged ? format(flagged) : missing;
+  byId("live-wakeups-count").textContent = scanned || wakeups.length ? format(heartbeat.wakeups_24h ?? wakeups.length) : missing;
+  byId("live-watch-coverage").textContent = format(heartbeat.block_scan_watches ?? heartbeat.btc_watches)
+    + " BTC · " + format(heartbeat.eth_watches) + " ETH";
   const block = liveBlockWindow().blocks.at(-1);
   if (block) {
     const latest = byId("live-latest-block");
-    const link = explorerLink("BTC", "block", block.hash ?? block.height, "#" + format(block.height));
+    const link = explorerLink("BTC", "block", block.hash ?? block.height, "Block #" + format(block.height));
     if (link) {
       latest.href = link.href;
       latest.textContent = link.textContent;
     }
     latest.title = dateLabel(block.timestamp);
-    byId("live-block-detail").textContent = activityAge(block.timestamp) + " · "
-      + (heartbeat.last_scanned_btc_height == null ? "scan pending"
-        : "scanned through #" + format(heartbeat.last_scanned_btc_height));
+    const age = byId("live-block-detail");
+    age.textContent = activityAge(block.timestamp);
+    const cursor = heartbeat.last_scanned_btc_height;
+    if (cursor == null) age.textContent += " · scan pending";
+    else if (cursor < block.height) age.textContent += " · scanned to #" + format(cursor);
   }
   renderWakeups(wakeups);
   byId("live-moved-coins").hidden = !moves.length;
-  byId("live-activated-moves").replaceChildren(...moves.map((move) => liveMoveRow(move, false)));
-  const recent = (heartbeat.recent_verified_moves ?? []).filter(canShowRecord);
-  byId("live-verified-moves").replaceChildren(...(recent.length
-    ? recent.map((move) => liveMoveRow(move, true)) : [el("li", "", "No verified spends in this snapshot.")]));
+  byId("live-activated-moves").replaceChildren(...moves.map(liveMoveRow));
   renderLiveFreshness();
   renderConfidenceVerdict();
 }
@@ -2209,8 +2209,8 @@ function pulseBlockSummary(windowData, blocks) {
     ? blocks.reduce((total, block) => total + block.tx_count, 0) : null;
   return [
     pulseStat("Source", badge(windowData.source, windowData.source.startsWith("Live") ? "clear" : "")),
-    pulseStat("Latest block shown", "#" + format(blocks.at(-1).height)),
-    pulseStat("Transactions in these blocks", format(count)),
+    pulseStat("Latest block", "#" + format(blocks.at(-1).height)),
+    pulseStat("Transactions", format(count)),
     pulseStat("Flagged alerts", format(blocks.reduce((total, block) => total + block.activations, 0)))
   ];
 }
@@ -2225,15 +2225,15 @@ function pulseHourlySummary(entry, coverage) {
     pulseStat("Sweep result", badge(pulseSweepResult(entry),
       entry.checked ? (entry.new_activations > 0 ? "break" : "clear") : "")),
     pulseStat("Watches checked", entry.checked ? format(entry.watches_checked) + " / " + format(entry.watches_total) : missing),
-    pulseStat("24h coverage", coverage + " / 24 hours checked · updates every 15 min")
+    pulseStat("24h coverage", coverage + " / 24 hours")
   ];
 }
 
 const pulseSubtitles = {
-  hours: "Latest 15 Bitcoin blocks. Bar height shows transactions per block; green = 0 flagged alerts, red = flagged alert, grey = scan pending.",
-  hourly: "Checks of 135 public BTC and ETH watches, updated every 15 min on Pages and live on Render, summarized by hour. Green = 0 activations; red = activation detected; grey = no sweep recorded yet.",
-  days_30: "Weekly net change in Bitcoin supply with an exposed public key (last 4 snapshots).",
-  days_90: "Weekly net change in Bitcoin supply with an exposed public key (last 11 snapshots)."
+  hours: "Transactions per block · green = 0 alerts",
+  hourly: "Checks every 15 min · green = 0 alerts",
+  days_30: "Weekly net change in exposed BTC (last 4 snapshots)",
+  days_90: "Weekly net change in exposed BTC (last 11 snapshots)"
 };
 
 function renderPulseStatus() {
@@ -2290,7 +2290,7 @@ function renderPulse() {
       .map((entry) => ({ ...entry, start: timestamp(entry.from_date), end: timestamp(entry.to_date) }))
       .filter((entry) => Number.isFinite(entry.end)).sort((a, b) => a.end - b.end);
   legend.hidden = !hourly;
-  legend.textContent = hourly ? "Green: checked, 0 activations · Red: movement detected · Grey: before monitor start or pending" : "";
+  legend.textContent = hourly ? "Red = activity · grey = no check" : "";
   detail.hidden = !hours || !items.length;
   if (!items.length) {
     summary.replaceChildren();
@@ -2706,6 +2706,7 @@ function openAlerts() {
 function connection(text, status) {
   const indicator = byId("stream-status");
   indicator.dataset.state = status;
+  indicator.title = text;
   indicator.lastElementChild.textContent = text;
 }
 

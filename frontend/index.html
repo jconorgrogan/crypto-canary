@@ -31,7 +31,6 @@
       <div class="header-left">
         <h1>CRYPTO CANARY</h1>
         <a id="system-status" class="badge" href="#canaries">Checking…</a>
-        <span class="header-field">Registry snapshot block <span id="tip" class="mono">–</span></span>
       </div>
       <nav aria-label="Monitor views">
         <div id="view-tabs" class="view-tabs" role="tablist" aria-label="Monitor views">
@@ -41,7 +40,7 @@
         </div>
       </nav>
       <div class="header-right">
-        <span id="stream-status" class="stream" role="status"><i></i><span>Connecting event feed</span></span>
+        <span id="stream-status" class="stream" role="status"><i aria-hidden="true"></i><span class="sr-only">Connecting event feed</span></span>
         <button id="header-action" class="button alerts-button" type="button" aria-haspopup="dialog">
           <i class="alerts-dot" aria-hidden="true" hidden></i>Alerts
           <span class="sr-only" hidden> (alert destination saved)</span>
@@ -53,112 +52,80 @@
 
   <main class="workspace">
     <div id="overview" class="view" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
-      <p class="site-intro"><strong>Bitcoin and Ethereum key-compromise monitor.</strong> See which Bitcoin funds have a public key on record and review activity at watched Bitcoin and Ethereum addresses.</p>
-      <section id="confidence-panel" class="panel confidence-bar" aria-label="Key-compromise alert level">
+      <section id="confidence-panel" class="panel" aria-labelledby="confidence-label">
         <div class="confidence-level">
-          <div><span class="confidence-kicker">Should I be concerned?</span>
-            <h2 id="confidence-label" aria-live="polite">Checking…</h2></div>
-          <ol id="confidence-steps" aria-label="Alert levels">
-            <li>No credible signal</li><li>Watch</li><li>Elevated alert</li><li>High alert</li>
-          </ol>
+          <span class="confidence-kicker">STATUS</span>
+          <h2 id="confidence-label" aria-live="polite">Checking…</h2>
+          <p id="confidence-summary">Checking recorded events…</p>
         </div>
-        <div class="confidence-data">
-          <details class="confidence-rules"><summary>How alerts are decided</summary>
+        <aside class="hero-telemetry" aria-label="Scanner activity">
+          <div><a id="live-latest-block" target="_blank" rel="noopener noreferrer">Block pending</a> <span id="live-block-detail"></span></div>
+          <div><span id="live-activations-count">–</span> flagged · <span id="live-wakeups-count">–</span> moved (24h)</div>
+          <div id="live-watch-coverage" title="Watched Bitcoin and Ethereum addresses">Loading coverage…</div>
+          <div class="live-refresh-controls">
+            <span id="live-freshness">Awaiting update</span>
+            <button id="live-refresh" type="button" class="button">Refresh</button>
+          </div>
+        </aside>
+        <details class="confidence-rules">
+          <summary>How alerts work</summary>
           <ul class="confidence-gates" aria-label="What sets the level">
             <li>Flagged burn, vault, or puzzle events <strong id="gate-proof">–</strong></li>
             <li>Comparison ratio (example) <strong id="gate-control">–</strong></li>
             <li>Flagged loss, early-mining, and Ethereum events <strong id="gate-lost">–</strong></li>
           </ul>
-            <dl id="confidence-rules-list"></dl>
-            <p id="rules-unavailable">Loading alert rules…</p>
-          </details>
-        </div>
-        <p id="confidence-summary" class="confidence-summary">Checking recorded events…</p>
+          <dl id="confidence-rules-list"></dl>
+          <p id="rules-unavailable">Loading alert rules…</p>
+        </details>
       </section>
 
-      <section id="live-activity-strip" class="panel live-activity" aria-label="Live canary activation monitor">
-        <div class="live-summary">
-          <div>
-            <span class="live-label">Flagged alerts (24h)</span>
-            <strong id="live-activations-count" aria-live="polite">0</strong>
-            <span id="live-activations-detail" class="live-detail">Awaiting verified scanner data</span>
-          </div>
-          <div>
-            <span class="live-label">Ancient wakeups (24h)</span>
-            <strong id="live-wakeups-count" aria-live="polite">0</strong>
-            <span id="live-wakeups-detail" class="live-detail">Awaiting verified scanner data</span>
-          </div>
-          <div>
-            <span class="live-label">Latest Bitcoin block</span>
-            <a id="live-latest-block" href="https://mempool.space/block/978792" target="_blank" rel="noopener noreferrer">#978,792 ↗</a>
-            <span id="live-block-detail" class="live-detail">Dec 4, 2026 · archived audit</span>
-          </div>
-          <div class="live-coverage">
-            <span class="live-label">Live coverage</span>
-            <strong id="live-watch-coverage">43,053 BTC · 8 ETH</strong>
-            <span id="live-coverage-detail" class="live-detail">Public block and address watches</span>
-            <div class="live-refresh-controls">
-              <button id="live-refresh" type="button" class="button">Refresh</button>
-              <span id="live-freshness" class="live-detail">Awaiting update · auto-refresh 60s</span>
-            </div>
-          </div>
-        </div>
-        <section id="live-wakeup-section" class="live-wakeup-section" aria-labelledby="live-wakeup-title">
+      <section id="live-activity-strip" class="panel" aria-labelledby="live-wakeup-title">
+        <div id="live-wakeup-section" class="live-wakeup-section">
           <header class="wakeup-header">
-            <h2 id="live-wakeup-title">Ancient coin wakeups (last 24h)</h2>
-            <p id="live-wakeup-subtitle">Live block-by-block scan of 43,053 early, dormant, burn, vault, and puzzle Bitcoin addresses. Each wakeup shows its transaction link, concern level, and forensic classification.</p>
+            <h2 id="live-wakeup-title">Old wallets moving (24h)</h2>
+            <div id="wakeup-filters" class="filters wakeup-filters" role="group" aria-label="Filter wallet moves">
+              <button type="button" data-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-filter="flagged" aria-pressed="false">Flagged</button>
+              <button type="button" data-filter="early" aria-pressed="false">2009-2010</button>
+              <button type="button" data-filter="proof" aria-pressed="false" title="Vault, burn and puzzle watches">Vaults &amp; Burns</button>
+            </div>
           </header>
-          <div id="wakeup-filters" class="filters wakeup-filters" role="group" aria-label="Filter ancient coin wakeups">
-            <button type="button" data-filter="all" aria-pressed="true">All</button>
-            <button type="button" data-filter="flagged" aria-pressed="false">Flagged</button>
-            <button type="button" data-filter="early" aria-pressed="false">Patoshi &amp; 2009-2010</button>
-            <button type="button" data-filter="proof" aria-pressed="false">Vaults, Burns &amp; Puzzles</button>
-          </div>
           <p id="live-wakeup-status" class="live-detail" role="status">Awaiting verified scanner data.</p>
-          <ul id="live-wakeup-stream" class="wakeup-list" aria-label="Recent ancient coin wakeups"></ul>
-          <button id="wakeup-expand" class="button wakeup-expand" type="button" aria-controls="live-wakeup-stream" aria-expanded="false" hidden>Show all wakeups</button>
-        </section>
+          <ul id="live-wakeup-stream" class="wakeup-list" aria-label="Recent wallet moves"></ul>
+          <button id="wakeup-expand" class="button wakeup-expand" type="button" aria-controls="live-wakeup-stream" aria-expanded="false" hidden>Show all</button>
+        </div>
         <div id="live-moved-coins" class="live-moved-coins" hidden>
           <h2>Newly moved watches</h2>
           <ul id="live-activated-moves" class="live-move-list"></ul>
         </div>
-        <details id="live-recent-spends" class="live-recent-spends">
-          <summary>Recent verified spends from watched addresses (with tx links)</summary>
-          <ul id="live-verified-moves" class="live-move-list">
-            <li>No verified spends in this snapshot.</li>
-          </ul>
-        </details>
       </section>
 
-      <div class="activity-row">
-        <section id="recent-pulse-panel" class="panel pulse-panel" aria-labelledby="pulse-title">
-          <div class="panel-head">
-            <h2 id="pulse-title">Recent Activity</h2>
-            <div id="pulse-modes" class="segments" role="group" aria-label="Recent activity view">
-              <button type="button" data-mode="hours" aria-pressed="true">Last 15 Blocks</button>
-              <button type="button" data-mode="hourly" aria-pressed="false">24h Sweeps</button>
-              <button type="button" data-mode="days_30" aria-pressed="false">30d Exposure</button>
-              <button type="button" data-mode="days_90" aria-pressed="false">90d Exposure</button>
-            </div>
+      <section id="recent-pulse-panel" class="panel pulse-panel" aria-labelledby="pulse-title">
+        <div class="panel-head">
+          <h2 id="pulse-title">Recent Activity</h2>
+          <div id="pulse-modes" class="segments" role="group" aria-label="Recent activity view">
+            <button type="button" data-mode="hours" aria-pressed="true">Last 15 Blocks</button>
+            <button type="button" data-mode="hourly" aria-pressed="false">24h Sweeps</button>
+            <button type="button" data-mode="days_30" aria-pressed="false">30d Exposure</button>
+            <button type="button" data-mode="days_90" aria-pressed="false">90d Exposure</button>
           </div>
-          <p id="pulse-subtitle" class="pulse-subtitle">Latest 15 Bitcoin blocks. Bar height shows transactions per block; green = 0 flagged alerts, red = flagged alert, grey = scan pending.</p>
-          <div id="pulse-readout" class="pulse-readout">
-            <dl id="pulse-summary" class="pulse-summary"></dl>
-            <button id="pulse-refresh" type="button" class="button" hidden>Refresh</button>
-            <p id="pulse-detail" class="pulse-detail mono" role="status" hidden></p>
-            <p id="pulse-status" class="pulse-status" role="status" hidden></p>
-          </div>
-          <div class="pulse-chart-wrap">
-            <div id="pulse-chart" class="chart"></div>
-          </div>
-          <p id="pulse-legend" class="pulse-legend" hidden></p>
-        </section>
-
-      </div>
+        </div>
+        <p id="pulse-subtitle" class="pulse-subtitle">Transactions per block · green = 0 alerts</p>
+        <div id="pulse-readout" class="pulse-readout">
+          <dl id="pulse-summary" class="pulse-summary"></dl>
+          <button id="pulse-refresh" type="button" class="button" hidden>Refresh</button>
+          <p id="pulse-detail" class="pulse-detail mono" role="status" hidden></p>
+          <p id="pulse-status" class="pulse-status" role="status" hidden></p>
+        </div>
+        <div class="pulse-chart-wrap">
+          <div id="pulse-chart" class="chart"></div>
+        </div>
+        <p id="pulse-legend" class="pulse-legend" hidden></p>
+      </section>
 
       <section id="exposure-panel" class="panel exposure-card" aria-labelledby="heatmap-title">
         <div class="panel-head">
-          <h2 id="heatmap-title">Bitcoin exposure by balance or output type</h2>
+          <h2 id="heatmap-title">Exposed Bitcoin</h2>
           <div id="heatmap-modes" class="segments" role="group" aria-label="Heatmap grouping">
             <button type="button" data-mode="wealth" aria-pressed="true">Balance Tiers</button>
             <button type="button" data-mode="script" aria-pressed="false">Script Types</button>
@@ -172,6 +139,7 @@
             <summary>How exposure is counted</summary>
             <p>Reuse can leave a public key visible after a spend. Pay-to-public-key (P2PK) and Taproot outputs include a public key when funded.</p>
             <p>The scan found about 1.5 billion addresses with a key revealed at some point. At the snapshot, 18.83 million exposed addresses held BTC.</p>
+            <p>Excludes 50 BTC from the genesis block and 100 BTC from duplicate mining rewards (BIP-30).</p>
             <ul id="exposure-methodology-notes"></ul>
           </details>
         </footer>
@@ -179,11 +147,11 @@
       <section id="economic-risk-panel" tabindex="-1" class="panel" aria-labelledby="economic-risk-title">
         <div class="panel-head">
           <div>
-            <h2 id="economic-risk-title"><a class="panel-permalink" href="#economic-risk-panel">Exposed Bitcoin above each assumed cost per key</a></h2>
-            <p class="subtitle">At the <span id="economic-risk-price-label">snapshot price</span> of <span id="economic-risk-price">$49,342.39</span> per BTC, this curve illustrates exposure under hypothetical amortized compute costs. Select a cost assumption below. Some spending rules require several signatures.</p>
+            <h2 id="economic-risk-title"><a class="panel-permalink" href="#economic-risk-panel">BTC at Risk by Cost per Key</a></h2>
+            <p class="subtitle">Exposed BTC worth more than each assumed cost to break one key (at <span id="economic-risk-price-label">snapshot</span> <span id="economic-risk-price">$49,342</span>/BTC).</p>
           </div>
           <div id="economic-risk-modes" class="segments" role="group" aria-label="Economic risk coverage">
-            <button type="button" data-mode="all" aria-pressed="true" aria-controls="economic-risk-chart economic-risk-table">All Exposed (upper bound: 1 key/addr)</button>
+            <button type="button" data-mode="all" aria-pressed="true" aria-controls="economic-risk-chart economic-risk-table">All Exposed</button>
             <button type="button" data-mode="single_key" aria-pressed="false" aria-controls="economic-risk-chart economic-risk-table">Single-Key Only</button>
           </div>
         </div>
@@ -199,13 +167,13 @@
         <p id="economic-risk-status" class="empty" role="status">Loading economic risk estimates…</p>
         <div id="economic-risk-visual" hidden>
           <div id="economic-risk-controls" role="group" aria-label="Choose an assumed cost">
-            <button type="button" data-cost-usd="1000000000" data-compute-tag="Prototype" aria-pressed="false">$1B · Prototype</button>
-            <button type="button" data-cost-usd="100000000" data-compute-tag="~1 key/mo" aria-pressed="false">$100M · ~1 key/mo</button>
-            <button type="button" data-cost-usd="10000000" data-compute-tag="~1 key/wk" aria-pressed="false">$10M · ~1 key/wk</button>
-            <button type="button" data-min-btc="50" data-compute-tag="~1 key/day" aria-pressed="false">50 BTC ($2.47M) · ~1 key/day</button>
-            <button type="button" data-cost-usd="1000000" data-compute-tag="Scaled FTQC" aria-pressed="false">$1M · Scaled FTQC</button>
-            <button type="button" data-cost-usd="100000" data-compute-tag="Mempool ~10m" aria-pressed="false">$100k · Mempool ~10m</button>
-            <button type="button" data-min-btc="1" data-compute-tag="Fast" aria-pressed="false">1 BTC ($49k) · Fast</button>
+            <button type="button" data-cost-usd="1000000000" aria-pressed="false">$1B · Prototype</button>
+            <button type="button" data-cost-usd="100000000" aria-pressed="false">$100M · ~1 key/mo</button>
+            <button type="button" data-cost-usd="10000000" aria-pressed="false">$10M · ~1 key/wk</button>
+            <button type="button" data-min-btc="50" aria-pressed="false">50 BTC ($2.47M) · ~1 key/day</button>
+            <button type="button" data-cost-usd="1000000" aria-pressed="false">$1M · Several keys/day</button>
+            <button type="button" data-cost-usd="100000" aria-pressed="false">$100k · ~10 min/key</button>
+            <button type="button" data-min-btc="1" aria-pressed="false">1 BTC ($49k) · ~10 min/key</button>
           </div>
           <dl id="economic-risk-readout" class="history-readout" aria-label="Selected cost per key">
             <div><dt>Assumed cost per key</dt><dd class="mono"><span id="economic-risk-cost"></span><button id="economic-risk-pin" class="checkpoint-pin" type="button" aria-pressed="false">Pin</button></dd></div>
@@ -218,64 +186,37 @@
           <div class="chart-caption economic-risk-caption">
             <p id="economic-risk-caption">BTC above the assumed cost cutoff and its value at the selected BTC price (log scale)</p>
             <ul class="economic-risk-legend" aria-label="Chart legend">
-              <li class="risk-all">All Exposed (upper bound: 1 key/addr)</li><li class="risk-single-key">Single-key only</li>
+              <li class="risk-all">All exposed</li><li class="risk-single-key">Single-key only</li>
             </ul>
           </div>
         </div>
-        <div id="economic-risk-table" class="table-wrap" role="region" aria-labelledby="economic-risk-title" tabindex="0" hidden></div>
+        <details class="panel-disclosure-inline">
+          <summary>Table by balance threshold</summary>
+          <div id="economic-risk-table" class="table-wrap" role="region" aria-labelledby="economic-risk-title" tabindex="0" hidden></div>
+          <p id="economic-risk-note" hidden></p>
+        </details>
         <details class="compute-benchmarks" open>
-          <summary>How compute power maps to cost per key (published secp256k1 estimates)</summary>
+          <summary>Published secp256k1 compute benchmarks</summary>
           <div class="table-wrap">
-            <table class="compute-table" aria-label="Published secp256k1 computational resource estimates">
+            <table class="compute-table" aria-label="Published secp256k1 compute benchmarks">
               <thead>
-                <tr>
-                  <th scope="col">Benchmark / paper</th>
-                  <th scope="col">Published resources (secp256k1)</th>
-                  <th scope="col">Runtime per key</th>
-                  <th scope="col">Amortized cost context</th>
-                </tr>
+                <tr><th scope="col">Benchmark</th><th scope="col">Resources</th><th scope="col">Time per key</th><th scope="col">Assumption</th></tr>
               </thead>
               <tbody>
-                <tr>
-                  <th scope="row">Classical GPUs (today)</th>
-                  <td>~2<sup>128</sup> EC operations</td>
-                  <td>Infeasible (&gt;10<sup>19</sup>x Puzzle #150)</td>
-                  <td>Practically infinite cost. Bitcoin Puzzle #150 alone takes ~15,000 GPU-years (~$45M).</td>
-                </tr>
-                <tr>
-                  <th scope="row">IonQ Walking Cat (2026)</th>
-                  <td>~19,400 physical qubits (~1,457 logical, ~39M Toffoli)</td>
-                  <td>~25.7 days</td>
-                  <td>~14 keys/year per machine (~$10M to $100M/key amortized on a $500M to $1B system).</td>
-                </tr>
-                <tr>
-                  <th scope="row">Webber et al. (2022)</th>
-                  <td>13M (1 day) · 317M (1 hr) · 1.9B (10 min) physical qubits</td>
-                  <td>10 min to 1 day</td>
-                  <td>Conservative planar surface-code baseline (10<sup>-3</sup> physical gate error, 1 us cycle).</td>
-                </tr>
-                <tr>
-                  <th scope="row">Litinski (2023)</th>
-                  <td>~6.9M physical qubits (6,000 modules, ~50M Toffoli)</td>
-                  <td>~10 minutes</td>
-                  <td>Modular active-volume design (~52,560 keys/year -> &lt;$100k/key amortized at scale).</td>
-                </tr>
-                <tr>
-                  <th scope="row">Babbush, Gidney et al. (Google, 2026)</th>
-                  <td>&lt;500,000 physical qubits (1,200 to 1,450 logical, 70 to 90M Toffoli)</td>
-                  <td>Minutes</td>
-                  <td>2026 circuit optimization; at minutes per key, both exposed balances and pending mempool spends face risk.</td>
-                </tr>
+                <tr><th scope="row">Classical GPUs</th><td>~2<sup>128</sup> curve operations</td><td>Infeasible</td><td>Full-length key</td></tr>
+                <tr><th scope="row">IonQ Walking Cat (2026)</th><td>~19,400 physical qubits</td><td>25.7 days</td><td>~14 keys/year per machine</td></tr>
+                <tr><th scope="row">Webber et al. (2022)</th><td>13M / 317M / 1.9B qubits</td><td>1 day / 1 hr / 10 min</td><td>Planar surface code</td></tr>
+                <tr><th scope="row">Litinski (2023)</th><td>6.9M physical qubits</td><td>~10 min</td><td>6,000 linked modules</td></tr>
+                <tr><th scope="row">Google (2026)</th><td>&lt;500k physical qubits</td><td>Minutes</td><td>1,200 to 1,450 logical qubits</td></tr>
               </tbody>
             </table>
           </div>
-          <p class="compute-caveat">Amortized cost per key = (hardware CapEx + power and operations) divided by keys solved over machine life. These dollar brackets are illustrative mappings, not market quotes. Today's quantum hardware has roughly 100 to 1,000 noisy physical qubits and cannot run fault-tolerant Shor circuits.</p>
+          <p class="compute-caveat">Quantum runtimes are projections. Illustrative cost per key divides lifetime hardware and operating costs by keys solved.</p>
         </details>
-        <footer id="economic-risk-note" hidden></footer>
       </section>
       <section id="history-panel" class="panel flagship" aria-labelledby="supply-history-title">
         <details id="history-disclosure" class="panel-disclosure">
-          <summary id="history-disclosure-summary">Historical supply exposure (2009 to 2026) · Peak 69.36% in Jul 2023, now 64.10% (-5.26 pp)</summary>
+          <summary id="history-disclosure-summary">2009-2026 Supply History · Peak 69.36% (Jul 2023) → 64.10% now</summary>
         <header class="flagship-head">
           <h2 id="supply-history-title" tabindex="-1">Bitcoin Supply by Public-Key Exposure</h2>
           <p id="peak-summary">Loading supply snapshots…</p>
@@ -308,7 +249,7 @@
 
       <form id="overview-wallet-form" class="quick-wallet panel" autocomplete="off">
         <label class="sr-only" for="overview-address">Public BTC or ETH address</label>
-        <input id="overview-address" type="text" placeholder="Bitcoin or Ethereum public address" autocapitalize="off" spellcheck="false" required>
+        <input id="overview-address" type="text" placeholder="Check any Bitcoin or Ethereum address for public-key exposure" autocapitalize="off" spellcheck="false" required>
         <button class="button primary" type="submit">Check</button>
       </form>
     </div>
