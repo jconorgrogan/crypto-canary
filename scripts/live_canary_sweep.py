@@ -23,12 +23,14 @@ from backend.live_heartbeat import (
     load_public_watches, read_heartbeat, validate_atom_feed,
 )
 from backend.recent_pulse import BLOCK_LIMIT
+from backend.wakeup_scanner import FLAGGED, FETCH_ERRORS, load_full_public_btc_watches, scan_new_blocks
 from backend.metrics import CHECKPOINT_PATH, LIVE_URL, empty_checkpoint, merge_site_metrics, validate_checkpoint
 
 MEMPOOL = "https://mempool.space"
 BALANCE_URL = "https://blockchain.info/balance"
 BLOCKSTREAM = "https://blockstream.info/api"
-BLOCKS_URL = BLOCKSTREAM + "/blocks"
+BLOCKS_URL = MEMPOOL + "/api/v1/blocks"
+SCAN_LIMIT = 18
 PRICES_URL = "https://api.coinbase.com/v2/prices/BTC-USD/spot"
 BTC_BATCH_SIZE = 45
 ETH_RPC = "https://ethereum.publicnode.com"
@@ -66,6 +68,7 @@ def block_hash(value):
 class PublicChainClient:
     def __init__(self, session, concurrency=3):
         self.session = session
+        self.price_source = "coinbase"
         self.semaphore = asyncio.Semaphore(concurrency)
         self.tx_semaphore = asyncio.Semaphore(2)
 
@@ -99,25 +102,42 @@ class PublicChainClient:
 
     async def btc_usd(self):
         try:
-            data = await self.request("GET", PRICES_URL)
+            data = await asyncio.wait_for(self.request("GET", PRICES_URL), timeout=6)
             price = float(data["data"]["amount"])
             if isfinite(price) and price > 0:
+                self.price_source = "coinbase"
                 return price
         except (aiohttp.ClientError, OSError, RuntimeError, ValueError, TypeError, KeyError, OverflowError):
+            pass
+        try:
+            data = await asyncio.wait_for(self.request("GET", MEMPOOL + "/api/v1/prices"), timeout=6)
+            price = float(data["USD"])
+            if isfinite(price) and price > 0:
+                self.price_source = "mempool.space"
+                return price
+        except FETCH_ERRORS:
             pass
         return None
 
     async def blocks(self):
-        rows = await self.request("GET", BLOCKS_URL)
+        for url in (BLOCKS_URL, BLOCKSTREAM + "/blocks"):
+            try:
+                return await asyncio.wait_for(self._blocks(url), timeout=12)
+            except FETCH_ERRORS:
+                continue
+        raise ValueError("Bitcoin block window unavailable")
+
+    async def _blocks(self, url):
+        rows = await self.request("GET", url)
         if not rows:
             raise ValueError("Empty Bitcoin block window")
         by_height = {count(row["height"]): row for row in rows}
-        if len(by_height) < BLOCK_LIMIT:
-            more = await self.request("GET", f"{BLOCKS_URL}/{min(by_height) - 1}")
+        if len(by_height) < SCAN_LIMIT:
+            more = await self.request("GET", f"{url}/{min(by_height) - 1}")
             by_height.update({count(row["height"]): row for row in more})
         tip = max(by_height)
         blocks = []
-        for height in range(tip - BLOCK_LIMIT + 1, tip + 1):
+        for height in range(tip - SCAN_LIMIT + 1, tip + 1):
             row = by_height[height]
             digest = block_hash(row["id"])
             timestamp = count(row["timestamp"])
@@ -125,7 +145,7 @@ class PublicChainClient:
             blocks.append(dict(
                 height=height, hash=digest, block_url=f"{MEMPOOL}/block/{digest}", timestamp=timestamp,
                 time_utc=utc_time(timestamp), tx_count=count(row["tx_count"]), size_mb=count(row["size"]) / 1_000_000,
-                median_fee_sat_vb=round(float(median_fee), 2) if median_fee is not None else None, activations=0,
+                median_fee_sat_vb=round(float(median_fee), 2) if median_fee is not None else None, activations=0, wakeups=0,
             ))
         return blocks
 
@@ -190,6 +210,21 @@ class PublicChainClient:
             cursor = next_cursor
 
 
+def _is_taproot_script_path_spend(tx, address):
+    matched = [vin for vin in tx.get("vin", [])
+               if (vin.get("prevout") or {}).get("scriptpubkey_address") == address]
+    if not matched:
+        return False
+    for vin in matched:
+        witness = vin.get("witness")
+        if not isinstance(witness, list) or len(witness) < 2:
+            return False
+        items = witness[:-1] if len(witness) >= 2 and isinstance(witness[-1], str) and witness[-1].lower().startswith("50") else witness
+        if len(items) < 2 or not isinstance(items[-1], str) or not items[-1].lower().startswith(("c0", "c1")):
+            return False
+    return True
+
+
 def btc_move(watch, tx):
     address = watch["address"]
     inputs = [prevout for vin in tx["vin"] if (prevout := vin.get("prevout"))
@@ -201,14 +236,20 @@ def btc_move(watch, tx):
     confirmed = status["confirmed"]
     height = count(status["block_height"]) if confirmed else None
     digest = block_hash(status["block_hash"]) if confirmed else None
+    script_path = watch.get("tier") == "6A" and _is_taproot_script_path_spend(tx, address)
+    if script_path:
+        note = ("Confirmed Taproot script-path spend (expected vault rules; low concern)."
+                if confirmed else "Unconfirmed Taproot script-path spend (expected vault rules; low concern).")
+    else:
+        note = ("Confirmed outgoing spend. Amount is the value of watched inputs."
+                if confirmed else "Unconfirmed outgoing spend. Amount is the value of watched inputs.")
     return dict(
         watch, txid=txid, tx_url=f"{MEMPOOL}/tx/{txid}",
         address_url=f"{MEMPOOL}/address/{address}", block_height=height,
         block_url=f"{MEMPOOL}/block/{digest}" if digest else None,
         block_time_utc=utc_time(count(status["block_time"])) if confirmed else None,
         amount_btc=sum(count(prevout["value"]) for prevout in inputs) / 100_000_000,
-        note=("Confirmed outgoing spend. Amount is the value of watched inputs."
-              if confirmed else "Unconfirmed outgoing spend. Amount is the value of watched inputs."),
+        note=note,
     )
 
 
@@ -252,8 +293,6 @@ def rolling_moves(previous, now):
 def make_heartbeat(previous, blocks, eth_tip, stats, baseline_at, moves, verified, now):
     checked_at = iso(now)
     hour = now.replace(minute=0, second=0, microsecond=0)
-    activations = Counter(move["block_height"] for move in moves if move["chain"] == "BTC")
-    blocks = [dict(block, activations=activations[block["height"]]) for block in blocks]
     for_bucket = sum(datetime.fromisoformat(move["observed_at_utc"]) >= hour for move in moves)
     sweep = dict(
         hour_utc=iso(hour), checked_at_utc=checked_at, btc_tip=blocks[-1]["height"], eth_tip=eth_tip,
@@ -261,7 +300,7 @@ def make_heartbeat(previous, blocks, eth_tip, stats, baseline_at, moves, verifie
         eth_checked=WATCH_TOTALS["ETH"], new_activations=for_bucket,
     )
     return dict(
-        build_fallback_heartbeat(), source="live_sweep", generated_utc=checked_at, baseline_at_utc=baseline_at,
+        previous, source="live_sweep", generated_utc=checked_at, baseline_at_utc=baseline_at,
         btc_tip_height=sweep["btc_tip"], eth_tip_block=eth_tip, watch_state=stats,
         hourly=rolling_hourly(previous["hourly"], sweep, now), blocks=blocks,
         new_activations_24h=len(moves), activated_moves=moves, recent_verified_moves=verified,
@@ -298,7 +337,9 @@ async def detect_moves(client, watches, before, current, previous_moves, btc_tip
     for address, transactions in spends.items():
         for tx in transactions:
             key = known.get((address, tx["txid"]))
-            if key and tx["block_height"] is not None:
+            if key and tx.get("tier") == "6A" and "Taproot script-path spend" in tx.get("note", ""):
+                moves.pop(key, None)
+            elif key and tx["block_height"] is not None:
                 moves[key] = dict(moves[key], **tx)
 
     observed = iso(now)
@@ -313,6 +354,9 @@ async def detect_moves(client, watches, before, current, previous_moves, btc_tip
                 # The address index can catch up after the block tip was polled.
                 recent = await client.outgoing(watch, confirmed_only=True)
                 tx = next((candidate for candidate in recent if (address, candidate["txid"]) not in known), None)
+            if watch["tier"] == "6A" and tx is not None and "Taproot script-path spend" in tx.get("note", ""):
+                # Expected BIP-341 script-path vault rotation; recorded in confirmed wakeups as low concern, not a break alert.
+                continue
             detail = tx or dict(
                 address_url=f"{MEMPOOL}/address/{address}", block_height=None,
                 note="Bitcoin counters changed. An outgoing transaction could not yet be matched.",
@@ -366,60 +410,126 @@ async def checkpoint_metrics(path):
         print("Site metrics checkpoint unavailable; keeping previous totals.")
 
 
-async def run_sweep(bundle_dir=ROOT / "bundle_data", heartbeat_path=HEARTBEAT_PATH, *, init_baseline=False, now=None, feed_path=None):
-    watches = load_public_watches(bundle_dir)
+def merge_wakeups(previous, new, now):
+    cutoff = now - timedelta(hours=24)
+    merged = {entry["id"]: entry for entry in (*previous, *new)
+              if datetime.fromisoformat(entry["block_time_utc"]) >= cutoff}
+    return sorted(merged.values(), key=lambda entry: (entry["block_height"], entry["block_time_utc"]),
+                  reverse=True)[:40]
+
+
+async def refresh_blocks(client, previous, full_watches, *, now=None, nonce_cache=None, on_update=None):
+    now = now or datetime.now(UTC)
+    nonce_cache = {} if nonce_cache is None else nonce_cache
+    blocks, price = await asyncio.gather(client.blocks(), client.btc_usd())
+    cursor = previous["last_scanned_btc_height"]
+    old_blocks = {block["hash"]: block for block in previous["blocks"]} if cursor is not None else {}
+    # Reuse counters for blocks already scanned, including events outside the display cap.
+    blocks = [dict(block, **{key: old_blocks.get(block["hash"], {}).get(key, 0)
+                            for key in ("activations", "wakeups")}) for block in blocks]
+    state = dict(previous, generated_utc=iso(now), btc_tip_height=blocks[-1]["height"],
+                 blocks=blocks[-BLOCK_LIMIT:], block_scan_watches=len(full_watches),
+                 source="live_sweep" if "watch_state" in previous else "live_scan")
+    if price is not None:
+        state.update(btc_usd_live=price, btc_usd_source=client.price_source)
+    prior_by_height = {block["height"]: block["hash"] for block in previous["blocks"] if block["hash"]}
+    current_by_height = {block["height"]: block["hash"] for block in blocks}
+    state["recent_wakeups"] = [
+        wake for wake in state["recent_wakeups"]
+        if wake["block_height"] <= blocks[-1]["height"]
+        and current_by_height.get(wake["block_height"], wake["block_hash"]) == wake["block_hash"]
+    ]
+    reorg = [block["height"] for block in blocks if block["height"] in prior_by_height
+             and block["hash"] != prior_by_height[block["height"]]]
+    if cursor is not None and (reorg or cursor > blocks[-1]["height"]):
+        cursor = min(cursor, min(reorg) - 1 if reorg else blocks[-1]["height"])
+        state["recent_wakeups"] = [wake for wake in state["recent_wakeups"] if wake["block_height"] <= cursor]
+    state["activated_moves"] = rolling_moves(previous["activated_moves"], now)
+    state["new_activations_24h"] = len(state["activated_moves"])
+    selected = [block for block in blocks if cursor is None or block["height"] > cursor][-SCAN_LIMIT:]
+    known = {wake["id"] for wake in previous["recent_wakeups"]}
+    gap = False
+    # The daemon publishes incremental progress; the scheduled sweep uses the same batches.
+    batches = [selected[i:i + 3] for i in range(0, len(selected), 3)] or [[]]
+    for batch in batches:
+        scanned, new = await scan_new_blocks(client.session, batch, full_watches,
+                                              after_height=cursor, max_blocks=3, nonce_cache=nonce_cache)
+        if batch and scanned != batch[-1]["height"]:
+            if not gap:
+                cursor = scanned
+            gap = True
+        elif not gap:
+            cursor = scanned
+        by_height = Counter(wake["block_height"] for wake in new)
+        flagged = Counter(wake["block_height"] for wake in new if wake["concern"] in FLAGGED)
+        for block in blocks:
+            if block["height"] in by_height:
+                block.update(wakeups=by_height[block["height"]], activations=flagged[block["height"]])
+        recent = merge_wakeups(state["recent_wakeups"], new, now)
+        state = dict(state, last_scanned_btc_height=cursor, blocks=[dict(b) for b in blocks[-BLOCK_LIMIT:]],
+                     recent_wakeups=recent, wakeups_24h=len(recent),
+                     flagged_wakeups_24h=sum(wake["concern"] in FLAGGED for wake in recent))
+        if on_update is not None:
+            await on_update(state, [wake for wake in new if wake["id"] not in known])
+        known.update(wake["id"] for wake in new)
+    return state
+
+
+async def sweep_addresses(client, bundle_dir, watches, previous, *, init_baseline=False, now=None):
     btc = [watch for watch in watches if watch["chain"] == "BTC"]
     eth = [watch["address"] for watch in watches if watch["chain"] == "ETH"]
-    baseline_path = Path(bundle_dir) / "live_watch_baseline.json"
-    heartbeat_path = Path(heartbeat_path)
-    feed_path = Path(feed_path) if feed_path is not None else (
-        FEED_PATH if heartbeat_path == HEARTBEAT_PATH else heartbeat_path.with_name("feed.xml")
-    )
-    previous = build_fallback_heartbeat()
+    now = now or datetime.now(UTC)
     if not init_baseline:
-        baseline = json.loads(baseline_path.read_bytes())
+        baseline = json.loads((Path(bundle_dir) / "live_watch_baseline.json").read_bytes())
         if baseline["watches"].keys() != {watch["address"] for watch in watches}:
             raise ValueError("Baseline does not match the public watch allowlist")
-        if heartbeat_path.exists():
-            previous = read_heartbeat(heartbeat_path.read_bytes(), watches)
-        if previous["baseline_at_utc"] != baseline["baseline_at_utc"]:
-            previous = build_fallback_heartbeat()
+    (eth_tip, eth_stats), btc_stats = await asyncio.gather(
+        client.ethereum(eth), client.btc_addresses([watch["address"] for watch in btc]))
+    stats = btc_stats | eth_stats
+    latest = observations(watches, stats)
+    blocks = previous["blocks"]
+    if init_baseline:
+        baseline = dict(baseline_at_utc=iso(now), btc_tip_height=blocks[-1]["height"],
+                        eth_tip_block=eth_tip, watches=latest)
+        moves, verified = [], await verified_moves(client, btc, stats)
+    else:
+        same_baseline = previous["baseline_at_utc"] == baseline["baseline_at_utc"]
+        # The scan cursor is independent of the last address sweep tip.
+        prior_tip = previous["hourly"][-1]["btc_tip"] if same_baseline and previous["hourly"] else baseline["btc_tip_height"]
+        moves = await detect_moves(
+            client, watches, previous.get("watch_state", baseline["watches"]) if same_baseline else baseline["watches"],
+            latest, rolling_moves(previous["activated_moves"], now) if same_baseline else [],
+            prior_tip, eth_tip, now,
+        )
+        verified = previous["recent_verified_moves"] if same_baseline else []
+    return make_heartbeat(previous, blocks, eth_tip, latest, baseline["baseline_at_utc"],
+                          moves, verified, now), baseline
 
+
+async def run_sweep(bundle_dir=ROOT / "bundle_data", heartbeat_path=HEARTBEAT_PATH, *, init_baseline=False, now=None, feed_path=None):
+    watches = load_public_watches(bundle_dir)
+    full_watches = load_full_public_btc_watches(bundle_dir)
+    heartbeat_path = Path(heartbeat_path)
+    feed_path = Path(feed_path) if feed_path is not None else (
+        FEED_PATH if heartbeat_path == HEARTBEAT_PATH else heartbeat_path.with_name("feed.xml"))
+    previous = build_fallback_heartbeat()
+    if not init_baseline and heartbeat_path.exists():
+        previous = read_heartbeat(heartbeat_path.read_bytes(), watches, full_watches)
+    now = now or datetime.now(UTC)
     async with aiohttp.ClientSession(
         timeout=aiohttp.ClientTimeout(total=18), cookie_jar=aiohttp.DummyCookieJar(), skip_auto_headers={"User-Agent"},
     ) as session:
         client = PublicChainClient(session)
-        async with asyncio.TaskGroup() as tasks:
-            btc_blocks = tasks.create_task(client.blocks())
-            btc_price = tasks.create_task(client.btc_usd())
-            eth_state = tasks.create_task(client.ethereum(eth))
-            btc_stats = tasks.create_task(client.btc_addresses([watch["address"] for watch in btc]))
-        blocks, (eth_tip, eth_stats) = btc_blocks.result(), eth_state.result()
-        stats = btc_stats.result() | eth_stats
-        latest = observations(watches, stats)
-        now = now or datetime.now(UTC)
-        if init_baseline:
-            baseline = dict(baseline_at_utc=iso(now), btc_tip_height=blocks[-1]["height"],
-                            eth_tip_block=eth_tip, watches=latest)
-            moves, verified = [], await verified_moves(client, btc, stats)
-        else:
-            moves = await detect_moves(
-                client, watches, previous.get("watch_state", baseline["watches"]), latest,
-                rolling_moves(previous["activated_moves"], now),
-                previous["btc_tip_height"] if "watch_state" in previous else baseline["btc_tip_height"], eth_tip, now,
-            )
-            verified = previous["recent_verified_moves"]
-
-    heartbeat = make_heartbeat(previous, blocks, eth_tip, latest, baseline["baseline_at_utc"], moves, verified, now)
-    heartbeat.update(btc_usd_live=btc_price.result(), btc_usd_source="coinbase")
+        previous = await refresh_blocks(client, previous, full_watches, now=now, nonce_cache={})
+        heartbeat, baseline = await sweep_addresses(client, bundle_dir, watches, previous,
+                                                     init_baseline=init_baseline, now=now)
     serialized = encode(heartbeat)
-    read_heartbeat(serialized, watches)
+    read_heartbeat(serialized, watches, full_watches)
     feed = build_atom_feed(heartbeat)
     if init_baseline:
-        atomic_write(baseline_path, encode(baseline))
+        atomic_write(Path(bundle_dir) / "live_watch_baseline.json", encode(baseline))
     atomic_write(heartbeat_path, serialized)
     atomic_write(feed_path, feed)
-    # Custom paths are used by offline sweep fixtures; production uses the public checkpoint.
     if heartbeat_path == HEARTBEAT_PATH:
         await checkpoint_metrics(CHECKPOINT_PATH)
     return heartbeat

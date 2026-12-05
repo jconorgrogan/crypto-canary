@@ -5,7 +5,7 @@ import json
 import re
 import xml.etree.ElementTree as ET
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from itertools import chain
 from math import isfinite
 from pathlib import Path
@@ -16,6 +16,8 @@ import aiohttp
 from backend.canary_db import _eth_exposed_rows, _eth_rows
 from backend.recent_pulse import AUDIT_BLOCKS, BLOCK_LIMIT, _block
 from backend.wallet_checker import validate_address
+from backend.wakeup_scanner import (FLAGGED, SEVERITIES, WAKEUP_FIELDS, classify_output_script,
+                                    load_full_public_btc_watches)
 
 ROOT = Path(__file__).resolve().parents[1]
 HEARTBEAT_PATH = ROOT / "docs" / "api" / "live-heartbeat.json"
@@ -23,7 +25,7 @@ HEARTBEAT_URL = "https://jconorgrogan.github.io/crypto-canary/api/live-heartbeat
 FEED_PATH = ROOT / "docs" / "feed.xml"
 PAGES_URL = "https://jconorgrogan.github.io/crypto-canary/"
 ATOM_NS = "http://www.w3.org/2005/Atom"
-HEARTBEAT_LIMIT = 150_000
+HEARTBEAT_LIMIT = 350_000
 BTC_WATCH_FILES = {
     "tier0_physics_burns.json": ({"0A", "0B"}, 19),
     "tier1_confirmed_lost.json": ({"1A", "1B", "1C"}, 24),
@@ -31,14 +33,14 @@ BTC_WATCH_FILES = {
     "tier6_math_canaries.json": ({"6A", "6B"}, 81),
 }
 WATCH_TOTALS = {"BTC": 127, "ETH": 8}
-PUBLIC_ADDRESS = re.compile(r"(?<![\w])(?:0x[0-9a-f]{40}|bc1[02-9ac-hj-np-z]{38,58}|"
+PUBLIC_ADDRESS = re.compile(r"(?<![\w])(?:0x[0-9a-f]{40}|bc1[qp][02-9ac-hj-np-z]{38,58}|"
                             r"[13][1-9A-HJ-NP-Za-km-z]{25,34})(?![\w])", re.IGNORECASE)
 PRIVATE_MARKER = re.compile(r"\b4B\b|tier4_stealth_ladder|PRIVATE KEY", re.IGNORECASE)
 HASH = re.compile(r"[0-9a-f]{64}")
 HOUR_FIELDS = {"hour_utc", "checked_at_utc", "btc_tip", "eth_tip", "watches_total",
                "watches_checked", "btc_checked", "eth_checked", "new_activations"}
 BLOCK_FIELDS = {"height", "hash", "block_url", "timestamp", "time_utc", "tx_count",
-                "size_mb", "median_fee_sat_vb", "activations"}
+                "size_mb", "median_fee_sat_vb", "activations", "wakeups"}
 MOVE_FIELDS = {"address", "chain", "tier", "label", "address_url", "block_height", "note"}
 
 
@@ -88,13 +90,15 @@ def build_fallback_heartbeat():
     blocks = []
     for height, observed in AUDIT_BLOCKS:
         block = _block(height, int(datetime.fromisoformat(observed).timestamp()))
-        blocks.append(dict(block, hash=None, block_url=f"https://mempool.space/block/{height}", activations=0))
+        blocks.append(dict(block, hash=None, block_url=f"https://mempool.space/block/{height}", activations=0, wakeups=0))
     return dict(
         schema_version=1, source="audit_snapshot", generated_utc=AUDIT_BLOCKS[-1][1],
         baseline_at_utc=None, btc_tip_height=blocks[-1]["height"], eth_tip_block=None,
         watches_total=sum(WATCH_TOTALS.values()), btc_watches=WATCH_TOTALS["BTC"], eth_watches=WATCH_TOTALS["ETH"],
         hourly=[], blocks=blocks, new_activations_24h=0, activated_moves=[], recent_verified_moves=[],
         btc_usd_live=None, btc_usd_source="coinbase",
+        block_scan_watches=len(load_full_public_btc_watches(ROOT / "bundle_data")),
+        last_scanned_btc_height=None, wakeups_24h=0, flagged_wakeups_24h=0, recent_wakeups=[],
     )
 
 
@@ -147,6 +151,10 @@ def build_atom_feed(heartbeat):
         entry(identity, title, when, move.get("tx_url") or move["address_url"],
               f"{move['label']}. {move['note']} Movement alone does not establish key compromise.")
 
+    for wakeup in heartbeat.get("recent_wakeups", []):
+        if wakeup["concern"] in FLAGGED:
+            entry("wakeup:" + wakeup["id"], wakeup["classification"], wakeup["block_time_utc"],
+                  wakeup["tx_url"], wakeup["description"])
     for move in heartbeat["activated_moves"]:
         move_entry(move, True)
     check = heartbeat["hourly"][-1] if heartbeat["hourly"] else {}
@@ -155,7 +163,8 @@ def build_atom_feed(heartbeat):
     entry("heartbeat:" + updated,
           f"Canary sweep: {heartbeat['new_activations_24h']} new activations across {checked} watches (BTC #{tip})",
           updated, PAGES_URL + "#live-activity-strip",
-          "Latest hourly public watch status." if check else "Archived snapshot; awaiting the first verified hourly check.")
+          f"{heartbeat.get('flagged_wakeups_24h', 0)} flagged wakeups and "
+          f"{heartbeat.get('wakeups_24h', 0)} total wakeups in the last 24 hours.")
     for move in heartbeat["recent_verified_moves"]:
         move_entry(move, False)
     ET.indent(feed, space="  ")
@@ -181,7 +190,7 @@ def strings(value):
             yield from strings(child)
 
 
-def read_heartbeat(data, watches):
+def read_heartbeat(data, watches, full_watches=None):
     """Validate the serialized public artifact before preserving or serving it."""
     if len(data) >= HEARTBEAT_LIMIT:
         raise ValueError("Heartbeat exceeds size limit")
@@ -191,10 +200,22 @@ def read_heartbeat(data, watches):
     if isinstance(payload, dict):
         payload.setdefault("btc_usd_live", None)
         payload.setdefault("btc_usd_source", "mempool.space")
+    full_watches = load_full_public_btc_watches(ROOT / "bundle_data") if full_watches is None else full_watches
     required = build_fallback_heartbeat()
+    required["block_scan_watches"] = len(full_watches)
+    if isinstance(payload, dict):
+        for key in ("block_scan_watches", "last_scanned_btc_height", "wakeups_24h",
+                    "flagged_wakeups_24h", "recent_wakeups"):
+            payload.setdefault(key, required[key])
+        for block in payload.get("blocks", []) if isinstance(payload.get("blocks"), list) else []:
+            if isinstance(block, dict) and "wakeups" not in block:
+                block["wakeups"] = 0
+                # Legacy activations counted balance changes, not flagged spends.
+                if "activations" in block:
+                    block["activations"] = 0
     if (not isinstance(payload, dict) or required.keys() - payload.keys()
             or payload.keys() - (required.keys() | {"watch_state"})
-            or payload["schema_version"] != 1 or payload["source"] not in {"audit_snapshot", "live_sweep"}
+            or payload["schema_version"] != 1 or payload["source"] not in {"audit_snapshot", "live_sweep", "live_scan"}
             or (payload["watches_total"], payload["btc_watches"], payload["eth_watches"]) != (135, 127, 8)
             or any(not isinstance(payload[key], list) or len(payload[key]) > limit
                    for key, limit in (("hourly", 24), ("blocks", BLOCK_LIMIT), ("recent_verified_moves", 6)))
@@ -206,6 +227,8 @@ def read_heartbeat(data, watches):
             or (price is not None and (type(price) not in {int, float} or not isfinite(price) or price <= 0))):
         raise ValueError("Invalid BTC/USD price")
     heartbeat_time(payload)
+    if payload["source"] == "live_scan" and len(payload["blocks"]) != BLOCK_LIMIT:
+        raise ValueError("Incomplete Bitcoin scan window")
     if payload["source"] == "live_sweep":
         timestamp(payload["baseline_at_utc"])
         if len(payload["blocks"]) != BLOCK_LIMIT or not payload["hourly"] or "watch_state" not in payload:
@@ -221,8 +244,10 @@ def read_heartbeat(data, watches):
     for block in payload["blocks"]:
         if not isinstance(block, dict) or block.keys() != BLOCK_FIELDS:
             raise ValueError("Invalid heartbeat block")
-        for key in ("height", "timestamp", "activations"):
+        for key in ("height", "timestamp", "activations", "wakeups"):
             integer(block[key])
+        if payload["last_scanned_btc_height"] is not None and block["activations"] > block["wakeups"]:
+            raise ValueError("Invalid block wakeup counts")
         if block["tx_count"] is not None:
             integer(block["tx_count"])
         for key in ("size_mb", "median_fee_sat_vb"):
@@ -240,9 +265,11 @@ def read_heartbeat(data, watches):
     if chr(92) + "u2014" in raw.lower():
         raise ValueError("Forbidden heartbeat content")
     allowed = {watch["address"]: watch for watch in watches}
+    validate_wakeups(payload, full_watches)
     for value in strings(payload):
         if PRIVATE_MARKER.search(value) or chr(0x2014) in value:
             raise ValueError("Forbidden heartbeat content")
+    for value in strings({key: value for key, value in payload.items() if key != "recent_wakeups"}):
         for match in PUBLIC_ADDRESS.finditer(value):
             try:
                 address, _, _ = validate_address(match.group())
@@ -337,47 +364,220 @@ def integer(value):
         raise ValueError("Invalid heartbeat counter")
 
 
+def validate_wakeups(payload, full_watches):
+    recent = payload["recent_wakeups"]
+    for key in ("block_scan_watches", "wakeups_24h", "flagged_wakeups_24h"):
+        integer(payload[key])
+    cursor = payload["last_scanned_btc_height"]
+    if cursor is not None:
+        integer(cursor)
+        if cursor > payload["btc_tip_height"]:
+            raise ValueError("Scan cursor above tip")
+    if (payload["block_scan_watches"] != len(full_watches) or not isinstance(recent, list)
+            or len(recent) > 40 or payload["wakeups_24h"] != len(recent)):
+        raise ValueError("Invalid wakeup counters")
+    seen = set()
+    sort_keys = []
+    visible_blocks = {block["height"]: block for block in payload["blocks"]}
+    for wakeup in recent:
+        if not isinstance(wakeup, dict) or wakeup.keys() != WAKEUP_FIELDS:
+            raise ValueError("Invalid wakeup fields")
+        address = wakeup["address"]
+        if not isinstance(address, str) or address not in full_watches:
+            raise ValueError("Unknown public wakeup watch")
+        watch = full_watches[address]
+        if any(wakeup[key] != watch[key] for key in ("tier", "label", "origin_height")) or wakeup["chain"] != "BTC":
+            raise ValueError("Invalid wakeup watch metadata")
+        for field in ("txid", "block_hash"):
+            if not isinstance(wakeup[field], str) or not HASH.fullmatch(wakeup[field]):
+                raise ValueError("Invalid wakeup hash")
+        txid, digest = wakeup["txid"], wakeup["block_hash"]
+        if (wakeup["id"] != f"BTC:{txid}:{address}" or wakeup["id"] in seen
+                or wakeup["tx_url"] != f"https://mempool.space/tx/{txid}"
+                or wakeup["address_url"] != f"https://mempool.space/address/{address}"
+                or wakeup["block_url"] != f"https://mempool.space/block/{digest}"):
+            raise ValueError("Invalid wakeup identity or link")
+        seen.add(wakeup["id"])
+        for key in ("block_height", "input_count", "output_count"):
+            integer(wakeup[key])
+        if not wakeup["input_count"] or wakeup["block_height"] > payload["btc_tip_height"]:
+            raise ValueError("Invalid wakeup block or inputs")
+        visible = visible_blocks.get(wakeup["block_height"])
+        if visible and visible["hash"] is not None and visible["hash"] != digest:
+            raise ValueError("Wakeup belongs to a different block")
+        observed = timestamp(wakeup["block_time_utc"])
+        if observed < heartbeat_time(payload) - timedelta(hours=24):
+            raise ValueError("Expired wakeup")
+        sort_keys.append((wakeup["block_height"], observed))
+        for key in ("amount_btc", "rule_score"):
+            num = wakeup[key]
+            if type(num) not in {int, float} or not isfinite(num) or num < 0:
+                raise ValueError("Invalid wakeup metric")
+        if wakeup["rule_score"] > 1:
+            raise ValueError("Invalid wakeup score")
+        nonce = wakeup["nonce_lsb"]
+        if nonce is not None and (type(nonce) is not int or not 0 <= nonce <= 255):
+            raise ValueError("Invalid nonce byte")
+        dest = wakeup["dest_address"]
+        if dest is not None:
+            normalized, network, _ = validate_address(dest)
+            if network != "BTC" or normalized != dest:
+                raise ValueError("Invalid wakeup destination")
+        if wakeup["dest_script_type"] != classify_output_script(dest):
+            raise ValueError("Invalid wakeup output type")
+        verdict = wakeup["verdict"]
+        if (not isinstance(verdict, str) or verdict not in SEVERITIES
+                or wakeup["severity"] != SEVERITIES[verdict]
+                or wakeup["concern"] != {"BREAK": "critical", "HIGH": "high", "WATCH": "review"}.get(verdict, "low")):
+            raise ValueError("Invalid wakeup classification")
+        for key in ("description", "classification"):
+            if not isinstance(wakeup[key], str) or not wakeup[key] or len(wakeup[key]) > 2000:
+                raise ValueError("Invalid wakeup text")
+        if (not isinstance(wakeup["tags"], list) or len(wakeup["tags"]) > 30
+                or any(not isinstance(tag, str) or len(tag) > 100 for tag in wakeup["tags"])):
+            raise ValueError("Invalid wakeup tags")
+        for value in strings({k: v for k, v in wakeup.items() if k != "dest_address"}):
+            for match in PUBLIC_ADDRESS.finditer(value):
+                try:
+                    found, _, _ = validate_address(match.group())
+                except ValueError:
+                    continue
+                if found != address:
+                    raise ValueError("Unexpected address in wakeup text")
+    if sort_keys != sorted(sort_keys, reverse=True) or payload["flagged_wakeups_24h"] != sum(
+            wakeup["concern"] in FLAGGED for wakeup in recent):
+        raise ValueError("Invalid wakeup ordering or flagged count")
+
+
+WAKEUP_SUMMARY_FIELDS = ("generated_utc", "btc_tip_height", "last_scanned_btc_height",
+                         "block_scan_watches", "wakeups_24h", "flagged_wakeups_24h", "recent_wakeups")
+
+
+def wakeup_summary(heartbeat):
+    return {key: heartbeat[key] for key in WAKEUP_SUMMARY_FIELDS}
+
+
 class LiveHeartbeat:
     def __init__(self, path, live_approved):
-        self.path = path
+        self.path = Path(path)
         self.live_approved = live_approved
-        self._lock = asyncio.Lock()
-        self._remote = None
-        self._refresh_at = 0
         self._watches = load_public_watches(ROOT / "bundle_data")
+        self._full_watches = load_full_public_btc_watches(ROOT / "bundle_data")
+        self._local = build_fallback_heartbeat()
+        self._mtime = None
+        self._live = None
+        self._task = None
+        self._nonce_cache = {}
+        self._load_local()
 
-    async def _fetch_remote(self):
-        async with aiohttp.ClientSession(
-            timeout=aiohttp.ClientTimeout(total=3), cookie_jar=aiohttp.DummyCookieJar(),
-            skip_auto_headers={"User-Agent"},
-        ) as session:
-            async with session.get(HEARTBEAT_URL, allow_redirects=False) as response:
-                if response.status != 200:
-                    return None
-                data = bytearray()
-                async for chunk in response.content.iter_chunked(16384):
-                    data.extend(chunk)
-                    if len(data) >= HEARTBEAT_LIMIT:
-                        return None
-                return read_heartbeat(data, self._watches)
+    def _load_local(self):
+        try:
+            stat = self.path.stat()
+            version = (stat.st_mtime_ns, stat.st_size)
+            if version != self._mtime:
+                self._local = read_heartbeat(self.path.read_bytes(), self._watches, self._full_watches)
+                self._mtime = version
+        except (OSError, ValueError, TypeError, LookupError, OverflowError):
+            pass
 
     async def report(self):
-        try:
-            local = read_heartbeat(self.path.read_bytes(), self._watches)
-        except (OSError, ValueError, TypeError, LookupError, OverflowError):
-            local = build_fallback_heartbeat()
-        if self.live_approved:
-            async with self._lock:
-                if monotonic() >= self._refresh_at:
-                    try:
-                        remote = await self._fetch_remote()
-                        if remote is not None and (self._remote is None
-                                                   or heartbeat_time(remote) >= heartbeat_time(self._remote)):
-                            self._remote = remote
-                    except (aiohttp.ClientError, OSError, ValueError, TypeError, LookupError, OverflowError):
-                        pass
-                    finally:
-                        self._refresh_at = monotonic() + 300
-        if self._remote is not None and heartbeat_time(self._remote) > heartbeat_time(local):
-            return self._remote
-        return local
+        self._load_local()
+        if self._live is not None and heartbeat_time(self._live) >= heartbeat_time(self._local):
+            return self._live
+        return self._local
+
+    async def start(self, on_update=None):
+        self._load_local()
+        if self.live_approved and self._task is None:
+            self._task = asyncio.create_task(self._run(on_update))
+
+    async def stop(self):
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None
+
+    async def _run(self, on_update):
+        from scripts.live_canary_sweep import (
+            PublicChainClient, refresh_blocks, sweep_addresses, encode, iso, merge_wakeups, rolling_moves,
+        )
+        from backend.wakeup_scanner import FETCH_ERRORS
+
+        block_ready = asyncio.Event()
+        if len((await self.report())["blocks"]) == BLOCK_LIMIT:
+            block_ready.set()
+
+        async def publish(state, new):
+            # Update only after the same publication gate used by Pages passes.
+            read_heartbeat(encode(state), self._watches, self._full_watches)
+            self._live = state
+            if len(state["blocks"]) == BLOCK_LIMIT:
+                block_ready.set()
+            if on_update is not None:
+                result = on_update(state, new)
+                if asyncio.iscoroutine(result):
+                    await result
+
+        async def publish_blocks(scanned, new):
+            # Address sweeps run separately. Do not overwrite one that finished
+            # while raw blocks were downloading.
+            latest = await self.report()
+            fields = (*WAKEUP_SUMMARY_FIELDS, "blocks", "btc_usd_live", "btc_usd_source")
+            state = dict(latest, **{key: scanned[key] for key in fields})
+            state["source"] = "live_sweep" if "watch_state" in state else "live_scan"
+            state["generated_utc"] = iso(max(heartbeat_time(latest), heartbeat_time(scanned)))
+            now = heartbeat_time(state)
+            recent = merge_wakeups([], state["recent_wakeups"], now)
+            state.update(recent_wakeups=recent, wakeups_24h=len(recent),
+                         flagged_wakeups_24h=sum(wake["concern"] in FLAGGED for wake in recent))
+            state["activated_moves"] = rolling_moves(state["activated_moves"], now)
+            state["new_activations_24h"] = len(state["activated_moves"])
+            await publish(state, new)
+
+        async def block_loop(client):
+            while True:
+                started = monotonic()
+                try:
+                    await refresh_blocks(client, await self.report(), self._full_watches,
+                                         nonce_cache=self._nonce_cache, on_update=publish_blocks)
+                except FETCH_ERRORS:
+                    pass
+                await asyncio.sleep(max(0, 60 - (monotonic() - started)))
+
+        async def address_loop(client):
+            # A cold audit snapshot has only five blocks. Wait for the live
+            # block window before creating a complete address-sweep heartbeat.
+            await block_ready.wait()
+            hourly = (await self.report())["hourly"]
+            if hourly:
+                age = (datetime.now(UTC) - timestamp(hourly[-1]["checked_at_utc"])).total_seconds()
+                if age < 300:
+                    await asyncio.sleep(300 - age)
+            fields = ("baseline_at_utc", "eth_tip_block", "watch_state", "hourly",
+                      "new_activations_24h", "activated_moves", "recent_verified_moves")
+            while True:
+                started = monotonic()
+                try:
+                    swept, _ = await sweep_addresses(client, ROOT / "bundle_data", self._watches,
+                                                      await self.report())
+                    latest = await self.report()
+                    state = dict(latest, **{key: swept[key] for key in fields},
+                                 source="live_sweep")
+                    now = datetime.now(UTC)
+                    state["generated_utc"] = iso(now)
+                    recent = merge_wakeups([], state["recent_wakeups"], now)
+                    state.update(recent_wakeups=recent, wakeups_24h=len(recent),
+                                 flagged_wakeups_24h=sum(wake["concern"] in FLAGGED for wake in recent))
+                    await publish(state, [])
+                except FETCH_ERRORS:
+                    pass
+                await asyncio.sleep(max(0, 300 - (monotonic() - started)))
+
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=18), cookie_jar=aiohttp.DummyCookieJar(),
+            skip_auto_headers={"User-Agent"},
+        ) as session:
+            client = PublicChainClient(session)
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(block_loop(client))
+                tasks.create_task(address_loop(client))

@@ -17,11 +17,11 @@ These public, CORS-enabled GitHub Pages JSON snapshots and Atom feed are availab
 
 | Feed | Contents |
 | --- | --- |
-| [live-heartbeat.json](https://jconorgrogan.github.io/crypto-canary/api/live-heartbeat.json) | Hourly public watch status, recent blocks, verified movements, and BTC/USD when available. |
+| [live-heartbeat.json](https://jconorgrogan.github.io/crypto-canary/api/live-heartbeat.json) | Public watch status, full-registry wakeups, recent blocks, verified movements, and BTC/USD when available. |
 | [exposure.json](https://jconorgrogan.github.io/crypto-canary/api/exposure.json) | Bitcoin exposure and economic-risk snapshot. |
 | [status.json](https://jconorgrogan.github.io/crypto-canary/api/status.json) | Monitor status, registry totals, and confidence settings. |
 | [notable_lookup.json](https://jconorgrogan.github.io/crypto-canary/api/notable_lookup.json) | Published notable-address lookup snapshot. |
-| [feed.xml](https://jconorgrogan.github.io/crypto-canary/feed.xml) | Atom 1.0 activation alerts, the latest hourly check, and verified spends. |
+| [feed.xml](https://jconorgrogan.github.io/crypto-canary/feed.xml) | Atom 1.0 flagged wakeups, activation alerts, the latest check, and verified spends. |
 
 The live backend also serves [Live JSON](https://crypto-canary.onrender.com/api/live-heartbeat) and the [Atom RSS feed](https://crypto-canary.onrender.com/feed.xml). Observed movement is not proof of key compromise.
 
@@ -62,13 +62,22 @@ PYTHONDONTWRITEBYTECODE=1 python scripts/build_static_site.py
 The offline Pages build uses archived blocks until the first verified sweep. To
 initialize live monitoring, run `python scripts/live_canary_sweep.py --init-baseline`
 with network access and commit the generated `bundle_data/live_watch_baseline.json`
-and `docs/api/live-heartbeat.json` plus `docs/feed.xml`. The sweep queries only the bundled public
-watch set at mempool.space and ethereum.publicnode.com.
+and `docs/api/live-heartbeat.json` plus `docs/feed.xml`. The full-registry scanner
+matches Bitcoin block inputs against 43,053 public Tier 0-6 addresses. It
+classifies spends using destination scripts, Taproot witness paths, and Patoshi
+origin nonce bytes when available. The 135-address BTC/ETH balance sweep remains
+a separate check.
+
+With live approval enabled, Render polls Bitcoin blocks and BTC/USD every 60
+seconds and the balance cohort every 300 seconds. The read-only
+`/api/live-heartbeat`, `/api/recent-pulse`, and `/api/wakeups` endpoints serve cached
+state; the event stream announces new wakeups and heartbeat updates.
 
 Set **Settings > Pages > Build and deployment > Source** to **GitHub Actions**.
-The heartbeat workflow runs at minute 17 UTC each hour and publishes the updated
-`docs/` directory to Pages. Pushes to `docs/**` on `main` also deploy Pages. The
-workflow can be run manually from the Actions tab.
+The scheduled sweep runs at minutes 4, 19, 34 and 49 UTC each hour, validates
+the artifacts, reconciles concurrent commits, and deploys `docs/` to Pages.
+Pushes to `docs/**` on `main` trigger the separate Pages deployment workflow.
+Both workflows can be run manually from the Actions tab.
 
 Use the issue form to propose a public address or see the contributing guide for methodology changes. [Verified-address issue form](https://github.com/jconorgrogan/crypto-canary/issues/new?template=verified-address.yml) · [Contributing guide](CONTRIBUTING.md) The project uses the [MIT License](LICENSE).
 
@@ -116,5 +125,5 @@ Choose an available app name if `crypto-canary` is taken. Keep one Machine with 
 | `CANARY_LOST_ETH_CSV` | Lost ETH CSV. |
 | `CANARY_LOST_ETH_AUDIT` | Lost ETH audit JSON. |
 | `CANARY_KEYS_JSON` | Secret containing the contents of a generated `data/keys.json`. Preserves signing identities with ephemeral storage. |
-| `CANARY_RECENT_PULSE_LIVE_APPROVED` | Set to `1` to enable the public block feed from mempool.space and the GitHub Pages heartbeat refresh. Container default `1`. |
+| `CANARY_RECENT_PULSE_LIVE_APPROVED` | Set to `1` to enable the public Bitcoin block scanner (60-second polling) and batched BTC/ETH balance sweeps (300-second polling). Container default `1`. With approval unset, only local snapshots are served. |
 | `FORWARDED_ALLOW_IPS` | Trusted proxy addresses for forwarded HTTPS headers. Use `*` only when access is restricted to a trusted proxy. |

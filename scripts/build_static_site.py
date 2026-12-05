@@ -139,26 +139,17 @@ def write_frontend(output, status, events):
     html = re.sub(r'(<ol id="confidence-steps"[^>]+>).*?(</ol>)',
                   lambda m: m[1] + "".join(steps) + m[2], html, count=1, flags=re.S)
     gates = {gate["id"]: gate["value"] for gate in assessment["gates"]}
+    headline = "No credible key-break signal" if level == 0 else assessment["label"]
     values = {
-        "system-status": assessment["label"],
-        "confidence-label": assessment["label"],
+        "system-status": headline,
+        "confidence-label": headline,
         "confidence-summary": assessment["summary"],
-        "metric-proof": gates["proof"],
         "gate-proof": gates["proof"],
         "gate-control": gates["control"],
         "gate-lost": gates["lost_patoshi"],
         "tip": f'#{status["tip_height"]:,}',
         "registry-indexed": f'Addresses searchable here: {status["db_indexed_addresses"]:,}',
     }
-    if gates["proof"] == "0":
-        vault_spend = any(event["tier"] == "6A" and event["verdict"] == "CUSTODY"
-                          and event["block_height"] == 978787 for event in events)
-        values["metric-value-sub"] = (
-            "No qualifying break alerts · vault spend at #978,787 used its expected script rules" if vault_spend
-            else "No qualifying break alerts across burn, vault, and puzzle watches"
-        )
-    else:
-        values["metric-value-sub"] = "Qualifying events across burn, vault, and puzzle watches"
     for element_id, value in values.items():
         html = re.sub(rf'(<[^<>]+ id="{element_id}"[^<>]*>)[^<]*',
                       lambda match: match[1] + escape(value), html, count=1)

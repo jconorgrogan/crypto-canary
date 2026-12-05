@@ -137,12 +137,15 @@ class RecentPulse:
                 self._cache_until = monotonic() + CACHE_SECONDS
             return self._blocks
 
-    async def report(self, live):
-        live_blocks = await self._live_blocks() if live and self.live_approved else None
+    async def report(self, live, *, heartbeat=None):
+        heartbeat_blocks = (heartbeat["blocks"] if live and self.live_approved and heartbeat
+                            and heartbeat["source"] in {"live_sweep", "live_scan"} else None)
+        live_blocks = heartbeat_blocks or (await self._live_blocks() if live and self.live_approved and heartbeat is None else None)
         if live_blocks:
             source, label = "mempool.space", "Last ~2.5 hours (15 blocks)"
             blocks = live_blocks
-            breaks = await asyncio.to_thread(_recorded_breaks, self.db, blocks[0]["height"], blocks[-1]["height"])
+            breaks = (Counter({block["height"]: block["activations"] for block in blocks}) if heartbeat_blocks
+                      else await asyncio.to_thread(_recorded_breaks, self.db, blocks[0]["height"], blocks[-1]["height"]))
         else:
             source, label = "audit_snapshot", "Dec 4, 2026 audit (5 blocks)"
             blocks, breaks = self._snapshot, Counter()

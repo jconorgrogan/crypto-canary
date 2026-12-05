@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -20,7 +20,9 @@ class RecentPulseTests(unittest.TestCase):
     def setUpClass(cls):
         directory = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
         cls.app = create_app(public_settings(directory))
-        with patch.dict("os.environ", CANARY_RECENT_PULSE_LIVE_APPROVED="1"):
+        with (patch.dict("os.environ", CANARY_RECENT_PULSE_LIVE_APPROVED="1"),
+              patch("backend.app.HEARTBEAT_PATH", directory / "missing.json"),
+              patch("backend.live_heartbeat.LiveHeartbeat._run", new_callable=AsyncMock)):
             cls.client = cls.enterClassContext(TestClient(cls.app))
 
     def setUp(self):
@@ -91,7 +93,9 @@ class RecentPulseTests(unittest.TestCase):
             io.BytesIO(json.dumps(rows[:10]).encode()), io.BytesIO(json.dumps(rows[10:]).encode()),
         ]
         now = 1000
-        with patch("backend.recent_pulse.monotonic", side_effect=lambda: now):
+        # Exercise the standalone provider cache with no daemon state available.
+        with (patch("backend.recent_pulse.monotonic", side_effect=lambda: now),
+              patch.object(self.app.state.live_heartbeat, "report", new_callable=AsyncMock, return_value=None)):
             hours = self.request_pulse()["hours"]
             self.open_blocks.assert_called_once_with(BLOCKS_URL, timeout=3)
             self.assertEqual(hours["window_label"], "Last ~2.5 hours (15 blocks)")

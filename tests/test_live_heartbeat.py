@@ -1,5 +1,6 @@
 """Offline coverage for the public heartbeat and its API."""
 
+import asyncio
 import json
 import re
 import tempfile
@@ -64,6 +65,10 @@ class MockChains:
     def request(self, method, url, **kwargs):
         if kwargs["allow_redirects"]:
             raise AssertionError("Unexpected redirect")
+        if url.startswith("https://blockchain.info/rawblock/"):
+            return response_context({"hash": url.rsplit("/", 1)[1], "tx": []})
+        if url == MEMPOOL + "/api/v1/prices":
+            return response_context({})
         if url == PRICES_URL:
             return response_context({"data": {"amount": str(self.price)}})
         if url == BLOCKS_URL or url.startswith(BLOCKS_URL + "/"):
@@ -165,7 +170,7 @@ class SweepTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(historical["tx_url"], MEMPOOL + "/tx/" + HISTORICAL_TXID)
         self.assertEqual(historical["amount_btc"], 0.5)
         self.assertEqual(len(self.chains.rpc_calls[0]), 17)
-        self.assertEqual(self.session.request.call_count, 8)
+        self.assertEqual(self.session.request.call_count, 26)
         self.assertEqual(initial["btc_usd_live"], 43800.25)
         self.assertEqual(initial["btc_usd_source"], "coinbase")
         self.chains.price = 45001
@@ -179,7 +184,8 @@ class SweepTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second["btc_usd_live"], 45001.0)
         self.assertIsInstance(second["btc_usd_live"], float)
         self.assertEqual(second["hourly"][-1]["new_activations"], 2)
-        self.assertEqual(second["blocks"][-1]["activations"], 1)
+        self.assertEqual(second["blocks"][-1]["activations"], 0)
+        self.assertEqual(second["blocks"][-1]["wakeups"], 0)
         btc_move, eth_move = (next(m for m in second["activated_moves"] if m["chain"] == chain)
                               for chain in ("BTC", "ETH"))
         self.assertEqual((btc_move["txid"], btc_move["tx_url"]), (LIVE_TXID, MEMPOOL + "/tx/" + LIVE_TXID))
@@ -375,15 +381,16 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
             local.write_bytes(encode(build_fallback_heartbeat()))
             cached = LiveHeartbeat(local, live_approved=True)
             remote = dict(build_fallback_heartbeat(), generated_utc=iso(START + timedelta(hours=2)))
-            with patch.object(cached, "_fetch_remote", new_callable=AsyncMock, side_effect=[remote, TimeoutError()]) as fetch:
+            cached._live = remote
+            with patch.object(cached, "_run", new_callable=AsyncMock) as run:
+                await cached.start()
+                await asyncio.sleep(0)
+                run.assert_awaited_once()
                 self.assertEqual(await cached.report(), remote)
                 self.assertEqual(await cached.report(), remote)
-                fetch.assert_awaited_once()
-                cached._refresh_at = 0
-                self.assertEqual(await cached.report(), remote)
-                self.assertEqual(fetch.await_count, 2)
-            # A fresh unapproved instance must make zero requests.
+                await cached.stop()
             offline = LiveHeartbeat(local, live_approved=False)
-            with patch.object(offline, "_fetch_remote", new_callable=AsyncMock) as fetch:
+            with patch.object(offline, "_run", new_callable=AsyncMock) as run:
+                await offline.start()
                 self.assertEqual(await offline.report(), build_fallback_heartbeat())
-                fetch.assert_not_awaited()
+                run.assert_not_called()

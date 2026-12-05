@@ -21,7 +21,7 @@ from backend import verdict_engine, wallet_checker
 from backend.config import Settings, load_or_create_keys
 from backend.db import Database, DeviceAlreadyRegistered, utc_iso
 from backend.exposure_analytics import load_exposure
-from backend.live_heartbeat import HEARTBEAT_PATH, LiveHeartbeat, build_atom_feed, embed_heartbeat_seed
+from backend.live_heartbeat import HEARTBEAT_PATH, LiveHeartbeat, build_atom_feed, embed_heartbeat_seed, wakeup_summary
 from backend.push_service import PushService, SSEHub, notification_url, sanitize_topic
 from backend.recent_pulse import RecentPulse
 from backend.metrics import CHECKPOINT_PATH, ORIGINS, Metrics, empty_checkpoint, validate_checkpoint
@@ -340,10 +340,18 @@ def create_app(settings=None):
                 await asyncio.sleep((midnight - now).total_seconds())
                 await asyncio.to_thread(application.state.metrics.rotate)
 
+        def heartbeat_update(heartbeat, new_wakeups):
+            application.state.hub.publish("heartbeat", dict(wakeup_summary(heartbeat),
+                                          blocks=heartbeat["blocks"], btc_usd_live=heartbeat["btc_usd_live"]))
+            for wakeup in new_wakeups:
+                application.state.hub.publish("wakeup", wakeup)
+
         rotation = asyncio.create_task(rotate_metrics())
+        await application.state.live_heartbeat.start(on_update=heartbeat_update)
         try:
             yield
         finally:
+            await application.state.live_heartbeat.stop()
             rotation.cancel()
             await asyncio.gather(rotation, return_exceptions=True)
             await application.state.push.close()
@@ -490,13 +498,20 @@ def create_app(settings=None):
         return request.app.state.exposure
 
     @application.get("/api/recent-pulse")
-    async def recent_pulse(request: Request, live: bool = True):
-        return await request.app.state.recent_pulse.report(live)
+    async def recent_pulse(request: Request, response: Response, live: bool = True):
+        response.headers.update({"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"})
+        heartbeat = await request.app.state.live_heartbeat.report()
+        return await request.app.state.recent_pulse.report(live, heartbeat=heartbeat)
 
     @application.get("/api/live-heartbeat")
     async def live_heartbeat(request: Request, response: Response):
-        response.headers["Cache-Control"] = "no-store"
+        response.headers.update({"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"})
         return await request.app.state.live_heartbeat.report()
+
+    @application.get("/api/wakeups")
+    async def wakeups(request: Request, response: Response):
+        response.headers.update({"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"})
+        return wakeup_summary(await request.app.state.live_heartbeat.report())
 
     @application.get("/feed.xml")
     async def atom_feed(request: Request):

@@ -80,6 +80,9 @@ def _classify(event):
         tags.append("Single Owner")
     if _yes(f.get("test_send")) or consolidation:
         odds -= math.log(5)
+    if _yes(f.get("non_patoshi_nonce_byte")):
+        tags.append("Non-Patoshi Nonce Byte")
+        odds -= math.log(5)
     p = round(min(0.9999, max(0.0001, 1 / (1 + math.exp(-odds)))), 4)
     if p >= 0.995:
         return "BREAK", p, "The recorded transaction features triggered the highest alert.", tags

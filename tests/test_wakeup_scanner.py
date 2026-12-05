@@ -1,0 +1,377 @@
+"""Offline full-registry scanner, classifier and publication tests."""
+
+import asyncio
+import copy
+import gzip
+import json
+import re
+import tempfile
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from fastapi.testclient import TestClient
+
+from backend.app import create_app
+from backend.config import BUNDLE_DATA
+from backend.live_heartbeat import (
+    LiveHeartbeat, build_atom_feed, build_fallback_heartbeat, load_public_watches, read_heartbeat,
+)
+from backend.verdict_engine import _classify
+from backend.wakeup_scanner import (
+    PUBLIC_BTC_SCAN_FILES, classify_output_script, classify_wakeup, extract_block_wakeups,
+    fetch_origin_nonce_lsb, fetch_rawblock, fetch_tx_witness_info, load_full_public_btc_watches,
+    scan_new_blocks,
+)
+from public_fixtures import public_settings
+from scripts.live_canary_sweep import PublicChainClient, encode, merge_wakeups, refresh_blocks
+from test_live_heartbeat import response_context
+
+PATOSHI = "16pLdM4yWFkW4XSGJv5RT9HzL7J8bUapjM"
+VAULT = "bc1ppjgtr9vnszzl9qcusukye4lehqu32vg7rxulccxgwrzjvlllzyws7wgs97"
+BURN = "1BitcoinEaterAddressDontSendf59kuE"
+DEST = "bc1q" + "a" * 58
+NOW = datetime(2026, 12, 5, 0, 0, tzinfo=UTC)
+TIP = 978792
+
+
+def block(height):
+    return dict(height=height, hash=f"{height:064x}", timestamp=int(NOW.timestamp()),
+                block_url=f"https://mempool.space/block/{height:064x}", time_utc=NOW.isoformat(),
+                tx_count=100, size_mb=1.2, median_fee_sat_vb=1.0, activations=0, wakeups=0)
+
+
+def transaction(address, txid="f" * 64):
+    return dict(hash=txid, inputs=[{"prev_out": {"addr": address, "value": v}}
+                                 for v in (5_000_000_000, 546, 547, 548)] + [{}],
+                out=[{"addr": DEST, "value": 4_999_999_000}])
+
+
+class ScannerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.watches = load_full_public_btc_watches(BUNDLE_DATA)
+
+    def hit(self, address, height=TIP):
+        return extract_block_wakeups({"tx": [transaction(address)]}, block(height), self.watches)[0]
+
+    def test_registry_cache_and_allowlist(self):
+        self.assertGreater(len(self.watches), 40_000)
+        self.assertEqual(len(self.watches), 43053)
+        self.assertIs(self.watches, load_full_public_btc_watches(BUNDLE_DATA / "."))
+        for address, tier in ((PATOSHI, "3B"), (VAULT, "6A"), (BURN, "0B")):
+            self.assertEqual(self.watches[address]["tier"], tier)
+        self.assertFalse(re.search(r"\b4B\b|tier4_stealth_ladder", json.dumps(self.watches), re.I))
+        self.assertNotIn(chr(0x2014), json.dumps(self.watches, ensure_ascii=False))
+        # A separate temporary allowlisted fixture proves private rows are rejected,
+        # even if they were accidentally placed in a public file.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            registry = root / "registry"
+            registry.mkdir()
+            for name in PUBLIC_BTC_SCAN_FILES:
+                if name.endswith(".gz"):
+                    with gzip.open(registry / name, "wt") as stream:
+                        stream.write("")
+                else:
+                    (registry / name).write_text('{"records":[]}')
+            rogue = dict(tier=4, subtier="4A", is_private=True, address_or_locator=BURN)
+            invalid = dict(tier=4, subtier="4B", address_or_locator=PATOSHI)
+            (registry / "tier4_dormant_whales.json").write_text(json.dumps({"records": [rogue, invalid]}))
+            self.assertEqual(load_full_public_btc_watches(root), {})
+
+    def test_script_types(self):
+        for address, expected in [(DEST, "P2WSH"), ("bc1q" + "q" * 38, "P2WPKH"),
+                                  (VAULT, "P2TR"), ("3abc", "P2SH"), (PATOSHI, "P2PKH"),
+                                  (None, "OTHER"), ("bc1q", "OTHER")]:
+            self.assertEqual(classify_output_script(address), expected)
+
+    def test_aggregate_inputs(self):
+        hit = self.hit(PATOSHI)
+        self.assertEqual(hit["amount_btc"], (5_000_000_000 + 546 + 547 + 548) / 100_000_000)
+        self.assertEqual(hit["input_count"], 4)
+        self.assertEqual(hit["dest_script_type"], "P2WSH")
+        self.assertEqual(hit["dest_address"], DEST)
+        self.assertEqual(hit["distinct_watched_addresses"], 1)
+        tx = transaction(PATOSHI)
+        tx["inputs"].append({"prev_out": {"addr": BURN, "value": 1}})
+        hits = extract_block_wakeups({"tx": [tx]}, block(TIP), self.watches)
+        self.assertEqual(len(hits), 2)
+        self.assertTrue(all(hit["distinct_watched_addresses"] == 2 for hit in hits))
+
+    def test_classifications_and_nonce_penalty(self):
+        out = classify_wakeup(self.hit(PATOSHI), nonce_lsb=53)
+        self.assertEqual((out["verdict"], out["concern"]), ("OWNER", "low"))
+        self.assertLess(out["rule_score"], 0.01)
+        self.assertIn("Non-Patoshi Nonce Byte", out["tags"])
+        for term in ("53", "Patoshi", "P2WSH", "30,178", "outside"):
+            self.assertIn(term, out["description"])
+        for nonce in (0, 9, 19, 29, None):
+            result = classify_wakeup(self.hit(PATOSHI), nonce_lsb=nonce)
+            self.assertNotIn("Non-Patoshi Nonce Byte", result["tags"])
+            self.assertGreater(result["rule_score"], out["rule_score"])
+        self.assertEqual(_classify({"tier": "3B"}), _classify(
+            {"tier": "3B", "fingerprints": {"non_patoshi_nonce_byte": False}}))
+        script = classify_wakeup(self.hit(VAULT), witness_info={"witness_len": 4, "has_control_block": True})
+        self.assertEqual((script["verdict"], script["concern"]), ("CUSTODY", "low"))
+        self.assertIn("script-path", script["description"])
+        self.assertIn("control block present", script["description"])
+        key = classify_wakeup(self.hit(VAULT), witness_info={"witness_len": 1})
+        self.assertEqual((key["verdict"], key["concern"]), ("BREAK", "critical"))
+        self.assertEqual(classify_wakeup(self.hit(VAULT))["verdict"], "WATCH")
+        miner = next(address for address, watch in self.watches.items() if watch["tier"] == "5A")
+        out = classify_wakeup(self.hit(miner))
+        self.assertEqual((out["verdict"], out["concern"]), ("OWNER", "low"))
+        out = classify_wakeup(self.hit(BURN))
+        self.assertEqual((out["verdict"], out["concern"]), ("BREAK", "critical"))
+
+    def test_validation_dest_exception_and_feed(self):
+        watchlist = load_public_watches(BUNDLE_DATA)
+        wake = classify_wakeup(self.hit(BURN))
+        state = dict(build_fallback_heartbeat(), generated_utc=NOW.isoformat(),
+                     recent_wakeups=[wake], wakeups_24h=1, flagged_wakeups_24h=1)
+        self.assertNotIn(DEST, self.watches)
+        self.assertEqual(read_heartbeat(encode(state), watchlist), state)
+        feed = build_atom_feed(state)
+        self.assertLess(feed.index(b"Critical alert"), feed.index(b"Canary sweep"))
+        self.assertIn(b"1 flagged wakeups and 1 total wakeups", feed)
+        for field, value in [("address", DEST), ("dest_address", "not an address"),
+                             ("tx_url", "https://example.invalid"), ("concern", "other"),
+                             ("description", "4B"), ("description", chr(0x2014)),
+                             ("description", DEST), ("rule_score", 2), ("nonce_lsb", 256),
+                             ("tier", "4B"), ("input_count", 0)]:
+            bad = copy.deepcopy(state)
+            bad["recent_wakeups"][0][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                read_heartbeat(encode(bad), watchlist)
+        legacy = build_fallback_heartbeat()
+        for key in ("block_scan_watches", "last_scanned_btc_height", "wakeups_24h",
+                    "flagged_wakeups_24h", "recent_wakeups"):
+            legacy.pop(key)
+        for row in legacy["blocks"]:
+            row.pop("wakeups")
+        self.assertEqual(read_heartbeat(encode(legacy), watchlist), build_fallback_heartbeat())
+
+    def test_merge_limit_and_expiry(self):
+        wake = classify_wakeup(self.hit(BURN))
+        entries = [dict(wake, id=str(i), block_height=TIP + i) for i in range(50)]
+        stale = dict(wake, id="old", block_time_utc=(NOW - timedelta(hours=25)).isoformat())
+        merged = merge_wakeups(entries + [stale], [entries[-1]], NOW)
+        self.assertEqual(len(merged), 40)
+        self.assertEqual([item["id"] for item in merged], [str(i) for i in range(49, 9, -1)])
+
+    def test_public_endpoints(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            "os.environ", CANARY_RECENT_PULSE_LIVE_APPROVED="0"
+        ), patch("backend.app.HEARTBEAT_PATH", Path(directory) / "missing.json"):
+            with TestClient(create_app(public_settings(Path(directory)))) as client:
+                for url in ("/api/live-heartbeat", "/api/recent-pulse", "/api/wakeups"):
+                    response = client.get(url)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.headers["Access-Control-Allow-Origin"], "*")
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    self.assertNotIn(chr(0x2014), response.text)
+                    self.assertFalse(re.search(r"\b4B\b|tier4_stealth_ladder", response.text, re.I))
+                self.assertEqual(client.get("/api/wakeups").json()["block_scan_watches"], 43053)
+
+
+class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rawblock_retry_and_gzip(self):
+        session = MagicMock()
+        session.request.side_effect = [response_context({}, 429), response_context({}, 503),
+                                       response_context({"tx": []})]
+        with patch("backend.wakeup_scanner.asyncio.sleep", new_callable=AsyncMock):
+            self.assertEqual(await fetch_rawblock(session, "a" * 64), {"tx": []})
+        self.assertEqual(session.request.call_count, 3)
+        self.assertEqual(session.request.call_args.kwargs["headers"], {"Accept-Encoding": "gzip"})
+        self.assertEqual(session.request.call_args.kwargs["timeout"].total, 25)
+
+    async def test_witness_fallback_and_annex(self):
+        session = MagicMock()
+        data = {"vin": [{"prevout": {"scriptpubkey_address": VAULT},
+                         "witness": ["a", "b", "c", "c001", "50ff"]}]}
+        session.request.side_effect = [response_context({}, 404), response_context(data)]
+        result = await fetch_tx_witness_info(session, "a" * 64, VAULT)
+        self.assertEqual(result, {"witness_len": 4, "has_control_block": True})
+        self.assertIn("blockstream.info", session.request.call_args.args[1])
+
+    async def test_nonce_cache_and_fallback(self):
+        session = MagicMock()
+        digest = response_context({})
+        digest.__aenter__.return_value.text = AsyncMock(return_value="a" * 64)
+        session.request.side_effect = [response_context({}, 404), digest, response_context({"nonce": 309})]
+        cache = {}
+        self.assertEqual(await fetch_origin_nonce_lsb(session, 30178, cache), 53)
+        self.assertEqual(await fetch_origin_nonce_lsb(session, 30178, cache), 53)
+        self.assertEqual(session.request.call_count, 3)
+
+    async def test_scan_bounds_gap_and_on_demand_enrichment(self):
+        watches = load_full_public_btc_watches(BUNDLE_DATA)
+        blocks = [block(height) for height in range(TIP - 20, TIP + 1)]
+        async def raw(_session, digest):
+            height = int(digest, 16)
+            if height == TIP - 1:
+                raise TimeoutError()
+            address = PATOSHI if height == TIP else VAULT if height == TIP - 2 else BURN
+            return {"tx": [transaction(address, digest)]}
+        with (patch("backend.wakeup_scanner.fetch_rawblock", side_effect=raw) as fetch,
+              patch("backend.wakeup_scanner.fetch_tx_witness_info", new_callable=AsyncMock,
+                    return_value={"witness_len": 1}) as witness,
+              patch("backend.wakeup_scanner.fetch_origin_nonce_lsb", new_callable=AsyncMock,
+                    return_value=53) as nonce):
+            tip, hits = await scan_new_blocks(None, blocks, watches, max_blocks=3)
+            self.assertEqual(tip, TIP - 2)
+            self.assertEqual(len(hits), 2)
+            self.assertEqual(fetch.await_count, 3)
+            witness.assert_awaited_once()
+            nonce.assert_awaited_once()
+            fetch.reset_mock()
+            tip, hits = await scan_new_blocks(None, blocks, watches, after_height=TIP)
+            self.assertEqual((tip, hits), (TIP, []))
+            fetch.assert_not_awaited()
+
+    async def test_refresh_batches_counts_and_cursor(self):
+        client = MagicMock(spec=PublicChainClient)
+        client.session = MagicMock()
+        client.blocks = AsyncMock(return_value=[block(h) for h in range(TIP-17, TIP+1)])
+        client.btc_usd = AsyncMock(return_value=42000)
+        client.price_source = "coinbase"
+        watches = load_full_public_btc_watches(BUNDLE_DATA)
+        updates = AsyncMock()
+        async def raw(_session, digest):
+            return {"tx": [transaction(BURN, digest)]}
+        with patch("backend.wakeup_scanner.fetch_rawblock", side_effect=raw) as fetch:
+            state = await refresh_blocks(client, build_fallback_heartbeat(), watches, now=NOW, on_update=updates)
+            self.assertEqual(fetch.await_count, 18)
+            self.assertEqual(updates.await_count, 6)
+            self.assertEqual(state["last_scanned_btc_height"], TIP)
+            self.assertEqual(state["flagged_wakeups_24h"], 18)
+            self.assertEqual(len(state["blocks"]), 15)
+            self.assertTrue(all(b["activations"] == b["wakeups"] == 1 for b in state["blocks"]))
+            self.assertEqual(read_heartbeat(encode(state), load_public_watches(BUNDLE_DATA)), state)
+            fetch.reset_mock()
+            again = await refresh_blocks(client, state, watches, now=NOW + timedelta(minutes=1))
+            fetch.assert_not_awaited()
+            self.assertEqual(again["recent_wakeups"], state["recent_wakeups"])
+            self.assertEqual(again["blocks"], state["blocks"])
+
+    async def test_daemon_background_publishes_and_stops(self):
+        with tempfile.TemporaryDirectory() as directory:
+            heartbeat = LiveHeartbeat(Path(directory) / "absent.json", live_approved=True)
+            state = dict(build_fallback_heartbeat(), generated_utc=NOW.isoformat().replace("+00:00", "Z"),
+                         source="live_scan", blocks=[block(h) for h in range(TIP-14, TIP+1)])
+            event = asyncio.Event()
+            sweep_event = asyncio.Event()
+            callback = MagicMock()
+            async def refresh(_client, previous, _watches, **kwargs):
+                await kwargs["on_update"](state, [])
+                event.set()
+                return state
+            async def sweep(*args, **kwargs):
+                sweep_event.set()
+                raise ValueError("Synthetic unavailable address provider")
+            with (patch("backend.live_heartbeat.aiohttp.ClientSession"),
+                  patch("scripts.live_canary_sweep.refresh_blocks", side_effect=refresh),
+                  patch("scripts.live_canary_sweep.sweep_addresses", side_effect=sweep) as address_sweep):
+                await heartbeat.start(callback)
+                await asyncio.wait_for(event.wait(), 1)
+                await asyncio.wait_for(sweep_event.wait(), 1)
+                self.assertEqual(await heartbeat.report(), state)
+                callback.assert_called()
+                address_sweep.assert_awaited_once()
+                await heartbeat.stop()
+                self.assertIsNone(heartbeat._task)
+
+    async def test_provider_fallback_and_full_block_window(self):
+        from scripts.live_canary_sweep import BLOCKS_URL, BLOCKSTREAM, MEMPOOL, PRICES_URL
+        session = MagicMock()
+        def rows(start):
+            return [dict(height=h, id=f"{h:064x}", timestamp=int(NOW.timestamp()),
+                         tx_count=100, size=1234567) for h in range(start, start - 10, -1)]
+        session.request.side_effect = [response_context({}, 404), response_context(rows(TIP)),
+                                       response_context(rows(TIP-10)), response_context({}, 404),
+                                       response_context({"USD": 43000}), response_context({"data": {"amount": "44000"}})]
+        client = PublicChainClient(session)
+        blocks = await client.blocks()
+        self.assertEqual([b["height"] for b in blocks], list(range(TIP-17, TIP+1)))
+        self.assertEqual([call.args[1] for call in session.request.call_args_list],
+                         [BLOCKS_URL, BLOCKSTREAM + "/blocks", f"{BLOCKSTREAM}/blocks/{TIP-10}"])
+        self.assertEqual(await client.btc_usd(), 43000)
+        self.assertEqual(client.price_source, "mempool.space")
+        self.assertEqual(await client.btc_usd(), 44000)
+        self.assertEqual(client.price_source, "coinbase")
+        self.assertEqual([call.args[1] for call in session.request.call_args_list][-3:],
+                         [PRICES_URL, MEMPOOL + "/api/v1/prices", PRICES_URL])
+
+    async def test_app_callback_publishes_sse_and_live_pulse(self):
+        import httpx
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            "os.environ", CANARY_RECENT_PULSE_LIVE_APPROVED="1"
+        ), patch("backend.app.HEARTBEAT_PATH", Path(directory) / "missing.json"), patch.object(
+            LiveHeartbeat, "start", new_callable=AsyncMock
+        ) as start:
+            app = create_app(public_settings(Path(directory)))
+            async with app.router.lifespan_context(app):
+                watch = load_full_public_btc_watches(BUNDLE_DATA)
+                hit = extract_block_wakeups({"tx": [transaction(BURN)]}, block(TIP+1), watch)[0]
+                wake = classify_wakeup(hit)
+                blocks = [block(h) for h in range(TIP-13, TIP+2)]
+                blocks[-1].update(activations=1, wakeups=1)
+                state = dict(build_fallback_heartbeat(), source="live_scan", generated_utc=NOW.isoformat(),
+                             btc_tip_height=TIP+1, last_scanned_btc_height=TIP+1, blocks=blocks,
+                             wakeups_24h=1, flagged_wakeups_24h=1, recent_wakeups=[wake])
+                app.state.live_heartbeat._live = state
+                viewer = app.state.hub.connect()
+                callback = start.await_args.kwargs["on_update"]
+                callback(state, [wake])
+                name, summary = viewer.queue.get_nowait()
+                self.assertEqual(name, "heartbeat")
+                self.assertEqual(summary["recent_wakeups"], [wake])
+                self.assertEqual(viewer.queue.get_nowait(), ("wakeup", wake))
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                    pulse = (await client.get("/api/recent-pulse")).json()
+                    self.assertEqual(pulse["hours"]["tip_height"], TIP+1)
+                    self.assertEqual(pulse["hours"]["blocks"][-1]["wakeups"], 1)
+                    self.assertEqual(pulse["hours"]["blocks"][-1]["canary_breaks"], 1)
+                    for endpoint in ("/api/live-heartbeat", "/api/wakeups"):
+                        response = await client.get(endpoint)
+                        self.assertEqual(response.json()["recent_wakeups"], [wake])
+                        self.assertEqual(response.headers["Access-Control-Allow-Origin"], "*")
+
+    async def test_independent_daemon_poll_cadences(self):
+        from backend.live_heartbeat import HEARTBEAT_PATH
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "heartbeat.json"
+            previous = read_heartbeat(HEARTBEAT_PATH.read_bytes(), load_public_watches(BUNDLE_DATA))
+            now = datetime.now(UTC)
+            previous["generated_utc"] = (now - timedelta(minutes=6)).isoformat()
+            previous["hourly"][-1]["checked_at_utc"] = previous["generated_utc"]
+            path.write_bytes(encode(previous))
+            heartbeat = LiveHeartbeat(path, live_approved=True)
+            started = asyncio.Event()
+            waits = []
+            async def pause(delay):
+                waits.append(delay)
+                if len(waits) == 2:
+                    started.set()
+                await asyncio.Event().wait()
+            async def refresh(_client, before, _watches, **kwargs):
+                state = dict(before, generated_utc=datetime.now(UTC).isoformat())
+                await kwargs["on_update"](state, [])
+                return state
+            async def sweep(*args, **kwargs):
+                state = dict(args[-1])
+                state["eth_tip_block"] += 1
+                return state, {}
+            with (patch("backend.live_heartbeat.aiohttp.ClientSession"),
+                  patch("scripts.live_canary_sweep.refresh_blocks", side_effect=refresh),
+                  patch("scripts.live_canary_sweep.sweep_addresses", side_effect=sweep) as poll,
+                  patch("backend.live_heartbeat.asyncio.sleep", side_effect=pause)):
+                await heartbeat.start()
+                await asyncio.wait_for(started.wait(), 2)
+                self.assertEqual(poll.await_count, 1)
+                self.assertEqual((await heartbeat.report())["eth_tip_block"], previous["eth_tip_block"]+1)
+                self.assertTrue(59 <= min(waits) <= 60)
+                self.assertTrue(299 <= max(waits) <= 300)
+                await heartbeat.stop()
