@@ -14,7 +14,7 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from starlette.datastructures import MutableHeaders
 
 from backend import verdict_engine, wallet_checker
@@ -24,9 +24,12 @@ from backend.exposure_analytics import load_exposure
 from backend.live_heartbeat import HEARTBEAT_PATH, LiveHeartbeat, build_atom_feed, embed_heartbeat_seed
 from backend.push_service import PushService, SSEHub, notification_url, sanitize_topic
 from backend.recent_pulse import RecentPulse
+from backend.metrics import CHECKPOINT_PATH, ORIGINS, Metrics, empty_checkpoint, validate_checkpoint
 from backend.registry_loader import PRIVATE_NOTE, RegistryStore
 from backend.seed_events import build_seed_events
 
+
+import aiohttp
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 ACCESS_MODE = "free_public"
@@ -90,6 +93,14 @@ SCENARIOS = {
         "address": None, "fingerprints": {"pubkey_exposed_at_rest": True, "skipped_test_send": True},
     },
 }
+
+
+class MetricHit(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    event: Literal["pageview", "tab_overview", "tab_wallet", "tab_canaries",
+                   "wallet_check", "tipjar_open", "tipjar_copy", "citation_copy"]
+    site: Literal["pages", "render", "other"]
+    referrer_host: str | None = None
 
 
 class Preferences(BaseModel):
@@ -290,6 +301,11 @@ def create_app(settings=None):
             url = f"/static/{name}"
             html = html.replace(url, versioned_asset_url(url, FRONTEND / name))
         application.state.index_html = embed_heartbeat_seed(html)
+        metrics_html = (FRONTEND / "metrics.html").read_text(encoding="utf-8")
+        for name in ("styles.css", "metrics.js"):
+            url = f"/static/{name}"
+            metrics_html = metrics_html.replace(url, versioned_asset_url(url, FRONTEND / name))
+        application.state.metrics_html = metrics_html
         db = Database(config.db_path)
         keys = load_or_create_keys(config.keys_path)
         db.initialize(lambda event: _normalize_legacy_event(event, keys))
@@ -297,6 +313,14 @@ def create_app(settings=None):
         exposure = load_exposure(config.p11_metrics_path, config.btc_census_path, config.p11_addresses_path)
         db.seed_if_empty(lambda: build_seed_events(keys))
         application.state.db = db
+        application.state.metrics = Metrics(db)
+        application.state.metrics_checkpoint = empty_checkpoint()
+        if CHECKPOINT_PATH.is_file():
+            checkpoint = json.loads(CHECKPOINT_PATH.read_bytes())
+            validate_checkpoint(checkpoint)
+            application.state.metrics_checkpoint = checkpoint
+        application.state.metrics_checkpoint_lock = asyncio.Lock()
+        application.state.metrics_checkpoint_checked = -120.0
         application.state.keys = keys
         application.state.registry = registry
         application.state.exposure = exposure
@@ -308,9 +332,20 @@ def create_app(settings=None):
         )
         application.state.hub = SSEHub()
         application.state.push = PushService(db, keys, config.vapid_subject)
+        async def rotate_metrics():
+            from datetime import UTC, datetime, timedelta
+            while True:
+                now = datetime.now(UTC)
+                midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+                await asyncio.sleep((midnight - now).total_seconds())
+                await asyncio.to_thread(application.state.metrics.rotate)
+
+        rotation = asyncio.create_task(rotate_metrics())
         try:
             yield
         finally:
+            rotation.cancel()
+            await asyncio.gather(rotation, return_exceptions=True)
             await application.state.push.close()
 
     application = FastAPI(title="Crypto Canary", lifespan=lifespan)
@@ -319,6 +354,10 @@ def create_app(settings=None):
     async def reject_cross_origin_changes(request: Request, call_next):
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             origin = request.headers.get("origin")
+            same_origin = f"{request.url.scheme}://{request.url.netloc}"
+            if (request.method == "POST" and request.url.path == "/api/metrics/hit"
+                    and origin in ORIGINS | {same_origin}):
+                return await call_next(request)
             if (request.headers.get("sec-fetch-site") == "cross-site"
                     or (origin is not None and origin != f"{request.url.scheme}://{request.url.netloc}")):
                 return Response(status_code=403, headers={"Cache-Control": "no-store"})
@@ -330,6 +369,68 @@ def create_app(settings=None):
     @application.get("/", include_in_schema=False)
     def index(request: Request):
         return HTMLResponse(request.app.state.index_html, headers={"Cache-Control": "no-cache"})
+
+    @application.get("/metrics", include_in_schema=False)
+    def metrics_page(request: Request):
+        return HTMLResponse(request.app.state.metrics_html, headers={"Cache-Control": "no-cache"})
+
+    @application.post("/api/metrics/hit", status_code=204)
+    async def metrics_hit(request: Request):
+        headers = {"Cache-Control": "no-store", "Vary": "Origin"}
+        origin = request.headers.get("origin")
+        if origin in ORIGINS | {f"{request.url.scheme}://{request.url.netloc}"}:
+            headers["Access-Control-Allow-Origin"] = origin
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() not in (
+            "application/json", "text/plain"
+        ):
+            return Response(status_code=415, headers=headers)
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 512:
+                return Response(status_code=413, headers=headers)
+            body.extend(chunk)
+        try:
+            hit = MetricHit.model_validate_json(body)
+        except ValidationError:
+            # Never echo untrusted fields or values in validation errors.
+            return Response(status_code=422, headers=headers)
+        await asyncio.to_thread(request.app.state.metrics.hit, hit.event, hit.site, hit.referrer_host,
+                                request.client.host if request.client else "",
+                                request.headers.get("user-agent", ""))
+        return Response(status_code=204, headers=headers)
+
+    @application.get("/api/metrics")
+    def metrics_summary(request: Request, response: Response):
+        response.headers.update({"Cache-Control": "no-store", "Access-Control-Allow-Origin": "*"})
+        return request.app.state.metrics.summary()
+
+    @application.get("/api/site-metrics.json", include_in_schema=False)
+    async def metrics_checkpoint(request: Request, response: Response):
+        # Render does not rebuild each hour. Read the public Pages checkpoint
+        # server-side, without forwarding client headers, and retain the baked fallback.
+        state = request.app.state
+        response.headers["Cache-Control"] = "no-store"
+        if os.getenv("CANARY_METRICS_CHECKPOINT_LIVE") == "1":
+            async with state.metrics_checkpoint_lock:
+                if time.monotonic() - state.metrics_checkpoint_checked >= 60:
+                    state.metrics_checkpoint_checked = time.monotonic()
+                    try:
+                        async with aiohttp.ClientSession(
+                            timeout=aiohttp.ClientTimeout(total=8), cookie_jar=aiohttp.DummyCookieJar(),
+                            skip_auto_headers={"User-Agent"},
+                        ) as session:
+                            async with session.get(
+                                "https://jconorgrogan.github.io/crypto-canary/api/site-metrics.json",
+                                allow_redirects=False,
+                            ) as remote:
+                                if remote.status == 200:
+                                    candidate = await remote.json()
+                                    validate_checkpoint(candidate)
+                                    if (candidate["updated_at_utc"] or "") >= (state.metrics_checkpoint["updated_at_utc"] or ""):
+                                        state.metrics_checkpoint = candidate
+                    except (aiohttp.ClientError, TimeoutError, OSError, ValueError, TypeError):
+                        pass
+        return state.metrics_checkpoint
 
     @application.get("/sw.js", include_in_schema=False)
     def service_worker():

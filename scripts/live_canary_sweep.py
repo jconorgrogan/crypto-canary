@@ -23,6 +23,7 @@ from backend.live_heartbeat import (
     load_public_watches, read_heartbeat, validate_atom_feed,
 )
 from backend.recent_pulse import BLOCK_LIMIT
+from backend.metrics import CHECKPOINT_PATH, LIVE_URL, empty_checkpoint, merge_site_metrics, validate_checkpoint
 
 MEMPOOL = "https://mempool.space"
 BALANCE_URL = "https://blockchain.info/balance"
@@ -346,6 +347,25 @@ def atomic_write(path, data):
             temporary.unlink(missing_ok=True)
 
 
+async def checkpoint_metrics(path):
+    try:
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=8), cookie_jar=aiohttp.DummyCookieJar(),
+            skip_auto_headers={"User-Agent"},
+        ) as session:
+            async with session.get(LIVE_URL, allow_redirects=False) as response:
+                if response.status != 200:
+                    return
+                live = await response.json()
+        previous = json.loads(path.read_bytes()) if path.exists() else empty_checkpoint()
+        merged = merge_site_metrics(previous, live)
+        validate_checkpoint(merged)
+        atomic_write(path, encode(merged))
+    except (aiohttp.ClientError, TimeoutError, OSError, ValueError, TypeError, KeyError):
+        # Never print request payloads or make analytics a canary sweep dependency.
+        print("Site metrics checkpoint unavailable; keeping previous totals.")
+
+
 async def run_sweep(bundle_dir=ROOT / "bundle_data", heartbeat_path=HEARTBEAT_PATH, *, init_baseline=False, now=None, feed_path=None):
     watches = load_public_watches(bundle_dir)
     btc = [watch for watch in watches if watch["chain"] == "BTC"]
@@ -399,6 +419,9 @@ async def run_sweep(bundle_dir=ROOT / "bundle_data", heartbeat_path=HEARTBEAT_PA
         atomic_write(baseline_path, encode(baseline))
     atomic_write(heartbeat_path, serialized)
     atomic_write(feed_path, feed)
+    # Custom paths are used by offline sweep fixtures; production uses the public checkpoint.
+    if heartbeat_path == HEARTBEAT_PATH:
+        await checkpoint_metrics(CHECKPOINT_PATH)
     return heartbeat
 
 
@@ -414,7 +437,8 @@ def main():
         validate_atom_feed(feed)
         if feed != build_atom_feed(heartbeat):
             raise ValueError("Atom feed does not match the public heartbeat")
-        print("Validated public heartbeat and Atom feed.")
+        validate_checkpoint(json.loads(CHECKPOINT_PATH.read_bytes()))
+        print("Validated public heartbeat, Atom feed and site metrics.")
         return
     try:
         heartbeat = asyncio.run(run_sweep(init_baseline=args.init_baseline))

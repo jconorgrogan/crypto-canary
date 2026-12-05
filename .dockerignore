@@ -9,6 +9,7 @@
 !docs/
 !docs/api/
 !docs/api/live-heartbeat.json
+!docs/api/site-metrics.json
 .git
 data/*.db*
 data/keys.json

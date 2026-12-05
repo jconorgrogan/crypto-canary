@@ -17,6 +17,7 @@ COPY frontend/ frontend/
 COPY bundle_data/ bundle_data/
 # The Atom endpoint is generated from the latest validated heartbeat at runtime.
 COPY docs/api/live-heartbeat.json docs/api/live-heartbeat.json
+COPY docs/api/site-metrics.json docs/api/site-metrics.json
 RUN test -z "$(find bundle_data -name tier4_stealth_ladder.jsonl.gz -print -quit)"
 
 EXPOSE 8787
@@ -44,7 +45,7 @@ if os.getuid() == 0:
 port = os.getenv("PORT") or "8787"
 os.execv(sys.executable, [
     sys.executable, "-m", "uvicorn", "backend.app:app",
-    "--host", "0.0.0.0", "--port", port,
+    "--host", "0.0.0.0", "--port", port, "--no-access-log",
 ])
 PY
 CMD ["python", "/usr/local/bin/canary-start.py"]

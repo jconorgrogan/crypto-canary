@@ -58,6 +58,29 @@ const dateLabel = (value) => Number.isFinite(timestamp(value)) ? utc.format(time
 const signedJson = new WeakMap();
 const staticMode = window.__CANARY_STATIC__ === true;
 
+function safeReferrerHost() {
+  try {
+    const host = new URL(document.referrer).hostname.toLowerCase().replace(/^www\./, "");
+    if (["jconorgrogan.github.io", "crypto-canary.onrender.com", "127.0.0.1", "localhost"].includes(host)
+        || !/^[a-z0-9.-]{1,64}$/.test(host) || !host.includes(".")
+        || !/^[a-z]+$/.test(host.split(".").at(-1))
+        || host.split(".").some((label) => !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label) || label.length >= 26)) return "direct";
+    return host === "twitter.com" ? "x.com" : host;
+  } catch {
+    return "direct";
+  }
+}
+
+function trackMetric(eventName) {
+  fetch(staticMode ? "https://crypto-canary.onrender.com/api/metrics/hit" : "/api/metrics/hit", {
+    method: "POST", headers: { "Content-Type": "text/plain" }, keepalive: true,
+    credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
+    body: JSON.stringify({ event: eventName, site: staticMode ? "pages" : "render", referrer_host: safeReferrerHost() })
+  }).catch(() => {});
+}
+
+setTimeout(() => trackMetric("pageview"), 400);
+
 const NOTABLE_FIELDS = ["address", "tier", "subtier", "label", "script_type", "exposure_class", "balance_native", "status"];
 const staticRoutes = new Set(["status", "exposure", "control-index", "puzzles", "events", "oracle/pubkey"]);
 const staticFiles = new Map();
@@ -1477,13 +1500,19 @@ async function copyText(control, value, fallback) {
 }
 
 byId("copy-citation").addEventListener("click", (event) => {
+  trackMetric("citation_copy");
   copyText(event.currentTarget, snapshotCitation(state.exposure), "Copy this snapshot citation");
 });
 
-byId("tipjar-open").addEventListener("click", () => byId("tipjar-dialog").showModal());
+byId("tipjar-open").addEventListener("click", () => {
+  trackMetric("tipjar_open");
+  byId("tipjar-dialog").showModal();
+});
 for (const control of document.querySelectorAll("[data-copy-address]")) {
-  control.addEventListener("click", () =>
-    copyText(control, byId(control.dataset.copyAddress).textContent, "Copy this public receiving address"));
+  control.addEventListener("click", () => {
+    trackMetric("tipjar_copy");
+    copyText(control, byId(control.dataset.copyAddress).textContent, "Copy this public receiving address");
+  });
 }
 
 const historyDate = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
@@ -2863,6 +2892,7 @@ async function checkWalletAddress(address, live) {
     return;
   }
 
+  trackMetric("wallet_check");
   const operation = new AbortController();
   walletOperation = operation;
   walletStatus("Checking public address exposure…");
@@ -3002,6 +3032,7 @@ const viewTabs = Array.from(byId("view-tabs").querySelectorAll('[role="tab"]'));
 function switchTab(name, updateHistory = true) {
   const selected = viewTabs.find((tab) => tab.getAttribute("aria-controls") === name);
   if (!selected) return;
+  if (updateHistory && selected.getAttribute("aria-selected") !== "true") trackMetric("tab_" + name);
   for (const tab of viewTabs) {
     const active = tab === selected;
     byId(tab.getAttribute("aria-controls")).hidden = !active;

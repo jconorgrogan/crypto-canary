@@ -44,7 +44,7 @@ The dashboard starts with the public snapshots in `bundle_data/` and builds its 
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m uvicorn backend.app:app --host 127.0.0.1 --port 8787
+python -m uvicorn backend.app:app --host 127.0.0.1 --port 8787 --no-access-log
 ```
 
 Open [the dashboard](http://127.0.0.1:8787/). The first boot builds the index. Allow roughly 100 MB for SQLite and additional space when the index is rebuilt.

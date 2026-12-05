@@ -25,6 +25,7 @@ from backend.live_heartbeat import (
     load_public_watches, read_heartbeat, validate_atom_feed,
 )
 from backend.recent_pulse import RecentPulse
+from backend.metrics import CHECKPOINT_PATH, empty_checkpoint, validate_checkpoint
 from backend.registry_loader import PRIVATE_ARCHIVE, PRIVATE_NOTE, RegistryStore
 from backend.seed_events import build_seed_events
 from backend.verdict_engine import sign_event, verify_oracle_envelope
@@ -112,7 +113,7 @@ def public_summary(registry, exposure, db, keys, notable_count):
 def write_frontend(output, status, events):
     frontend = ROOT / "frontend"
     html = embed_heartbeat_seed((frontend / "index.html").read_text(encoding="utf-8"))
-    for name in ("styles.css", "app.js", "og-card.png", "favicon.svg"):
+    for name in ("styles.css", "app.js", "metrics.js", "og-card.png", "favicon.svg"):
         shutil.copyfile(frontend / name, output / name)
     for name in ("styles.css", "app.js"):
         html = html.replace(f"/static/{name}", versioned_asset_url(f"./{name}", output / name))
@@ -166,7 +167,15 @@ def write_frontend(output, status, events):
     html = html.replace('<dl id="confidence-rules-list"></dl>', f'<dl id="confidence-rules-list">{rules}</dl>')
     html = html.replace('id="rules-unavailable">Loading alert rules…', 'id="rules-unavailable" hidden>Alert rules unavailable.')
 
+    html = html.replace('href="/metrics"', 'href="./metrics.html"')
     (output / "index.html").write_text(html, encoding="utf-8")
+    metrics = (frontend / "metrics.html").read_text(encoding="utf-8")
+    for name in ("styles.css", "metrics.js"):
+        metrics = metrics.replace(f"/static/{name}", versioned_asset_url(f"./{name}", output / name))
+    metrics = metrics.replace('href="/static/favicon.svg"', 'href="./favicon.svg"').replace('href="/"', 'href="./"')
+    metrics = metrics.replace('<script src="./metrics.js', '<script>window.__CANARY_STATIC__ = true;</script>\n'
+                              '  <script src="./metrics.js')
+    (output / "metrics.html").write_text(metrics, encoding="utf-8")
     (output / ".nojekyll").touch()
 
 
@@ -229,6 +238,13 @@ def build():
                 routes[f"tiers/{name}"] = (WITHHELD if name == "4B" else registry.get_tier_records(name, limit=100))
         for route, payload in routes.items():
             write_json(api_dir / (route + ".json"), payload)
+        checkpoint = api_dir / CHECKPOINT_PATH.name
+        if CHECKPOINT_PATH.is_file():
+            existing_metrics = CHECKPOINT_PATH.read_bytes()
+            validate_checkpoint(json.loads(existing_metrics))
+            checkpoint.write_bytes(existing_metrics)
+        else:
+            write_json(checkpoint, empty_checkpoint())
         heartbeat = api_dir / HEARTBEAT_PATH.name
         if HEARTBEAT_PATH.is_file():
             existing = HEARTBEAT_PATH.read_bytes()

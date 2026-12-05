@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
+  <title>Crypto Canary · Site Stats</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="stylesheet" href="./styles.css?v=2f00d19a">
+  <script>window.__CANARY_STATIC__ = true;</script>
+  <script src="./metrics.js?v=6124746d" defer></script>
+</head>
+<body class="metrics-page">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <h1>CRYPTO CANARY <span class="muted">· Site Stats</span></h1>
+      <div class="header-right">
+        <a class="source-link" href="./">← Dashboard</a>
+        <button class="button" id="metrics-refresh" type="button">Refresh</button>
+      </div>
+    </div>
+  </header>
+  <main class="workspace metrics-workspace">
+    <section class="metrics-heading">
+      <div>
+        <span class="metrics-eyebrow">PUBLIC VISITOR ANALYTICS / UTC</span>
+        <h2>Site activity</h2>
+        <p class="muted">Cookieless · No IP storage · No checked addresses logged</p>
+      </div>
+      <div class="metrics-readout">
+        <span class="stream" id="metrics-status" role="status"><i></i><span>Loading metrics…</span></span>
+        <p class="mono muted" id="metrics-updated"></p>
+      </div>
+    </section>
+    <section class="metrics-kpis" aria-label="Key metrics">
+      <article class="metrics-card"><h3>Total Pageviews</h3><strong id="total-pageviews">–</strong><p>Across both sites</p></article>
+      <article class="metrics-card"><h3>Unique Visitors Today (est.)</h3><strong id="total-uniques">–</strong><p>Resets at UTC midnight</p></article>
+      <article class="metrics-card"><h3>Address Checks Run</h3><strong id="total-checks">–</strong><p>Counts only, no addresses</p></article>
+      <article class="metrics-card"><h3>Tip Jar Opens &amp; Copies</h3><strong id="total-tips">–</strong><p id="tips-detail">Anonymous interactions</p></article>
+    </section>
+    <section class="metrics-panel">
+      <div class="metrics-panel-head"><h2>Last 24h Hourly Traffic</h2><span class="muted">Pageviews · UTC</span></div>
+      <svg id="metrics-chart" viewBox="0 0 720 220" role="img" aria-label="Hourly pageviews for the past 24 hours"></svg>
+      <p id="chart-detail" class="metrics-caption muted">Waiting for traffic data.</p>
+    </section>
+    <div class="metrics-grid">
+      <section class="metrics-panel">
+        <div class="metrics-panel-head"><h2>Top Referrers</h2><span class="muted">Pageviews</span></div>
+        <table class="metrics-table"><thead><tr><th scope="col">Hostname</th><th scope="col">Share</th><th scope="col">Views</th></tr></thead><tbody id="metrics-referrers"></tbody></table>
+      </section>
+      <div class="metrics-side">
+        <section class="metrics-panel">
+          <div class="metrics-panel-head"><h2>Feature &amp; Tab Breakdown</h2><span class="muted">All time</span></div>
+          <table class="metrics-table"><thead><tr><th scope="col">Event</th><th scope="col">Count</th></tr></thead><tbody id="metrics-events"></tbody></table>
+        </section>
+        <section class="metrics-panel">
+          <div class="metrics-panel-head"><h2>Pages vs. Render</h2><span class="muted">Pageviews</span></div>
+          <table class="metrics-table"><thead><tr><th scope="col">Site</th><th scope="col">Share</th><th scope="col">Views</th></tr></thead><tbody id="metrics-sites"></tbody></table>
+        </section>
+      </div>
+    </div>
+    <footer class="metrics-method muted">
+      <p>No cookies, no third-party analytics trackers, no IP storage, and no checked wallet addresses are recorded by analytics.</p>
+      <p>Daily unique visitors use an in-memory salt rotated at UTC midnight. Estimates may overcount after restarts; traffic not checkpointed before a restart can be lost.</p>
+    </footer>
+  </main>
+</body>
+</html>

@@ -95,7 +95,16 @@ class PublicArtifactsTests(unittest.TestCase):
         for name in ("styles.css", "app.js"):
             version = hashlib.sha256((docs / name).read_bytes()).hexdigest()[:8]
             self.assertIn(f"./{name}?v={version}", html)
-        for name in ("favicon.svg", "og-card.png"):
+        metrics = (docs / "metrics.html").read_text()
+        for name in ("styles.css", "metrics.js"):
+            version = hashlib.sha256((docs / name).read_bytes()).hexdigest()[:8]
+            self.assertIn(f"./{name}?v={version}", metrics)
+        self.assertIn("window.__CANARY_STATIC__ = true", metrics)
+        self.assertIn('href="./metrics.html"', html)
+        from backend.metrics import validate_checkpoint
+        validate_checkpoint(json.loads((docs / "api/site-metrics.json").read_bytes()))
+        self.assertLess(sum(p.stat().st_size for p in docs.rglob("*") if p.is_file()), 3_000_000)
+        for name in ("favicon.svg", "og-card.png", "metrics.js"):
             self.assertEqual((docs / name).read_bytes(), (APP_ROOT / "frontend" / name).read_bytes())
         key = json.loads((docs / "api/oracle/pubkey.json").read_bytes())
         events = json.loads((docs / "api/events.json").read_bytes())
@@ -149,6 +158,11 @@ class BundleDeployTests(unittest.TestCase):
         for asset in ("styles.css", "app.js"):
             version = hashlib.sha256(self.get(f"/static/{asset}").content).hexdigest()[:8]
             self.assertIn(f"/static/{asset}?v={version}", page.text)
+        metrics = self.get("/metrics")
+        for asset in ("styles.css", "metrics.js"):
+            version = hashlib.sha256(self.get(f"/static/{asset}").content).hexdigest()[:8]
+            self.assertIn(f"/static/{asset}?v={version}", metrics.text)
+        self.assertIn('href="/metrics"', page.text)
         self.assertTrue(self.get("/api/health").json()["ok"])
         status = json.loads(self.get("/api/status").content, parse_float=Decimal)
         tiers = {tier["tier"]: tier for tier in status["tiers"]}

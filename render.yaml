@@ -5,11 +5,13 @@ services:
     plan: free
     healthCheckPath: /api/health
     buildFilter:
-      ignoredPaths: ["docs/api/live-heartbeat.json", "docs/feed.xml"]
+      ignoredPaths: ["docs/api/live-heartbeat.json", "docs/api/site-metrics.json", "docs/feed.xml"]
     envVars:
       - key: CANARY_DATA_DIR
         value: /data
       - key: CANARY_RECENT_PULSE_LIVE_APPROVED
+        value: "1"
+      - key: CANARY_METRICS_CHECKPOINT_LIVE
         value: "1"
       - key: FORWARDED_ALLOW_IPS
         value: "*"
