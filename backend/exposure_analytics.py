@@ -52,6 +52,14 @@ METHODOLOGY_REVISIONS = (
          summary="Recorded each address's first-reveal block across roughly 1.5B ever-revealed addresses, "
                  "including about 340M additional nested-SegWit addresses. Of 18.83 million funded "
                  "exposed addresses, 151,742 hold at least 1 BTC and were indexed from the Project Eleven snapshot."),
+    dict(version="Methodology clarification", date="2026-12-04",
+         title="Why unspent hash addresses and burn addresses are not Shor targets",
+         summary="P2PKH, P2WPKH, zero-nonce Ethereum EOAs, and hash-only burns such as 0x...dEaD "
+                 "or 1BitcoinEater... hold only a 160-bit address hash on-chain before a first spend. "
+                 "Without an exposed public key, Shor's algorithm alone cannot crack them. "
+                 "Ordinary key-controlled addresses reveal their public key when spent; burn addresses "
+                 "have no known private key for a first spend. Moving their native funds would require "
+                 "a break of both the hash and elliptic-curve cryptography, or a protocol bug."),
 )
 
 

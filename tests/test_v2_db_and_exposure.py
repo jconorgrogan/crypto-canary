@@ -331,9 +331,10 @@ class CanaryV2Tests(unittest.TestCase):
         notes = data["methodology_notes"]
         self.assertEqual([(note["version"], note["date"]) for note in notes],
                          [("v1.1", "2026-06-15"), ("v1.2", "2026-06-23"),
-                          ("2026-10-05 Rebuild", "2026-10-05"), ("Accounting Adjustment", "2026-11-30")])
+                          ("2026-10-05 Rebuild", "2026-10-05"),
+                          ("Methodology clarification", "2026-12-04"), ("Accounting Adjustment", "2026-11-30")])
         self.assertTrue(all(set(note) == {"version", "date", "title", "summary"} for note in notes))
-        for text, note in zip(("1.04 million", "wickedsmartbitcoin.com/quantum_exposure", "151,742", "7,222,124.85"), notes):
+        for text, note in zip(("1.04 million", "wickedsmartbitcoin.com/quantum_exposure", "151,742", "Shor", "7,222,124.85"), notes):
             self.assertIn(text, note["summary"])
         blocks = json.loads(self.settings.p11_metrics_path.read_bytes())["blocks"]
         history = data["history"]

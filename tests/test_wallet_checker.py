@@ -20,6 +20,8 @@ from backend.wallet_checker import INVALID_ADDRESS
 
 P2WPKH = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
 ETH_ADDRESS = "0xabcdef0123456789abcdef0123456789abcdef01"
+ETH_BURN = "0x000000000000000000000000000000000000dEaD"
+BTC_BURN = "1BitcoinEaterAddressDontSendf59kuE"
 BTC_PROVIDER = "mempool.space"
 ETH_PROVIDER = "ethereum.publicnode.com"
 
@@ -106,6 +108,53 @@ class WalletCheckerTests(unittest.TestCase):
              ("eth_getBalance", "eth_getTransactionCount", "eth_getCode")],
         )
         return result
+
+    def assert_burn(self, result, script_type, hash_name):
+        self.assert_assessment(result, "HASH_ONLY_BURN", "SAFE", False, script_type)
+        self.assertEqual(result["headline"], "Hash-only burn address · no public key on-chain")
+        self.assertIn(hash_name, result["why_summary"])
+        self.assertIn("Shor", result["why_summary"])
+        self.assertEqual(len(result["options"]), 1)
+        self.assertEqual(result["options"][0]["title"], "Why Crypto Canary watches this address")
+
+    def test_eth_burn_offline(self):
+        self.assert_burn(self.submit(ETH_BURN), None, "Keccak-256")
+        self.transport.assert_not_called()
+
+    def test_eth_burn_live_zero_nonce(self):
+        self.mock_provider(eth_result(10**18, 0))
+        result = self.submit(ETH_BURN, ETH_PROVIDER)
+        self.assert_burn(result, "EOA", "Keccak-256")
+        self.assertTrue(result["live_checked"])
+        self.assertIn("nonce 0", result["why_summary"])
+
+    def test_eth_burn_live_outgoing(self):
+        for balance in (10**18, 0):
+            with self.subTest(balance=balance):
+                self.mock_provider(eth_result(balance, 1))
+                result = self.submit(ETH_BURN, ETH_PROVIDER)
+                self.assert_assessment(result, "EXPOSED_REUSE", "HIGH", True, "EOA")
+
+    def test_eth_burn_live_contract(self):
+        self.mock_provider(eth_result(10**18, 0, "0x6000"))
+        self.assert_assessment(self.submit(ETH_BURN, ETH_PROVIDER),
+                               "CONTRACT_CHECK_SIGNERS", "INFO", False, "CONTRACT")
+
+    def test_btc_burn_offline_and_live(self):
+        self.assert_burn(self.submit(BTC_BURN), "P2PKH", "HASH160")
+        self.transport.assert_not_called()
+        self.mock_provider({"chain_stats": btc_stats(1, 0, 100), "mempool_stats": btc_stats()})
+        result = self.submit(BTC_BURN, BTC_PROVIDER)
+        self.assert_burn(result, "P2PKH", "HASH160")
+        self.assertTrue(result["live_checked"])
+        self.assertIn("0 spent outputs", result["why_summary"])
+
+    def test_btc_burn_live_outgoing(self):
+        for sent in (50, 100):
+            with self.subTest(sent=sent):
+                self.mock_provider({"chain_stats": btc_stats(1, 1, 100, sent), "mempool_stats": btc_stats()})
+                self.assert_assessment(self.submit(BTC_BURN, BTC_PROVIDER),
+                                       "EXPOSED_REUSE", "HIGH", True, "P2PKH")
 
     def test_btc_p2wpkh_safe(self):
         result = self.check_btc(btc_stats(1, 0, 100_000_000))

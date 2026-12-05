@@ -267,6 +267,7 @@
             <span class="wallet-trust">Search the registry for a public address or request balance and activity from a live provider.</span>
           </div>
           <div id="wallet-samples" class="wallet-samples" role="group" aria-label="Examples from the registry snapshot">
+            <button type="button" class="text-button" data-sample="eth-burn">Example: 0x...dEaD burn address</button>
             <button type="button" class="text-button" data-sample="eth-hidden">Example: ETH received (0 outgoing)</button>
             <button type="button" class="text-button" data-sample="btc-reused">Example: Reused Bitcoin address</button>
             <button type="button" class="text-button" data-sample="eth-reused">Example: Ethereum address with a published key</button>
@@ -307,8 +308,17 @@
             <tr><th scope="row">Bitcoin script hash (P2SH or P2WSH)</th><td>Spending script visible after a spend</td><td>The script determines which public keys, if any, are visible.</td></tr>
             <tr><th scope="row">Bitcoin Taproot (P2TR)</th><td>Output key visible when funded</td><td>A funded Taproot output includes its public key.</td></tr>
             <tr><th scope="row">Key-controlled Ethereum account</th><td>Public key can be recovered from an outgoing signature</td><td>Receiving funds alone does not publish a transaction signature from the account.</td></tr>
+            <tr><th scope="row">Hash-only burn address (0x...dEaD, 1BitcoinEater...)</th><td>No public key on-chain (cannot send)</td><td>Only a 160-bit hash (Keccak-256 on Ethereum, HASH160 on Bitcoin) is on-chain. Because it never makes a first transaction, no public key is revealed. Shor's algorithm alone cannot crack it.</td></tr>
           </tbody>
         </table></div>
+        <section class="burn-explainer" aria-labelledby="burn-explainer-title">
+          <h3 id="burn-explainer-title">Could a quantum computer crack 0x...dEaD or 1BitcoinEater?</h3>
+          <ol>
+            <li><strong>Not with Shor's algorithm alone.</strong> Shor's algorithm recovers a private key from an elliptic-curve public key (secp256k1). It requires a public key that is already visible on-chain (early Bitcoin P2PK, Taproot P2TR, reused Bitcoin addresses, or Ethereum accounts with at least one outgoing transaction).</li>
+            <li><strong>Burn addresses only publish a 160-bit hash.</strong> An Ethereum address is the last 20 bytes of Keccak-256(public key), and a Bitcoin P2PKH burn address is RIPEMD-160(SHA-256(public key)). Without a private key to sign a first transaction, the public key is never exposed.</li>
+            <li><strong>Why Crypto Canary still watches them.</strong> Moving native funds out of 0x...dEaD or 1BitcoinEater... would require breaking the hash function to find a matching public key and breaking ECC (even Grover's quantum search only cuts 2<sup>160</sup> work to roughly 2<sup>80</sup> sequential evaluations), or exploiting a protocol bug. Watching them separates an ECC-only break from a hash-preimage or consensus failure. On Ethereum, ERC-20 tokens with admin clawback functions can still be altered by their token contract without the burn address key; Crypto Canary tracks native ETH and account nonce.</li>
+          </ol>
+        </section>
       </section>
     </div>
 
@@ -358,7 +368,9 @@
         <div id="lookup-results" class="table-wrap" hidden></div>
 
         <div class="panel-head">
-          <h3>Watch groups</h3>
+          <div><h3>Watch groups</h3>
+            <p class="subtitle">Exposed-key groups (P2PK, Taproot, reused Bitcoin, outgoing Ethereum) watch for elliptic-curve breaks (Shor's algorithm). Hash-only burn groups (0B and ETH-0 burns like 0x...dEaD) never reveal a public key and watch for hash-preimage or protocol failures.</p>
+          </div>
           <div class="registry-tools">
             <div id="filters" class="filters" role="group" aria-label="Filter watch groups">
               <button type="button" data-filter="all" aria-pressed="true">All</button>

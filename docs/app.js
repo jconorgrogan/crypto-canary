@@ -683,7 +683,7 @@ async function inspectProof(event) {
 const tierLabels = {
   "0": "Burns and possible burns",
   "0A": "Invalid spending scripts",
-  "0B": "Constructed burn addresses",
+  "0B": "Hash-only burn addresses (no public key on-chain)",
   "0C": "Published burn candidates",
   "1": "Reported losses and thefts",
   "1A": "Reported losses with visible keys",
@@ -708,7 +708,7 @@ const tierLabels = {
   "6C": "Proposed fork-related watch group",
   "7": "Other Bitcoin addresses with visible keys",
   "7A": "Exposed addresses holding at least 1 BTC",
-  "ETH-0": "Ethereum burns, frozen contracts, and mistaken transfers",
+  "ETH-0": "Ethereum hash-only burns (0x...dEaD, 0x0000...), frozen contracts, and mistaken transfers",
   "ETH-1": "Reported Ethereum key losses",
   "ETH-2": "Ethereum incident-linked accounts with published keys",
   "ETH-2A": "Ethereum incident-linked accounts with published keys",
@@ -716,7 +716,7 @@ const tierLabels = {
 };
 
 const watchReasons = {
-  PROVEN_IMPOSSIBLE: "Burn construction or reported burn",
+  PROVEN_IMPOSSIBLE: "Hash-only burn (requires hash + ECC break, not Shor alone)",
   DOCUMENTED_LOSS: "Public loss records",
   CANONICAL_ATTRIBUTION: "Historical records",
   HEURISTIC_ATTRIBUTION: "Estimated mining attribution",
@@ -2704,6 +2704,7 @@ async function updatePush(enabled) {
 
 const walletVerdicts = new Map([
   ["SAFE_AT_REST", ""],
+  ["HASH_ONLY_BURN", ""],
   ["EXPOSED_REUSE", "watch"],
   ["EXPOSED_INDEXED", "watch"],
   ["EXPOSED_STRUCTURAL", "watch"],
@@ -2713,6 +2714,7 @@ const walletVerdicts = new Map([
 ]);
 const scriptHash = (scriptType) => scriptType === "P2SH" || scriptType === "P2WSH";
 const walletSamples = new Map([
+  ["eth-burn", "0x000000000000000000000000000000000000dEaD"],
   ["eth-hidden", "0x2B6eD29A95753C3Ad948348e3e7b1A251080Ffb9"],
   ["btc-reused", "34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo"],
   ["eth-reused", "0xB3764761E297D6f121e79C32A65829Cd1dDb4D32"]
@@ -2761,6 +2763,7 @@ function resetWalletCheck(clearAddress = false) {
 function walletHeadline(result) {
   const eth = result.chain === "ETH";
   switch (result.safety_status) {
+    case "HASH_ONLY_BURN": return "Hash-only burn address · no public key on-chain";
     case "SAFE_AT_REST": return eth ? "No outgoing transactions recorded" : "No previous spend found at this address";
     case "EXPOSED_REUSE": return eth ? "Public key revealed in a previous send" : scriptHash(result.script_type)
       ? "Previous spend found" : "Public key revealed in a previous spend";
@@ -2778,6 +2781,7 @@ function walletHeadline(result) {
 }
 
 function walletEvidence(result) {
+  if (result.safety_status === "HASH_ONLY_BURN") return result.why_summary;
   if (result.registry_unavailable && !result.live_checked) return "Registry unavailable. Only the address format was checked.";
   if (result.safety_status === "EXPOSED_INDEXED" && result.live_checked && (result.nonce ?? result.outgoing_count) === 0) {
     return "The registry records key exposure. The provider reports no outgoing activity.";
@@ -2799,7 +2803,7 @@ function renderWalletCheck(result, address) {
   const chain = result.chain;
   const balance = chain === "BTC" ? result.balance_btc : result.balance_eth_exact ?? result.balance_eth;
   const displayBalance = balance == null ? null : balance + " " + chain;
-  const keyStatus = result.is_contract ? "Signer exposure unchecked" : result.pubkey_exposed === true
+  const keyStatus = result.safety_status === "HASH_ONLY_BURN" ? "No public key on-chain" : result.is_contract ? "Signer exposure unchecked" : result.pubkey_exposed === true
     ? "Exposure recorded" : result.pubkey_exposed === false ? "No exposure found in this check" : "Unchecked";
   const registrySource = result.live_source === "local_index_only";
   const localOnly = registrySource && result.live_lookup_requires_approval;
@@ -2828,6 +2832,11 @@ function renderWalletCheck(result, address) {
   const summary = append(el("section"), el("h3", "", "Summary"), telemetry);
   const evidence = walletEvidence(result);
   if (evidence) summary.append(el("p", "wallet-status", evidence));
+  if (result.safety_status === "HASH_ONLY_BURN") {
+    for (const option of result.options ?? []) {
+      summary.append(append(el("div", "burn-watch-note"), el("h3", "", option.title), el("p", "", option.detail)));
+    }
+  }
   const container = byId("wallet-result");
   container.replaceChildren(header, append(el("div", "wallet-diagnostics"), summary));
   const notices = byId("wallet-notices");
@@ -2889,6 +2898,22 @@ async function staticEthWallet(address, signal) {
     safety_status: status, pubkey_exposed: !contract && txCount > 0n };
 }
 
+function hashOnlyBurnAssessment(chain, liveChecked) {
+  const eth = chain === "ETH";
+  const why = eth
+    ? "Ethereum addresses are 160-bit Keccak-256 hashes of public keys. Because a burn address has no known private key and cannot make a first transaction, its public key is never revealed on-chain. Shor's algorithm alone cannot crack it; spending native ETH requires breaking Keccak-256 to find a matching public key and breaking ECC, or a protocol bug."
+    : "Bitcoin P2PKH burn addresses are 160-bit HASH160 hashes (RIPEMD-160 of SHA-256) of public keys. Because a burn address cannot make a first spend, its public key is never revealed on-chain. Shor's algorithm alone cannot crack it; spending requires breaking the hash to find a matching public key and breaking ECC, or a protocol bug.";
+  return {
+    safety_status: "HASH_ONLY_BURN", risk_level: "SAFE", pubkey_exposed: false,
+    headline: "Hash-only burn address · no public key on-chain",
+    why_summary: why + (liveChecked ? eth ? " Live provider reports nonce 0." : " Live provider reports 0 spent outputs." : ""),
+    options: [{
+      title: "Why Crypto Canary watches this address",
+      detail: "Watched as a hash-preimage and protocol-bug control. An ECC-only quantum break would hit exposed-key canaries first while hash-only burns stay frozen."
+    }]
+  };
+}
+
 async function staticWalletCheck(address, shape, live, signal) {
   const { chain, script_type: scriptType } = shape;
   const normalize = (value) => chain === "ETH" || /^bc1/i.test(value) ? value.toLowerCase() : value;
@@ -2896,12 +2921,14 @@ async function staticWalletCheck(address, shape, live, signal) {
   const rows = await staticNotableIndex().catch(() => null);
   const match = rows?.find((item) => item.chain === chain && normalize(item.address) === normalized);
   const exposed = match?.exposure_class?.startsWith("EXPOSED") ?? false;
+  const burn = match?.exposure_class === "BURN" || match?.subtier === "0B";
   const local = {
-    chain, script_type: scriptType ?? match?.script_type, ...(match ? { canary_match: match } : {}),
+    chain, script_type: burn ? scriptType ?? null : scriptType ?? match?.script_type, ...(match ? { canary_match: match } : {}),
     safety_status: exposed ? "EXPOSED_INDEXED" : scriptType === "P2TR" ? "EXPOSED_STRUCTURAL" : "UNKNOWN_OFFLINE",
     pubkey_exposed: exposed ? true : null, registry_unavailable: rows === null,
     live_checked: false, live_source: "local_index_only", live_lookup_requires_approval: !live
   };
+  if (burn) Object.assign(local, hashOnlyBurnAssessment(chain, false));
   if (!live || signal.aborted) return local;
   try {
     const details = chain === "BTC" ? await staticBtcWallet(normalized, scriptType, signal) : await staticEthWallet(normalized, signal);
@@ -2910,6 +2937,24 @@ async function staticWalletCheck(address, shape, live, signal) {
       details.pubkey_exposed = true;
       if (scriptType === "P2TR") details.why_summary = "The provider reports no funding. The registry records key exposure.";
       else details.safety_status = "EXPOSED_INDEXED";
+    }
+    if (burn) {
+      const outgoing = chain === "ETH" ? details.nonce : details.outgoing_count;
+      // Clear the offline burn verdict before applying live evidence.
+      const { headline, why_summary, risk_level, options, ...base } = local;
+      if (!details.is_contract && outgoing === 0) Object.assign(details, hashOnlyBurnAssessment(chain, true));
+      else if (!details.is_contract && outgoing > 0) {
+        Object.assign(details, {
+          safety_status: "EXPOSED_REUSE", risk_level: "HIGH", pubkey_exposed: true,
+          why_summary: chain === "ETH"
+            ? "A signed outgoing transaction from a key-controlled account can reveal its public key."
+            : `The provider reports ${outgoing} spent outputs. A previous spend revealed the public key.`
+        });
+      } else if (details.is_contract) {
+        details.why_summary = "The provider found code at this address. Signer exposure is unchecked.";
+        details.risk_level = "INFO";
+      }
+      return { ...base, ...details, live_checked: true, live_source: walletProvider(chain) + " (direct)" };
     }
     return { ...local, ...details, live_checked: true, live_source: walletProvider(chain) + " (direct)" };
   } catch {

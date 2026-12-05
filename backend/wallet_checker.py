@@ -195,10 +195,38 @@ def _offline_assessment(script_type, canary_match, live_approved):
     return Assessment("UNKNOWN_OFFLINE", "INFO", None, "Address format recognized", why)
 
 
+def _burn_assessment(chain, live_checked):
+    if chain == "ETH":
+        why = (
+            "Ethereum addresses are 160-bit Keccak-256 hashes of public keys. "
+            "Because a burn address has no known private key and cannot make a first transaction, "
+            "its public key is never revealed on-chain. Shor's algorithm alone cannot crack it; "
+            "spending native ETH requires breaking Keccak-256 to find a matching public key "
+            "and breaking ECC, or a protocol bug."
+        )
+        if live_checked:
+            why += " Live provider reports nonce 0."
+    else:
+        why = (
+            "Bitcoin P2PKH burn addresses are 160-bit HASH160 hashes (RIPEMD-160 of SHA-256) of public keys. "
+            "Because a burn address cannot make a first spend, its public key is never revealed on-chain. "
+            "Shor's algorithm alone cannot crack it; spending requires breaking the hash to find a "
+            "matching public key and breaking ECC, or a protocol bug."
+        )
+        if live_checked:
+            why += " Live provider reports 0 spent outputs."
+    return Assessment("HASH_ONLY_BURN", "SAFE", False,
+                      "Hash-only burn address · no public key on-chain", why)
+
+
 def _options(chain, assessment):
     status = assessment.safety_status
     review = dict(title="Check activity in your wallet",
                   detail="Use your own wallet or node to review the balance and outgoing activity.")
+    if status == "HASH_ONLY_BURN":
+        return [dict(title="Why Crypto Canary watches this address",
+                     detail="Watched as a hash-preimage and protocol-bug control. "
+                            "An ECC-only quantum break would hit exposed-key canaries first while hash-only burns stay frozen.")]
     if status == "CONTRACT_CHECK_SIGNERS":
         return [dict(title="Review signer addresses",
                      detail="Use the contract's documentation to identify its signers and threshold.")]
@@ -244,6 +272,15 @@ async def check_wallet(index, address, chain, script_type, approve_live_lookup):
             )
     if not live_checked:
         assessment = _offline_assessment(script_type, canary_match, approved)
+    if canary_match and (canary_match["exposure_class"] == "BURN" or canary_match["subtier"] == "0B"):
+        if not details.get("is_contract"):
+            outgoing = details.get("nonce" if chain == "ETH" else "outgoing_count", 0)
+            if not live_checked or outgoing == 0:
+                assessment = _burn_assessment(chain, live_checked)
+            else:
+                headline = ("Public key revealed in a previous send" if chain == "ETH"
+                            else "Public key revealed in a previous spend")
+                assessment = Assessment("EXPOSED_REUSE", "HIGH", True, headline, assessment.why_summary)
     result = {
         "chain": chain, **details,
         "safety_status": assessment.safety_status, "risk_level": assessment.risk_level,

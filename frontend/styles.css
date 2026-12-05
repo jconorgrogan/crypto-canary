@@ -522,6 +522,12 @@ dialog::backdrop { background: var(--backdrop); }
 .wallet-reference small { display: block; color: var(--muted); font: 11px/1.6 var(--font-mono); }
 .wallet-reference tbody td, .wallet-reference tbody th { padding-block: 13px; }
 .wallet-reference .badge { margin-block: 2px; }
+.burn-explainer { border-top: 1px solid var(--line); padding: 16px var(--panel-x); overflow-wrap: anywhere; }
+.burn-explainer h3 { margin-bottom: 10px; font-size: 16px; line-height: 1.4; }
+.burn-explainer ol { margin: 0; padding-left: 20px; max-width: 95ch; color: var(--ink-secondary); font-size: 13px; line-height: 1.6; }
+.burn-explainer li + li { margin-top: 8px; }
+.burn-watch-note { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.burn-watch-note p { font-size: 13px; color: var(--ink-secondary); }
 .index-count { color: var(--ink-secondary); font-size: 12px; }
 .feed-table td:nth-child(2), .lookup-table td:nth-child(3) { white-space: nowrap; }
 #verdicts-section .panel-head { flex-wrap: wrap; }
