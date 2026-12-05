@@ -219,3 +219,47 @@ test("static status is live on clean block fallback and snapshot when both live 
   assert.equal(get("stream-status").dataset.state, "snapshot");
   assert.equal(get("stream-status").lastElementChild.textContent, "Pages snapshot");
 });
+
+test("closed SSE reconnects with capped backoff, resets on open, and catches up", async () => {
+  const { context, run } = client(false);
+  const timers = new Map();
+  let nextTimer = 0;
+  context.setTimeout = (callback, delay) => {
+    timers.set(++nextTimer, { callback, delay });
+    return nextTimer;
+  };
+  context.clearTimeout = (id) => timers.delete(id);
+  class EventSource {
+    static CLOSED = 2;
+    constructor() { this.readyState = 0; }
+    addEventListener() {}
+    close() { this.readyState = 2; }
+  }
+  context.EventSource = context.window.EventSource = EventSource;
+  run("let eventsRefreshed = 0, activityRefreshed = 0; loadEvents = async () => eventsRefreshed++; refreshLiveActivity = async () => activityRefreshed++; connectStream();");
+  let stream = run("state.stream");
+  stream.onerror();
+  assert.equal(timers.size, 0);
+  for (const delay of [2000, 4000, 8000, 15000, 30000, 30000]) {
+    stream.readyState = EventSource.CLOSED;
+    stream.onerror();
+    stream.onerror();
+    assert.equal(timers.size, 1);
+    const [id, timer] = [...timers.entries()][0];
+    assert.equal(timer.delay, delay);
+    timers.delete(id);
+    timer.callback();
+    assert.notEqual(run("state.stream"), stream);
+    stream = run("state.stream");
+  }
+  stream.onopen();
+  assert.equal(run("eventsRefreshed"), 1);
+  assert.equal(run("activityRefreshed"), 1);
+  stream.readyState = EventSource.CLOSED;
+  stream.onerror();
+  assert.equal([...timers.values()][0].delay, 2000);
+  run("connectStream()");
+  assert.equal(timers.size, 0);
+  stream.onerror();
+  assert.equal(timers.size, 0);
+});

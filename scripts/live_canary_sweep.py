@@ -34,6 +34,8 @@ SCAN_LIMIT = 18
 PRICES_URL = "https://api.coinbase.com/v2/prices/BTC-USD/spot"
 BTC_BATCH_SIZE = 45
 ETH_RPC = "https://ethereum.publicnode.com"
+ETH_RPC_PROVIDERS = (ETH_RPC, "https://ethereum-rpc.publicnode.com",
+                     "https://eth.drpc.org", "https://eth.meowrpc.com")
 ETHERSCAN = "https://etherscan.io"
 HASH = re.compile(r"[0-9a-f]{64}")
 BTC_STATS = ("balance_sats", "total_received_sats", "total_sent_sats", "n_tx")
@@ -100,6 +102,25 @@ class PublicChainClient:
                 await asyncio.sleep(delay)
         raise last_error or RuntimeError("Chain provider request failed after retries")
 
+    async def tip_height(self):
+        for url, plain in (
+            (MEMPOOL + "/api/blocks/tip/height", True),
+            (BLOCKSTREAM + "/blocks/tip/height", True),
+            ("https://blockchain.info/latestblock", False),
+        ):
+            try:
+                async with self.session.request(
+                    "GET", url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=4),
+                ) as response:
+                    if response.status != 200:
+                        continue
+                    if plain:
+                        return count(int((await response.text()).strip()))
+                    return count((await response.json())["height"])
+            except FETCH_ERRORS:
+                continue
+        raise ValueError("Bitcoin tip unavailable")
+
     async def btc_usd(self):
         try:
             data = await asyncio.wait_for(self.request("GET", PRICES_URL), timeout=6)
@@ -119,23 +140,27 @@ class PublicChainClient:
             pass
         return None
 
-    async def blocks(self):
+    async def blocks(self, *, end_height=None):
         for url in (BLOCKS_URL, BLOCKSTREAM + "/blocks"):
             try:
-                return await asyncio.wait_for(self._blocks(url), timeout=12)
+                return await asyncio.wait_for(self._blocks(url if end_height is None else f"{url}/{end_height}",
+                                                          end_height=end_height), timeout=12)
             except FETCH_ERRORS:
                 continue
         raise ValueError("Bitcoin block window unavailable")
 
-    async def _blocks(self, url):
+    async def _blocks(self, url, *, end_height=None):
         rows = await self.request("GET", url)
         if not rows:
             raise ValueError("Empty Bitcoin block window")
         by_height = {count(row["height"]): row for row in rows}
         if len(by_height) < SCAN_LIMIT:
-            more = await self.request("GET", f"{url}/{min(by_height) - 1}")
+            base = url if end_height is None else url.rsplit("/", 1)[0]
+            more = await self.request("GET", f"{base}/{min(by_height) - 1}")
             by_height.update({count(row["height"]): row for row in more})
         tip = max(by_height)
+        if end_height is not None and tip != end_height:
+            raise ValueError("Unexpected historical block window")
         blocks = []
         for height in range(tip - SCAN_LIMIT + 1, tip + 1):
             row = by_height[height]
@@ -172,14 +197,19 @@ class PublicChainClient:
         for address in addresses:
             for method in ("eth_getTransactionCount", "eth_getBalance"):
                 calls.append(dict(jsonrpc="2.0", id=len(calls), method=method, params=[address, "latest"]))
-        rows = await self.request("POST", ETH_RPC, json=calls)
-        results = {row["id"]: quantity(row["result"]) for row in rows}
-        if len(rows) != len(calls) or results.keys() != set(range(len(calls))):
-            raise ValueError("Incomplete Ethereum RPC batch")
-        return results[0], {
-            address: dict(nonce=results[index], balance_wei=results[index + 1])
-            for index, address in zip(range(1, len(calls), 2), addresses)
-        }
+        for provider in ETH_RPC_PROVIDERS:
+            try:
+                rows = await self.request("POST", provider, json=calls)
+                results = {row["id"]: quantity(row["result"]) for row in rows}
+                if len(rows) != len(calls) or results.keys() != set(range(len(calls))):
+                    raise ValueError("Incomplete Ethereum RPC batch")
+                return results[0], {
+                    address: dict(nonce=results[index], balance_wei=results[index + 1])
+                    for index, address in zip(range(1, len(calls), 2), addresses)
+                }
+            except FETCH_ERRORS:
+                continue
+        raise ValueError("Ethereum RPC providers unavailable")
 
     async def outgoing(self, watch, *, confirmed_only=False, after_height=None, pending_ids=()):
         url = f"{BLOCKSTREAM}/address/{watch['address']}/txs"
@@ -290,14 +320,15 @@ def rolling_moves(previous, now):
     ]
 
 
-def make_heartbeat(previous, blocks, eth_tip, stats, baseline_at, moves, verified, now):
+def make_heartbeat(previous, blocks, eth_tip, stats, baseline_at, moves, verified, now, *, btc_ok=True, eth_ok=True):
     checked_at = iso(now)
     hour = now.replace(minute=0, second=0, microsecond=0)
     for_bucket = sum(datetime.fromisoformat(move["observed_at_utc"]) >= hour for move in moves)
     sweep = dict(
         hour_utc=iso(hour), checked_at_utc=checked_at, btc_tip=blocks[-1]["height"], eth_tip=eth_tip,
-        watches_total=len(stats), watches_checked=len(stats), btc_checked=WATCH_TOTALS["BTC"],
-        eth_checked=WATCH_TOTALS["ETH"], new_activations=for_bucket,
+        watches_total=len(stats), watches_checked=sum(WATCH_TOTALS[c] for c, ok in (("BTC", btc_ok), ("ETH", eth_ok)) if ok),
+        btc_checked=WATCH_TOTALS["BTC"] if btc_ok else 0,
+        eth_checked=WATCH_TOTALS["ETH"] if eth_ok else 0, new_activations=for_bucket,
     )
     return dict(
         previous, source="live_sweep", generated_utc=checked_at, baseline_at_utc=baseline_at,
@@ -446,7 +477,12 @@ async def refresh_blocks(client, previous, full_watches, *, now=None, nonce_cach
         state["recent_wakeups"] = [wake for wake in state["recent_wakeups"] if wake["block_height"] <= cursor]
     state["activated_moves"] = rolling_moves(previous["activated_moves"], now)
     state["new_activations_24h"] = len(state["activated_moves"])
-    selected = [block for block in blocks if cursor is None or block["height"] > cursor][-SCAN_LIMIT:]
+    scan_window = blocks
+    if cursor is not None and cursor + 1 < blocks[0]["height"]:
+        # A long outage can move a gap outside the latest provider window.
+        # Catch up from the cursor in bounded windows without skipping heights.
+        scan_window = await client.blocks(end_height=min(cursor + SCAN_LIMIT, blocks[-1]["height"]))
+    selected = [block for block in scan_window if cursor is None or block["height"] > cursor][:SCAN_LIMIT]
     known = {wake["id"] for wake in previous["recent_wakeups"]}
     gap = False
     # The daemon publishes incremental progress; the scheduled sweep uses the same batches.
@@ -483,10 +519,31 @@ async def sweep_addresses(client, bundle_dir, watches, previous, *, init_baselin
         baseline = json.loads((Path(bundle_dir) / "live_watch_baseline.json").read_bytes())
         if baseline["watches"].keys() != {watch["address"] for watch in watches}:
             raise ValueError("Baseline does not match the public watch allowlist")
-    (eth_tip, eth_stats), btc_stats = await asyncio.gather(
-        client.ethereum(eth), client.btc_addresses([watch["address"] for watch in btc]))
+    eth_result, btc_stats = await asyncio.gather(
+        client.ethereum(eth), client.btc_addresses([watch["address"] for watch in btc]),
+        return_exceptions=True)
+    for result in (eth_result, btc_stats):
+        if isinstance(result, BaseException) and not isinstance(result, Exception):
+            raise result
+    eth_ok = not isinstance(eth_result, Exception)
+    btc_ok = not isinstance(btc_stats, Exception)
+    if not eth_ok or not btc_ok:
+        if init_baseline or not previous.get("watch_state") or not (eth_ok or btc_ok):
+            raise eth_result if not eth_ok else btc_stats
+    prior = previous.get("watch_state", {})
+    if eth_ok:
+        eth_tip, eth_stats = eth_result
+    else:
+        print("Warning: Ethereum address sweep unavailable; retaining previous counters.")
+        eth_tip = previous["eth_tip_block"]
+        eth_stats = {address: prior[address] for address in eth}
+    if not btc_ok:
+        print("Warning: Bitcoin address sweep unavailable; retaining previous counters.")
+        btc_stats = {watch["address"]: prior[watch["address"]] for watch in btc}
     stats = btc_stats | eth_stats
-    latest = observations(watches, stats)
+    # Preserve legacy counters for a degraded chain without inventing new fields.
+    checked = [watch for watch in watches if (btc_ok if watch["chain"] == "BTC" else eth_ok)]
+    latest = dict(prior, **observations(checked, stats))
     blocks = previous["blocks"]
     if init_baseline:
         baseline = dict(baseline_at_utc=iso(now), btc_tip_height=blocks[-1]["height"],
@@ -495,15 +552,16 @@ async def sweep_addresses(client, bundle_dir, watches, previous, *, init_baselin
     else:
         same_baseline = previous["baseline_at_utc"] == baseline["baseline_at_utc"]
         # The scan cursor is independent of the last address sweep tip.
-        prior_tip = previous["hourly"][-1]["btc_tip"] if same_baseline and previous["hourly"] else baseline["btc_tip_height"]
+        prior_tip = next((entry["btc_tip"] for entry in reversed(previous["hourly"])
+                          if entry["btc_checked"]), baseline["btc_tip_height"]) if same_baseline else baseline["btc_tip_height"]
         moves = await detect_moves(
-            client, watches, previous.get("watch_state", baseline["watches"]) if same_baseline else baseline["watches"],
+            client, checked, previous.get("watch_state", baseline["watches"]) if same_baseline else baseline["watches"],
             latest, rolling_moves(previous["activated_moves"], now) if same_baseline else [],
             prior_tip, eth_tip, now,
         )
         verified = previous["recent_verified_moves"] if same_baseline else []
     return make_heartbeat(previous, blocks, eth_tip, latest, baseline["baseline_at_utc"],
-                          moves, verified, now), baseline
+                          moves, verified, now, btc_ok=btc_ok, eth_ok=eth_ok), baseline
 
 
 async def run_sweep(bundle_dir=ROOT / "bundle_data", heartbeat_path=HEARTBEAT_PATH, *, init_baseline=False, now=None, feed_path=None):

@@ -83,8 +83,11 @@ class APIIntegrationTests(unittest.TestCase):
         self.client = self.enterContext(TestClient(self.app))
 
     def test_public_routes_and_seeded_events(self):
-        self.assertEqual(self.client.get("/api/health").json(),
-                         {"ok": True, "access_mode": "free_public", "tip_height": 978792})
+        health = self.client.get("/api/health").json()
+        self.assertTrue(health["ok"])
+        self.assertEqual(health["access_mode"], "free_public")
+        self.assertEqual(health["registry_tip_height"], 978792)
+        self.assertEqual(health["tip_height"], max(978792, health["btc_tip_height"]))
         status = self.client.get("/api/status").json()
         self.assertEqual(status["access_mode"], "free_public")
         self.assertEqual(status["push_subscribers_count"], 0)

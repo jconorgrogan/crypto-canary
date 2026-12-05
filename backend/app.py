@@ -446,10 +446,15 @@ def create_app(settings=None):
                             headers={"Service-Worker-Allowed": "/"})
 
     @application.get("/api/health")
-    def health(request: Request):
+    async def health(request: Request, response: Response):
         state = request.app.state
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Cache-Control"] = "no-store"
+        registry_tip = state.registry.get_summary()["tip_height"]
+        telemetry = state.live_heartbeat.health_status()
         return {"ok": True, "access_mode": ACCESS_MODE,
-                "tip_height": state.registry.get_summary()["tip_height"]}
+                "tip_height": max(registry_tip, telemetry["btc_tip_height"]),
+                "registry_tip_height": registry_tip, **telemetry}
 
     @application.get("/api/status")
     def status(request: Request, response: Response):

@@ -2763,7 +2763,15 @@ function announceTest(message) {
   toast("A dashboard test event was broadcast", typeof message === "string" ? message : "Test notification");
 }
 
+const streamRetryDelays = [2000, 4000, 8000, 15000, 30000];
+let streamRetryIndex = 0;
+let streamRetryTimer = null;
+
 function connectStream() {
+  if (streamRetryTimer !== null) {
+    clearTimeout(streamRetryTimer);
+    streamRetryTimer = null;
+  }
   if (staticMode) {
     connection("Pages snapshot", "snapshot");
     return;
@@ -2778,12 +2786,27 @@ function connectStream() {
   state.stream = stream;
   stream.onopen = () => {
     if (state.stream !== stream) return;
+    streamRetryIndex = 0;
+    if (streamRetryTimer !== null) {
+      clearTimeout(streamRetryTimer);
+      streamRetryTimer = null;
+    }
     connection("Event feed connected", "live");
     loadEvents().catch(() => {});
+    refreshLiveActivity().catch(() => {});
   };
   stream.onerror = () => {
     if (state.stream !== stream) return;
-    connection(stream.readyState === EventSource.CLOSED ? "Event feed offline" : "Reconnecting event feed", stream.readyState === EventSource.CLOSED ? "offline" : "pending");
+    const closed = stream.readyState === EventSource.CLOSED;
+    connection(closed ? "Event feed offline" : "Reconnecting event feed", closed ? "offline" : "pending");
+    if (closed && streamRetryTimer === null) {
+      const delay = streamRetryDelays[streamRetryIndex];
+      streamRetryIndex = Math.min(streamRetryIndex + 1, streamRetryDelays.length - 1);
+      streamRetryTimer = setTimeout(() => {
+        streamRetryTimer = null;
+        if (state.stream === stream) connectStream();
+      }, delay);
+    }
   };
   function read(frame) {
     if (state.stream !== stream) return null;

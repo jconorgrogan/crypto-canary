@@ -5,6 +5,8 @@ import copy
 import gzip
 import json
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -20,7 +22,7 @@ from backend.live_heartbeat import (
 )
 from backend.verdict_engine import _classify
 from backend.wakeup_scanner import (
-    PUBLIC_BTC_SCAN_FILES, classify_output_script, classify_wakeup, extract_block_wakeups,
+    PublicWatch, PUBLIC_BTC_SCAN_FILES, classify_output_script, classify_wakeup, extract_block_wakeups,
     fetch_origin_nonce_lsb, fetch_rawblock, fetch_tx_witness_info, load_full_public_btc_watches,
     scan_new_blocks,
 )
@@ -62,8 +64,9 @@ class ScannerTests(unittest.TestCase):
         self.assertIs(self.watches, load_full_public_btc_watches(BUNDLE_DATA / "."))
         for address, tier in ((PATOSHI, "3B"), (VAULT, "6A"), (BURN, "0B")):
             self.assertEqual(self.watches[address]["tier"], tier)
-        self.assertFalse(re.search(r"\b4B\b|tier4_stealth_ladder", json.dumps(self.watches), re.I))
-        self.assertNotIn(chr(0x2014), json.dumps(self.watches, ensure_ascii=False))
+        serialized = json.dumps({address: dict(watch) for address, watch in self.watches.items()}, ensure_ascii=False)
+        self.assertFalse(re.search(r"\b4B\b|tier4_stealth_ladder", serialized, re.I))
+        self.assertNotIn(chr(0x2014), serialized)
         # A separate temporary allowlisted fixture proves private rows are rejected,
         # even if they were accidentally placed in a public file.
         with tempfile.TemporaryDirectory() as directory:
@@ -80,6 +83,34 @@ class ScannerTests(unittest.TestCase):
             invalid = dict(tier=4, subtier="4B", address_or_locator=PATOSHI)
             (registry / "tier4_dormant_whales.json").write_text(json.dumps({"records": [rogue, invalid]}))
             self.assertEqual(load_full_public_btc_watches(root), {})
+
+    def test_public_watch_mapping_and_fresh_process_memory(self):
+        watch = self.watches[PATOSHI]
+        self.assertIsInstance(watch, PublicWatch)
+        self.assertFalse(hasattr(watch, "__dict__"))
+        self.assertEqual(dict(watch), dict(watch.items()))
+        self.assertEqual(list(watch.keys()), list(watch))
+        self.assertEqual(list(watch.values()), [watch[key] for key in watch])
+        self.assertEqual(watch.get("tier"), "3B")
+        self.assertEqual(watch.get("unknown", 42), 42)
+        with self.assertRaises(KeyError):
+            watch["unknown"]
+        with self.assertRaises(AttributeError):
+            watch.label = "modified"
+        for field in ("tier", "major_tier", "label"):
+            self.assertIs(watch[field], sys.intern(watch[field]))
+        self.assertTrue(all(row["tier"] != "4B" for row in self.watches.values()))
+        script = """
+import resource, sys
+from backend.config import BUNDLE_DATA
+from backend.wakeup_scanner import load_full_public_btc_watches
+watches = load_full_public_btc_watches(BUNDLE_DATA)
+assert len(watches) == 43053
+rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+print(rss if sys.platform == 'darwin' else rss * 1024)
+"""
+        rss = int(subprocess.check_output([sys.executable, "-c", script], cwd=BUNDLE_DATA.parent))
+        self.assertLess(rss, 100_000_000)
 
     def test_script_types(self):
         for address, expected in [(DEST, "P2WSH"), ("bc1q" + "q" * 38, "P2WPKH"),
@@ -173,6 +204,18 @@ class ScannerTests(unittest.TestCase):
                     self.assertEqual(response.headers["Cache-Control"], "no-store")
                     self.assertNotIn(chr(0x2014), response.text)
                     self.assertFalse(re.search(r"\b4B\b|tier4_stealth_ladder", response.text, re.I))
+                health = client.get("/api/health")
+                self.assertEqual(health.status_code, 200)
+                self.assertEqual(health.headers["Access-Control-Allow-Origin"], "*")
+                self.assertEqual(health.headers["Cache-Control"], "no-store")
+                body = health.json()
+                self.assertTrue(body["ok"])
+                self.assertFalse(body["scanner_running"])
+                self.assertIsNone(body["last_error"])
+                self.assertEqual(body["consecutive_errors"], 0)
+                self.assertTrue({"btc_tip_height", "last_scanned_btc_height", "scan_lag_blocks",
+                                 "heartbeat_age_seconds", "wakeups_24h", "flagged_wakeups_24h",
+                                 "registry_tip_height"} <= body.keys())
                 self.assertEqual(client.get("/api/wakeups").json()["block_scan_watches"], 43053)
 
 
@@ -231,6 +274,78 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((tip, hits), (TIP, []))
             fetch.assert_not_awaited()
 
+    async def test_sequential_scan_retries_exact_gap_and_releases_rawblock(self):
+        import weakref
+        class Raw(dict):
+            pass
+        refs = []
+        failed = False
+        async def raw(_session, digest):
+            nonlocal failed
+            self.assertTrue(all(ref() is None for ref in refs))
+            height = int(digest, 16)
+            if height == TIP + 1 and not failed:
+                failed = True
+                raise TimeoutError()
+            result = Raw(tx=[])
+            refs.append(weakref.ref(result))
+            await asyncio.sleep(0)
+            return result
+        blocks = [block(h) for h in range(TIP + 1, TIP + 3)]
+        with patch("backend.wakeup_scanner.fetch_rawblock", side_effect=raw) as fetch:
+            tip, _ = await scan_new_blocks(None, blocks, {}, after_height=TIP)
+            self.assertEqual(tip, TIP)
+            self.assertEqual(fetch.await_count, 2)
+            fetch.reset_mock()
+            tip, _ = await scan_new_blocks(None, blocks, {}, after_height=tip)
+            self.assertEqual(tip, TIP + 2)
+            self.assertEqual(fetch.await_args_list[0].args[1], blocks[0]["hash"])
+        self.assertTrue(all(ref() is None for ref in refs))
+
+    async def test_old_gap_catches_up_without_skipping(self):
+        client = MagicMock(spec=PublicChainClient)
+        client.session = MagicMock()
+        current = [block(h) for h in range(TIP+20, TIP+38)]
+        historical = [block(h) for h in range(TIP+1, TIP+19)]
+        client.blocks = AsyncMock(side_effect=[current, historical])
+        client.btc_usd = AsyncMock(return_value=None)
+        previous = dict(build_fallback_heartbeat(), last_scanned_btc_height=TIP)
+        with patch("backend.wakeup_scanner.fetch_rawblock", new_callable=AsyncMock,
+                   return_value={"tx": []}) as fetch:
+            state = await refresh_blocks(client, previous, {}, now=NOW)
+        self.assertEqual(state["last_scanned_btc_height"], TIP+18)
+        self.assertEqual(state["btc_tip_height"], TIP+37)
+        self.assertEqual(fetch.await_args_list[0].args[1], historical[0]["hash"])
+        client.blocks.assert_awaited_with(end_height=TIP+18)
+
+    async def test_tip_provider_failover(self):
+        session = MagicMock()
+        plain = response_context({})
+        plain.__aenter__.return_value.text = AsyncMock(return_value=str(TIP))
+        session.request.side_effect = [response_context({}, 503), plain]
+        client = PublicChainClient(session)
+        self.assertEqual(await client.tip_height(), TIP)
+        self.assertEqual([call.args[1] for call in session.request.call_args_list],
+                         ["https://mempool.space/api/blocks/tip/height",
+                          "https://blockstream.info/api/blocks/tip/height"])
+        session.request.side_effect = [response_context({}, 404), response_context({}, 404),
+                                       response_context({"height": TIP+1})]
+        self.assertEqual(await client.tip_height(), TIP+1)
+        self.assertEqual(session.request.call_args.args[1], "https://blockchain.info/latestblock")
+
+    async def test_ethereum_rpc_failover(self):
+        from scripts.live_canary_sweep import ETH_RPC_PROVIDERS
+        session = MagicMock()
+        rows = [{"id": i, "result": hex(i+10)} for i in range(3)]
+        session.request.side_effect = [response_context({}, 404), response_context(rows)]
+        tip, stats = await PublicChainClient(session).ethereum(["0x" + "a"*40])
+        self.assertEqual(tip, 10)
+        self.assertEqual(stats["0x" + "a"*40], {"nonce": 11, "balance_wei": 12})
+        self.assertEqual([call.args[1] for call in session.request.call_args_list], list(ETH_RPC_PROVIDERS[:2]))
+        session.request.side_effect = [response_context({}, 404)] * 4
+        with self.assertRaises(ValueError):
+            await PublicChainClient(session).ethereum([])
+
     async def test_refresh_batches_counts_and_cursor(self):
         client = MagicMock(spec=PublicChainClient)
         client.session = MagicMock()
@@ -272,6 +387,8 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
                 sweep_event.set()
                 raise ValueError("Synthetic unavailable address provider")
             with (patch("backend.live_heartbeat.aiohttp.ClientSession"),
+                  patch.object(LiveHeartbeat, "_hydrate", new_callable=AsyncMock),
+                  patch.object(PublicChainClient, "tip_height", new_callable=AsyncMock, return_value=TIP),
                   patch("scripts.live_canary_sweep.refresh_blocks", side_effect=refresh),
                   patch("scripts.live_canary_sweep.sweep_addresses", side_effect=sweep) as address_sweep):
                 await heartbeat.start(callback)
@@ -282,6 +399,115 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
                 address_sweep.assert_awaited_once()
                 await heartbeat.stop()
                 self.assertIsNone(heartbeat._task)
+
+    async def test_daemon_hydrates_survives_errors_and_polls_immediately(self):
+        with tempfile.TemporaryDirectory() as directory:
+            heartbeat = LiveHeartbeat(Path(directory) / "missing.json", live_approved=True)
+            remote = dict(build_fallback_heartbeat(), generated_utc=NOW.isoformat(),
+                          source="live_scan", btc_tip_height=TIP, last_scanned_btc_height=TIP,
+                          blocks=[block(h) for h in range(TIP-14, TIP+1)])
+            session = MagicMock()
+            context = response_context({})
+            async def chunks(_size):
+                yield encode(remote)
+            context.__aenter__.return_value.content.iter_chunked = chunks
+            session.get.return_value = context
+            ticks = asyncio.Queue()
+            resume = asyncio.Queue()
+            async def pause(delay):
+                if delay <= 20:
+                    ticks.put_nowait(delay)
+                    await resume.get()
+                else:
+                    await asyncio.Event().wait()
+            clock = [0]
+            async def refresh(_client, previous, _watches, **kwargs):
+                if refresh_mock.await_count == 1:
+                    self.assertEqual(previous, remote)
+                    raise RuntimeError("https://secret.invalid/private")
+                height = TIP + (1 if refresh_mock.await_count >= 3 else 0)
+                state = dict(remote, btc_tip_height=height, last_scanned_btc_height=height,
+                             blocks=[block(h) for h in range(height-14, height+1)])
+                await kwargs["on_update"](state, [])
+                return state
+            async def address(*args, **kwargs):
+                await asyncio.Event().wait()
+            with (patch("backend.live_heartbeat.aiohttp.ClientSession") as factory,
+                  patch.object(PublicChainClient, "tip_height", new_callable=AsyncMock,
+                               side_effect=[TIP, TIP, TIP, TIP+1, TIP+1]),
+                  patch("scripts.live_canary_sweep.refresh_blocks", side_effect=refresh) as refresh_mock,
+                  patch("scripts.live_canary_sweep.sweep_addresses", side_effect=address),
+                  patch("backend.live_heartbeat.monotonic", side_effect=lambda: clock[0]),
+                  patch("backend.live_heartbeat.asyncio.sleep", side_effect=pause)):
+                factory.return_value.__aenter__.return_value = session
+                await heartbeat.start()
+                try:
+                    await asyncio.wait_for(ticks.get(), 2)
+                    health = heartbeat.health_status()
+                    self.assertTrue(health["scanner_running"])
+                    self.assertEqual(health["consecutive_errors"], 1)
+                    self.assertEqual(health["last_error"], "RuntimeError")
+                    self.assertEqual(await heartbeat.report(), remote)
+                    self.assertEqual(session.get.call_args.kwargs["timeout"].total, 4)
+                    resume.put_nowait(None)
+                    await asyncio.wait_for(ticks.get(), 2)
+                    self.assertEqual(heartbeat.health_status()["consecutive_errors"], 0)
+                    self.assertIsNone(heartbeat.health_status()["last_error"])
+                    resume.put_nowait(None)
+                    await asyncio.wait_for(ticks.get(), 2)
+                    self.assertEqual(refresh_mock.await_count, 2)
+                    resume.put_nowait(None)
+                    await asyncio.wait_for(ticks.get(), 2)
+                    self.assertEqual(refresh_mock.await_count, 3)
+                    self.assertEqual(heartbeat.health_status()["btc_tip_height"], TIP+1)
+                    clock[0] = 180
+                    resume.put_nowait(None)
+                    await asyncio.wait_for(ticks.get(), 2)
+                    self.assertEqual(refresh_mock.await_count, 4)
+                finally:
+                    await heartbeat.stop()
+
+    async def test_unexpected_address_error_does_not_kill_daemon(self):
+        with tempfile.TemporaryDirectory() as directory:
+            heartbeat = LiveHeartbeat(Path(directory) / "missing.json", live_approved=True)
+            state = dict(build_fallback_heartbeat(), generated_utc=NOW.isoformat(),
+                         source="live_scan", btc_tip_height=TIP, last_scanned_btc_height=TIP,
+                         blocks=[block(h) for h in range(TIP-14, TIP+1)])
+            address_wait = asyncio.Event()
+            address_resume = asyncio.Event()
+            recovered = asyncio.Event()
+            async def refresh(_client, _previous, _watches, **kwargs):
+                await kwargs["on_update"](state, [])
+                return state
+            async def sweep(*args, **kwargs):
+                if address_mock.await_count == 1:
+                    raise RuntimeError("Synthetic unexpected error")
+                recovered.set()
+                await asyncio.Event().wait()
+            # After the address retry is released, block polling remains parked.
+            async def sleep(delay):
+                if delay <= 20:
+                    await asyncio.Event().wait()
+                else:
+                    address_wait.set()
+                    await address_resume.wait()
+            with (patch("backend.live_heartbeat.aiohttp.ClientSession"),
+                  patch.object(LiveHeartbeat, "_hydrate", new_callable=AsyncMock),
+                  patch.object(PublicChainClient, "tip_height", new_callable=AsyncMock, return_value=TIP),
+                  patch("scripts.live_canary_sweep.refresh_blocks", side_effect=refresh),
+                  patch("scripts.live_canary_sweep.sweep_addresses", side_effect=sweep) as address_mock,
+                  patch("backend.live_heartbeat.asyncio.sleep", side_effect=sleep)):
+                await heartbeat.start()
+                try:
+                    await asyncio.wait_for(address_wait.wait(), 2)
+                    self.assertTrue(heartbeat.health_status()["scanner_running"])
+                    self.assertEqual(heartbeat.health_status()["last_error"], "RuntimeError")
+                    address_resume.set()
+                    await asyncio.wait_for(recovered.wait(), 2)
+                    self.assertEqual(address_mock.await_count, 2)
+                    self.assertTrue(heartbeat.health_status()["scanner_running"])
+                finally:
+                    await heartbeat.stop()
 
     async def test_provider_fallback_and_full_block_window(self):
         from scripts.live_canary_sweep import BLOCKS_URL, BLOCKSTREAM, MEMPOOL, PRICES_URL
@@ -330,6 +556,11 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(summary["recent_wakeups"], [wake])
                 self.assertEqual(viewer.queue.get_nowait(), ("wakeup", wake))
                 async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                    health = await client.get("/api/health")
+                    self.assertEqual(health.json()["tip_height"], TIP+1)
+                    self.assertEqual(health.json()["registry_tip_height"], TIP)
+                    self.assertEqual(health.json()["scan_lag_blocks"], 0)
+                    self.assertEqual(health.json()["wakeups_24h"], 1)
                     pulse = (await client.get("/api/recent-pulse")).json()
                     self.assertEqual(pulse["hours"]["tip_height"], TIP+1)
                     self.assertEqual(pulse["hours"]["blocks"][-1]["wakeups"], 1)
@@ -365,6 +596,8 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
                 state["eth_tip_block"] += 1
                 return state, {}
             with (patch("backend.live_heartbeat.aiohttp.ClientSession"),
+                  patch.object(LiveHeartbeat, "_hydrate", new_callable=AsyncMock),
+                  patch.object(PublicChainClient, "tip_height", new_callable=AsyncMock, return_value=TIP),
                   patch("scripts.live_canary_sweep.refresh_blocks", side_effect=refresh),
                   patch("scripts.live_canary_sweep.sweep_addresses", side_effect=sweep) as poll,
                   patch("backend.live_heartbeat.asyncio.sleep", side_effect=pause)):
@@ -372,6 +605,6 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(started.wait(), 2)
                 self.assertEqual(poll.await_count, 1)
                 self.assertEqual((await heartbeat.report())["eth_tip_block"], previous["eth_tip_block"]+1)
-                self.assertTrue(59 <= min(waits) <= 60)
+                self.assertTrue(19 <= min(waits) <= 20)
                 self.assertTrue(299 <= max(waits) <= 300)
                 await heartbeat.stop()

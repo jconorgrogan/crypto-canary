@@ -5,6 +5,8 @@ import hashlib
 import json
 import os
 import sqlite3
+import subprocess
+import textwrap
 import tempfile
 import unittest
 from contextlib import closing
@@ -31,6 +33,33 @@ def json_tree(value):
 
 
 class PublicArtifactsTests(unittest.TestCase):
+    def test_scheduled_sweep_pulls_before_scan_and_retries_conflicting_push(self):
+        workflow = (APP_ROOT / ".github/workflows/scheduled-sweep.yml").read_text()
+        self.assertLess(workflow.index("git pull --ff-only origin main"),
+                        workflow.index("python scripts/live_canary_sweep.py"))
+        command = workflow.split("      - name: Commit and reconcile heartbeat\n        run: |\n")[1]
+        command = textwrap.dedent(command.split("      - run:")[0])
+        # Exercise the actual workflow shell block with fake git and sleep,
+        # including a rejected first push. No git remote or network is used.
+        fake = """
+set -e
+GITHUB_REF_NAME=main
+GITHUB_REF=refs/heads/main
+pushes=0
+git() {
+    printf '%s\n' "$*"
+    case "$1" in
+        diff) return 1 ;;
+        push) pushes=$((pushes + 1)); [ "$pushes" -ge 2 ] ;;
+        *) return 0 ;;
+    esac
+}
+sleep() { :; }
+"""
+        result = subprocess.run(["bash", "-c", fake + command], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.count("pull --rebase -X theirs origin main"), 2)
+        self.assertEqual(result.stdout.count("push origin HEAD:refs/heads/main"), 2)
+
     def test_tier_4b_public_artifacts_only_publish_totals(self):
         registry = BUNDLE_DATA / "registry"
         summary_path = registry / "tier4_stealth_ladder.summary.json"

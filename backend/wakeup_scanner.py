@@ -4,6 +4,9 @@ import asyncio
 import gzip
 import json
 import re
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -41,6 +44,44 @@ severity concern classification rule_score tags description
 """.split())
 
 
+@dataclass(slots=True, frozen=True)
+class PublicWatch(Mapping):
+    address: str
+    tier: str
+    major_tier: str
+    label: str
+    canary_id: str
+    origin_height: int | None
+    pubkey_exposed_at_rest: bool
+    both_lopp_and_bensig: bool | None
+
+    def __post_init__(self):
+        for key in ("tier", "major_tier", "label"):
+            object.__setattr__(self, key, sys.intern(getattr(self, key)))
+
+    def __getitem__(self, key):
+        if key not in self.__slots__:
+            raise KeyError(key)
+        return getattr(self, key)
+
+    def __iter__(self):
+        return iter(self.__slots__)
+
+    def __len__(self):
+        return len(self.__slots__)
+
+
+def _records(path):
+    # Stream compressed cohorts rather than retaining tens of thousands of
+    # nested registry records alongside the compact watch map.
+    if path.name.endswith(".gz"):
+        with gzip.open(path, "rt", encoding="utf-8") as stream:
+            for line in stream:
+                yield json.loads(line)
+    else:
+        yield from json.loads(path.read_bytes())["records"]
+
+
 def load_full_public_btc_watches(bundle_dir):
     return _load_watches(Path(bundle_dir).resolve())
 
@@ -57,12 +98,7 @@ def _load_watches(bundle_dir):
             continue
         if name == "tier4_dormant_singlesig.json" and (registry / "tier4_dormant_whales.json").exists():
             continue
-        if name.endswith(".gz"):
-            with gzip.open(path, "rt", encoding="utf-8") as stream:
-                records = [json.loads(line) for line in stream]
-        else:
-            records = json.loads(path.read_bytes())["records"]
-        for record in records:
+        for record in _records(path):
             tier = str(record.get("subtier", "")).strip().upper()
             if (record.get("is_private") or tier not in tiers
                     or str(record.get("tier", "")).strip().upper() != tier[0]):
@@ -80,7 +116,7 @@ def _load_watches(bundle_dir):
                 continue
             height = details.get("origin_height", record.get("origin_height"))
             overlap = details.get("both_lopp_and_bensig")
-            watches.setdefault(address, dict(
+            watches.setdefault(address, PublicWatch(
                 address=address, tier=tier, major_tier=tier[0], label=label, canary_id=canary_id,
                 origin_height=height if type(height) is int and height >= 0 else None,
                 pubkey_exposed_at_rest=bool(record.get("pubkey_exposed_at_rest")),
@@ -285,35 +321,33 @@ def classify_wakeup(raw_hit, *, witness_info=None, nonce_lsb=None):
 async def scan_new_blocks(session, blocks, watch_map, *, after_height=None, max_blocks=18, nonce_cache=None):
     cache = {} if nonce_cache is None else nonce_cache
     selected = sorted((b for b in blocks if after_height is None or b["height"] > after_height),
-                      key=lambda b: b["height"])[-max_blocks:] if max_blocks > 0 else []
-    tip, hits = after_height, []
+                      key=lambda b: b["height"])
+    selected = (selected[-max_blocks:] if after_height is None else selected[:max_blocks]) if max_blocks > 0 else []
+    tip, hits = (selected[0]["height"] - 1 if after_height is None and selected else after_height), []
     gap = False
 
-    async def load(block):
+    for block in selected:
+        if tip is not None and block["height"] != tip + 1:
+            gap = True
+        raw = None
         try:
             raw = await fetch_rawblock(session, block["hash"])
             if raw.get("hash", block["hash"]) != block["hash"]:
                 raise ValueError("Mismatched block hash")
-            return extract_block_wakeups(raw, block, watch_map)
+            raw_hits = extract_block_wakeups(raw, block, watch_map)
         except FETCH_ERRORS:
-            return None
-
-    # At most three downloads in flight; process enrichment in height order so
-    # repeated origin heights share the same cache without duplicate requests.
-    for offset in range(0, len(selected), 3):
-        batch = selected[offset:offset + 3]
-        for block, raw_hits in zip(batch, await asyncio.gather(*(load(block) for block in batch))):
-            if raw_hits is None:
-                gap = True
-                continue
-            for hit in raw_hits:
-                witness = nonce = None
-                if hit["tier"] == "6A":
-                    witness = await fetch_tx_witness_info(session, hit["txid"], hit["address"])
-                elif hit["tier"] in {"3A", "3B"}:
-                    nonce = await fetch_origin_nonce_lsb(session, hit.get("origin_height"), cache)
-                hits.append(classify_wakeup(hit, witness_info=witness, nonce_lsb=nonce))
-            # Keep contiguous progress so the next poll retries a failed block.
-            if not gap:
-                tip = block["height"]
+            gap = True
+            continue
+        finally:
+            # Release the large parsed JSON before enrichment or the next GET.
+            del raw
+        for hit in raw_hits:
+            witness = nonce = None
+            if hit["tier"] == "6A":
+                witness = await fetch_tx_witness_info(session, hit["txid"], hit["address"])
+            elif hit["tier"] in {"3A", "3B"}:
+                nonce = await fetch_origin_nonce_lsb(session, hit.get("origin_height"), cache)
+            hits.append(classify_wakeup(hit, witness_info=witness, nonce_lsb=nonce))
+        if not gap:
+            tip = block["height"]
     return tip, hits

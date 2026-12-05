@@ -232,6 +232,43 @@ class SweepTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(expired["blocks"][-1]["activations"], 0)
         self.assertEqual(len(expired["hourly"]), 1)
 
+    async def test_partial_provider_failure_preserves_counters_and_publishes_blocks(self):
+        initial = await self.sweep(START, initialize=True)
+        btc = next(w for w in self.watches if w["chain"] == "BTC")["address"]
+        eth = next(w for w in self.watches if w["chain"] == "ETH")["address"]
+        self.chains.tip += 1
+        self.chains.btc[btc] = (1, 50_000_000)
+        self.chains.tx(btc, LIVE_TXID, self.chains.tip)
+        burn = "1BitcoinEaterAddressDontSendf59kuE"
+        rawblock = {"tx": [{"hash": LIVE_TXID, "inputs": [{"prev_out": {"addr": burn, "value": 1000}}],
+                           "out": []}]}
+        with (patch.object(PublicChainClient, "ethereum", new_callable=AsyncMock, side_effect=ValueError),
+              patch("backend.wakeup_scanner.fetch_rawblock", new_callable=AsyncMock, return_value=rawblock)):
+            degraded = await self.sweep(START + timedelta(hours=1))
+        self.assertEqual(degraded["btc_tip_height"], TIP+1)
+        self.assertEqual(degraded["last_scanned_btc_height"], TIP+1)
+        self.assertEqual(degraded["wakeups_24h"], 1)
+        self.assertEqual(degraded["recent_wakeups"][0]["address"], burn)
+        self.assertEqual(degraded["watch_state"][eth], initial["watch_state"][eth])
+        self.assertEqual(degraded["eth_tip_block"], initial["eth_tip_block"])
+        self.assertEqual(degraded["hourly"][-1]["eth_checked"], 0)
+        self.assertEqual(degraded["new_activations_24h"], 1)
+        self.chains.tip += 1
+        self.chains.eth[eth] = (1, 500_000_000_000_000_000)
+        with patch.object(PublicChainClient, "btc_addresses", new_callable=AsyncMock, side_effect=ValueError):
+            degraded_btc = await self.sweep(START + timedelta(hours=2))
+        self.assertEqual(degraded_btc["last_scanned_btc_height"], TIP+2)
+        self.assertEqual(degraded_btc["watch_state"][btc], degraded["watch_state"][btc])
+        self.assertEqual(degraded_btc["hourly"][-1]["btc_checked"], 0)
+        self.assertEqual(degraded_btc["new_activations_24h"], 2)
+        with (patch.object(PublicChainClient, "btc_addresses", new_callable=AsyncMock, side_effect=ValueError),
+              patch.object(PublicChainClient, "ethereum", new_callable=AsyncMock, side_effect=ValueError)):
+            with self.assertRaises(ValueError):
+                await self.sweep(START + timedelta(hours=3))
+        with patch.object(PublicChainClient, "ethereum", new_callable=AsyncMock, side_effect=ValueError):
+            with self.assertRaises(ValueError):
+                await self.sweep(START, initialize=True)
+
     async def test_unavailable_or_invalid_price_does_not_abort_sweep(self):
         self.chains.price = "invalid"
         result = await self.sweep(START, initialize=True)

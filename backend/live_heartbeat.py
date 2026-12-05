@@ -26,6 +26,8 @@ FEED_PATH = ROOT / "docs" / "feed.xml"
 PAGES_URL = "https://jconorgrogan.github.io/crypto-canary/"
 ATOM_NS = "http://www.w3.org/2005/Atom"
 HEARTBEAT_LIMIT = 350_000
+BLOCK_POLL_SECONDS = 20
+BLOCK_REFRESH_SECONDS = 180
 BTC_WATCH_FILES = {
     "tier0_physics_burns.json": ({"0A", "0B"}, 19),
     "tier1_confirmed_lost.json": ({"1A", "1B", "1C"}, 24),
@@ -468,6 +470,9 @@ class LiveHeartbeat:
         self._live = None
         self._task = None
         self._nonce_cache = {}
+        self._observed_tip = None
+        self._consecutive_errors = 0
+        self._last_error = None
         self._load_local()
 
     def _load_local(self):
@@ -480,15 +485,62 @@ class LiveHeartbeat:
         except (OSError, ValueError, TypeError, LookupError, OverflowError):
             pass
 
-    async def report(self):
+    def _current(self):
         self._load_local()
         if self._live is not None and heartbeat_time(self._live) >= heartbeat_time(self._local):
             return self._live
         return self._local
 
+    async def report(self):
+        return self._current()
+
+    def health_status(self):
+        current = self._current()
+        tip = max(current["btc_tip_height"], self._observed_tip or 0)
+        scanned = current["last_scanned_btc_height"]
+        return dict(
+            scanner_running=self._task is not None and not self._task.done(),
+            btc_tip_height=tip,
+            last_scanned_btc_height=scanned,
+            scan_lag_blocks=max(0, tip - scanned) if scanned is not None else None,
+            heartbeat_age_seconds=max(0, int((datetime.now(UTC) - heartbeat_time(current)).total_seconds())),
+            wakeups_24h=current["wakeups_24h"],
+            flagged_wakeups_24h=current["flagged_wakeups_24h"],
+            consecutive_errors=self._consecutive_errors,
+            last_error=self._last_error,
+        )
+
+    def _record_error(self, exc):
+        self._consecutive_errors += 1
+        name = type(exc).__name__
+        self._last_error = (name if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name)
+                            and not PRIVATE_MARKER.search(name) else "Exception")
+
+    async def _hydrate(self, session):
+        try:
+            async with asyncio.timeout(4):
+                async with session.get(
+                    HEARTBEAT_URL, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=4),
+                ) as response:
+                    if response.status != 200:
+                        return
+                    data = bytearray()
+                    async for chunk in response.content.iter_chunked(65536):
+                        data.extend(chunk)
+                        if len(data) >= HEARTBEAT_LIMIT:
+                            return
+                    remote = read_heartbeat(bytes(data), self._watches, self._full_watches)
+                    if heartbeat_time(remote) > heartbeat_time(self._current()):
+                        self._live = remote
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            # Startup remote hydration is optional; retain the validated local seed.
+            pass
+
     async def start(self, on_update=None):
         self._load_local()
-        if self.live_approved and self._task is None:
+        if self.live_approved and (self._task is None or self._task.done()):
             self._task = asyncio.create_task(self._run(on_update))
 
     async def stop(self):
@@ -501,11 +553,8 @@ class LiveHeartbeat:
         from scripts.live_canary_sweep import (
             PublicChainClient, refresh_blocks, sweep_addresses, encode, iso, merge_wakeups, rolling_moves,
         )
-        from backend.wakeup_scanner import FETCH_ERRORS
 
         block_ready = asyncio.Event()
-        if len((await self.report())["blocks"]) == BLOCK_LIMIT:
-            block_ready.set()
 
         async def publish(state, new):
             # Update only after the same publication gate used by Pages passes.
@@ -535,29 +584,59 @@ class LiveHeartbeat:
             await publish(state, new)
 
         async def block_loop(client):
+            first_run = True
+            last_refresh = -float("inf")
             while True:
                 started = monotonic()
                 try:
-                    await refresh_blocks(client, await self.report(), self._full_watches,
-                                         nonce_cache=self._nonce_cache, on_update=publish_blocks)
-                except FETCH_ERRORS:
-                    pass
-                await asyncio.sleep(max(0, 60 - (monotonic() - started)))
+                    current = await self.report()
+                    poll_error = None
+                    try:
+                        tip = await client.tip_height()
+                        self._observed_tip = tip
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        tip, poll_error = None, exc
+                    if (first_run or (tip is not None and (
+                            tip > (current.get("last_scanned_btc_height") or 0)
+                            or tip > current["btc_tip_height"]))
+                            or started - last_refresh >= BLOCK_REFRESH_SECONDS):
+                        scanned = await refresh_blocks(client, current, self._full_watches,
+                                                       nonce_cache=self._nonce_cache, on_update=publish_blocks)
+                        first_run = False
+                        last_refresh = monotonic()
+                        if scanned["last_scanned_btc_height"] != scanned["btc_tip_height"]:
+                            self._record_error(RuntimeError("Incomplete Bitcoin scan"))
+                        else:
+                            self._consecutive_errors = 0
+                            self._last_error = None
+                    elif poll_error is not None:
+                        self._record_error(poll_error)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    self._record_error(exc)
+                await asyncio.sleep(max(0, BLOCK_POLL_SECONDS - (monotonic() - started)))
 
         async def address_loop(client):
             # A cold audit snapshot has only five blocks. Wait for the live
             # block window before creating a complete address-sweep heartbeat.
-            await block_ready.wait()
-            hourly = (await self.report())["hourly"]
-            if hourly:
-                age = (datetime.now(UTC) - timestamp(hourly[-1]["checked_at_utc"])).total_seconds()
-                if age < 300:
-                    await asyncio.sleep(300 - age)
+            first_run = True
             fields = ("baseline_at_utc", "eth_tip_block", "watch_state", "hourly",
                       "new_activations_24h", "activated_moves", "recent_verified_moves")
             while True:
                 started = monotonic()
                 try:
+                    if first_run:
+                        await block_ready.wait()
+                        hourly = (await self.report())["hourly"]
+                        if hourly:
+                            age = (datetime.now(UTC) - timestamp(hourly[-1]["checked_at_utc"])).total_seconds()
+                            if age < 300:
+                                await asyncio.sleep(300 - age)
+                        first_run = False
+                        started = monotonic()
                     swept, _ = await sweep_addresses(client, ROOT / "bundle_data", self._watches,
                                                       await self.report())
                     latest = await self.report()
@@ -569,14 +648,19 @@ class LiveHeartbeat:
                     state.update(recent_wakeups=recent, wakeups_24h=len(recent),
                                  flagged_wakeups_24h=sum(wake["concern"] in FLAGGED for wake in recent))
                     await publish(state, [])
-                except FETCH_ERRORS:
-                    pass
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    self._record_error(exc)
                 await asyncio.sleep(max(0, 300 - (monotonic() - started)))
 
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=18), cookie_jar=aiohttp.DummyCookieJar(),
             skip_auto_headers={"User-Agent"},
         ) as session:
+            await self._hydrate(session)
+            if len((await self.report())["blocks"]) == BLOCK_LIMIT:
+                block_ready.set()
             client = PublicChainClient(session)
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(block_loop(client))
