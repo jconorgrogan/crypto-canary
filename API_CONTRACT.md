@@ -1,4 +1,4 @@
-# Crypto Canary Web — Shared Architecture & API Contract
+# Crypto Canary Web: Shared Architecture & API Contract
 
 ## Design & Product Mandate
 - **Visual style:** Clean, restrained, minimal prose, high information density (Swiss/financial terminal aesthetic). Light mode default (`#FAFAFA` page, `#FFFFFF` panels, `1px solid #E4E4E7` borders, `#111315` ink, tabular monospace numbers), optional quiet dark toggle. Zero hero fluff, zero hype copy, zero emojis, zero em dashes.
@@ -18,7 +18,7 @@
    - `Settings` dataclass / object (`registry_dir`, `data_dir`, `db_path`, `keys_path`, `free_delay_seconds=1800`, `stripe_secret_key`, `stripe_webhook_secret`, `stripe_price_pro`, `stripe_price_desk`, `vapid_subject="mailto:alerts@cryptocanary.local"`, `billing_mode` -> `"stripe"` if `STRIPE_SECRET_KEY` set else `"sandbox"`).
    - `load_or_create_keys(keys_path)` -> returns dict with:
      - `vapid_private_pem` (PEM string, ECDSA P-256)
-     - `vapid_public_b64url` (uncompressed 65-byte EC point `0x04||X||Y`, base64url no padding — ready for browser `PushManager.subscribe`)
+     - `vapid_public_b64url` (uncompressed 65-byte EC point `0x04||X||Y`, base64url without padding, ready for browser `PushManager.subscribe`)
      - `oracle_private_pem` (Ed25519 PEM string)
      - `oracle_public_b64` (raw 32-byte Ed25519 pubkey, base64)
      - `oracle_key_id` (first 16 hex chars of SHA-256 of raw Ed25519 pubkey)

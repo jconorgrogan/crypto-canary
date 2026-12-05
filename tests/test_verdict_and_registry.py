@@ -121,9 +121,9 @@ class RegistryTests(unittest.TestCase):
             private = json.loads(next(stream))
         real_open = gzip.open
 
-        def public_open(name, *args):
+        def public_open(name, *args, **kwargs):
             self.assertNotEqual(name, path)
-            return real_open(name, *args)
+            return real_open(name, *args, **kwargs)
 
         with patch("backend.registry_loader.gzip.open", side_effect=public_open):
             for query in ("", private["address_or_locator"]):

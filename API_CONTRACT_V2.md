@@ -1,4 +1,4 @@
-# Crypto Canary Web v2 — Global Exposure, Multi-Tier SQLite DB & Lost-ETH Contract
+# Crypto Canary Web v2: Global Exposure, Multi-Tier SQLite DB & Lost-ETH Contract
 
 ## Purpose
 Upgrade `/Users/computer/crypto-canary-web` into the de facto global tracker for Bitcoin & Ethereum quantum exposure + working multi-tier SQLite canary database (from Tier 0 physics/burns all the way down to Tier 7 any non-quantum-secure exposed BTC address, plus real `Lost-ETH` tiers).
@@ -15,7 +15,7 @@ Create an indexed SQLite table `canary_addresses` (built deterministically on st
 - Columns: `address TEXT PRIMARY KEY`, `address_lower TEXT NOT NULL`, `chain TEXT NOT NULL` (`'BTC'`|`'ETH'`), `tier TEXT NOT NULL` (`'0'`..`'7'`, `'ETH-0'`, `'ETH-1'`), `subtier TEXT NOT NULL`, `label TEXT`, `script_type TEXT`, `exposure_class TEXT`, `balance_native REAL`, `balance_usd REAL`, `status TEXT`, `is_private INTEGER NOT NULL DEFAULT 0`, `source TEXT`, `notes TEXT`
 - Indexes: `idx_canary_addr_lower(address_lower)`, `idx_canary_tier(tier, is_private, balance_native DESC)`, `idx_canary_chain(chain, tier)`
 - **Precedence rule on BTC overlap:** Curated Tiers `0`–`6` ALWAYS win over `Tier 7` (P11 `>=1 BTC` general exposed list). So if an address is in Tier `3` (Patoshi) or Tier `4B` (private stealth ladder), it keeps its higher tier (and `is_private=1` for `4B`!). Remaining P11 `>=1 BTC` addresses not in Tiers `0`–`6` are inserted as `tier='7'`, `subtier='7A'`, `exposure_class='EXPOSED_NON_QUANTUM_SAFE'`.
-- **STRICT OPSEC RULE:** Rows with `is_private=1` (Tier `4B`) MUST NEVER be returned by `/api/tiers/*` OR `/api/lookup` for `free` or `pro` viewers (if a `free`/`pro` viewer queries an exact `4B` address on `/api/lookup`, treat it strictly as a generic `Tier 7` non-quantum-secure exposed BTC address if it's in P11 `>=1 BTC`, or not found — NEVER leak its `4B` stealth-ladder membership!). Only `desk` and `enterprise` viewers see `4B` private records.
+- **STRICT OPSEC RULE:** Rows with `is_private=1` (Tier `4B`) MUST NEVER be returned by `/api/tiers/*` OR `/api/lookup` for `free` or `pro` viewers. If a `free`/`pro` viewer queries an exact `4B` address on `/api/lookup`, treat it as a generic `Tier 7` non-quantum-secure exposed BTC address if it's in P11 `>=1 BTC`, or return no match. NEVER leak its `4B` stealth-ladder membership. Only `desk` and `enterprise` viewers see `4B` private records.
 
 ## Exact Tier Taxonomy (Returned in `GET /api/status` -> `tiers` + `GET /api/tiers/{tier}`)
 - `0`: Physics & Hash Burns (`0A`, `0B`, `0C`, `7,996` records, `6,228.28 BTC`)

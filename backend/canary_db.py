@@ -1,6 +1,7 @@
 """Transactional address index for the curated registry, P11, and Lost ETH."""
 
 import csv
+import gzip
 import json
 import os
 import re
@@ -154,7 +155,8 @@ def _indexed_total(row, price):
 
 
 def _p11_rows(path, usd_reference):
-    with path.open(newline="", encoding="utf-8-sig") as stream:
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", newline="", encoding="utf-8-sig") as stream:
         for item in csv.DictReader(stream):
             address = item["address"].strip()
             btc = Decimal(item["balance_btc"])
@@ -277,7 +279,7 @@ class CanaryIndex:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         os.close(os.open(self.path, os.O_CREAT | os.O_RDONLY, 0o600))
         sources = (*registry.index_sources(), settings.p11_addresses_path, settings.lost_eth_path)
-        optional = settings.lost_eth_audit_path
+        optional = (registry.private_archive_path, settings.lost_eth_audit_path)
 
         with closing(self._connect()) as connection, connection:
             signature = self._signature(sources, optional)
@@ -302,15 +304,14 @@ class CanaryIndex:
     @staticmethod
     def _signature(sources, optional):
         files = []
-        for path in sources:
-            stat = path.stat()
+        for path in (*sources, *optional):
+            try:
+                stat = path.stat()
+            except FileNotFoundError:
+                if path in optional:
+                    continue
+                raise
             files.append((str(path.resolve()), stat.st_mtime_ns, stat.st_size))
-        try:
-            stat = optional.stat()
-        except FileNotFoundError:
-            pass
-        else:
-            files.append((str(optional.resolve()), stat.st_mtime_ns, stat.st_size))
         return json.dumps((SCHEMA_VERSION, files))
 
     @staticmethod

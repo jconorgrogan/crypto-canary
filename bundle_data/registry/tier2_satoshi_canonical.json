@@ -1,0 +1,372 @@
+{
+  "historical_coinbase": {
+    "evidence_source": [
+      "data/patoshi/ecash_coinbase_utxos.csv",
+      "data/patoshi/outspend_results.jsonl"
+    ],
+    "height": 9,
+    "notes": "The original 50 BTC was spent in 2009. Active monitoring covers the twin.",
+    "outpoint": "0437cd7f8525ceed2324359c2d0ba26006d92d856a9c20fa0241106ee5a597c9:0",
+    "spend_height": 170,
+    "spend_txid": "f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16"
+  },
+  "records": [
+    {
+      "address_or_locator": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+      "btc_balance": "57.72409205",
+      "canary_id": "genesis_donation_twin",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/spot_check.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "Genesis donation twin",
+      "notes": "P2PKH script balance from the local Esplora spot check. Its matching public key is on-chain in a separate P2PK coinbase. Only spends of the twin script match.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "2A",
+      "tier": 2,
+      "usd_value_ref": "2848244.66"
+    },
+    {
+      "address_or_locator": "12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S",
+      "btc_balance": "0.44412447",
+      "canary_id": "block9_twin",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/spot_check.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "Block 9 P2PKH twin and Hal Finney chain reference",
+      "notes": "P2PKH script balance from the local Esplora spot check. Its matching public key is on-chain in a separate P2PK coinbase. Only spends of the twin script match.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "2A",
+      "tier": 2,
+      "usd_value_ref": "21914.16"
+    },
+    {
+      "address_or_locator": "12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX",
+      "btc_balance": "50.00000000",
+      "canary_id": "block1_coinbase",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "12c6DSiU4Rq3P4ZxziKxzrL5LmMBrzjrJX",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "coinbase_only": true,
+        "ny_suit_tagged": true,
+        "origin_height": 1
+      },
+      "evidence_source": [
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv",
+        "work/dormancy-patoshi-deepdive.md"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "Block 1 coinbase",
+      "notes": "Original 50 BTC inferred from the P11 P2PK view. Requires a matching 50 BTC P2PK input.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PK",
+      "subtier": "2A",
+      "tier": 2,
+      "usd_value_ref": "2467119.50"
+    },
+    {
+      "address_or_locator": "height:2:coinbase:0",
+      "btc_balance": null,
+      "canary_id": "block2_coinbase",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "coinbase_only": true,
+        "origin_height": 2
+      },
+      "evidence_source": [
+        "data/patoshi/ecash_coinbase_utxos.csv",
+        "data/lost-btc-repo/discovery/patoshi-corpus.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "Block 2 coinbase",
+      "notes": "Coverage hook for the height-2 coinbase. Supplied corpora omit this block. Core input evidence must supply coinbase and creation height. Balance unknown.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PK",
+      "subtier": "2A",
+      "tier": 2,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "999e1c837c76a1b7fbb7e57baf87b309960f5ffefbf2a9b95dd890602272f644:0",
+      "btc_balance": "50.00000000",
+      "canary_id": "canonical_3",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1FvzCLoTPGANNjWoUo6jUGuAG3wg1w4YjR",
+        "balance_basis": "snapshot_output",
+        "both_lopp_and_bensig": true,
+        "campaign_tagged": true,
+        "coinbase_only": true,
+        "locking_script_hex": "410494b9d3e76c5b1629ecf97fff95d7a4bbdac87cc26099ada28066c6ff1eb9191223cd897194a08d0c2726c5747f1db49e8cf90e75dc3e3550ae9b30086f3cd5aaac",
+        "ny_suit_tagged": true,
+        "origin_height": 3,
+        "outpoints": [
+          "999e1c837c76a1b7fbb7e57baf87b309960f5ffefbf2a9b95dd890602272f644:0"
+        ],
+        "outspend_checked": true
+      },
+      "evidence_source": [
+        "data/patoshi/ecash_patoshi_blocks.txt",
+        "data/lost-btc-repo/discovery/patoshi-corpus.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv",
+        "data/lost-btc-repo/discovery/campaign-combined-recipients.txt",
+        "data/patoshi/ecash_coinbase_utxos.csv",
+        "data/patoshi/outspend_results.jsonl"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "Block 3 coinbase",
+      "notes": "Original reward only. Output status is sampled where marked; otherwise inferred from the funded P11 view. Attribution is heuristic.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PK",
+      "subtier": "2A",
+      "tier": 2,
+      "usd_value_ref": "2467119.50"
+    },
+    {
+      "address_or_locator": "df2b060fa2e5e9c8ed5eaf6a45c13753ec8c63282b2688322eba40cd98ea067a:0",
+      "btc_balance": "50.00000000",
+      "canary_id": "canonical_4",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "15ubicBBWFnvoZLT7GiU2qxjRaKJPdkDMG",
+        "balance_basis": "snapshot_output",
+        "both_lopp_and_bensig": true,
+        "campaign_tagged": true,
+        "coinbase_only": true,
+        "locking_script_hex": "4104184f32b212815c6e522e66686324030ff7e5bf08efb21f8b00614fb7690e19131dd31304c54f37baa40db231c918106bb9fd43373e37ae31a0befc6ecaefb867ac",
+        "ny_suit_tagged": true,
+        "origin_height": 4,
+        "outpoints": [
+          "df2b060fa2e5e9c8ed5eaf6a45c13753ec8c63282b2688322eba40cd98ea067a:0"
+        ],
+        "outspend_checked": true
+      },
+      "evidence_source": [
+        "data/patoshi/ecash_patoshi_blocks.txt",
+        "data/lost-btc-repo/discovery/patoshi-corpus.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv",
+        "data/lost-btc-repo/discovery/campaign-combined-recipients.txt",
+        "data/patoshi/ecash_coinbase_utxos.csv",
+        "data/patoshi/outspend_results.jsonl"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "Block 4 coinbase",
+      "notes": "Original reward only. Output status is sampled where marked; otherwise inferred from the funded P11 view. Attribution is heuristic.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PK",
+      "subtier": "2A",
+      "tier": 2,
+      "usd_value_ref": "2467119.50"
+    },
+    {
+      "address_or_locator": "63522845d294ee9b0188ae5cac91bf389a0c3723f084ca1025e7d9cdfe481ce1:0",
+      "btc_balance": "50.00000000",
+      "canary_id": "canonical_5",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1JfbZRwdDHKZmuiZgYArJZhcuuzuw2HuMu",
+        "balance_basis": "snapshot_output",
+        "both_lopp_and_bensig": true,
+        "campaign_tagged": true,
+        "coinbase_only": true,
+        "locking_script_hex": "410456579536d150fbce94ee62b47db2ca43af0a730a0467ba55c79e2a7ec9ce4ad297e35cdbb8e42a4643a60eef7c9abee2f5822f86b1da242d9c2301c431facfd8ac",
+        "ny_suit_tagged": true,
+        "origin_height": 5,
+        "outpoints": [
+          "63522845d294ee9b0188ae5cac91bf389a0c3723f084ca1025e7d9cdfe481ce1:0"
+        ],
+        "outspend_checked": true
+      },
+      "evidence_source": [
+        "data/patoshi/ecash_patoshi_blocks.txt",
+        "data/lost-btc-repo/discovery/patoshi-corpus.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv",
+        "data/lost-btc-repo/discovery/campaign-combined-recipients.txt",
+        "data/patoshi/ecash_coinbase_utxos.csv",
+        "data/patoshi/outspend_results.jsonl"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "Block 5 coinbase",
+      "notes": "Original reward only. Output status is sampled where marked; otherwise inferred from the funded P11 view. Attribution is heuristic.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PK",
+      "subtier": "2A",
+      "tier": 2,
+      "usd_value_ref": "2467119.50"
+    },
+    {
+      "address_or_locator": "20251a76e64e920e58291a30d4b212939aae976baca40e70818ceaa596fb9d37:0",
+      "btc_balance": "50.00000000",
+      "canary_id": "canonical_6",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1GkQmKAmHtNfnD3LHhTkewJxKHVSta4m2a",
+        "balance_basis": "snapshot_output",
+        "both_lopp_and_bensig": true,
+        "campaign_tagged": true,
+        "coinbase_only": true,
+        "locking_script_hex": "410408ce279174b34c077c7b2043e3f3d45a588b85ef4ca466740f848ead7fb498f0a795c982552fdfa41616a7c0333a269d62108588e260fd5a48ac8e4dbf49e2bcac",
+        "ny_suit_tagged": true,
+        "origin_height": 6,
+        "outpoints": [
+          "20251a76e64e920e58291a30d4b212939aae976baca40e70818ceaa596fb9d37:0"
+        ],
+        "outspend_checked": true
+      },
+      "evidence_source": [
+        "data/patoshi/ecash_patoshi_blocks.txt",
+        "data/lost-btc-repo/discovery/patoshi-corpus.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv",
+        "data/lost-btc-repo/discovery/campaign-combined-recipients.txt",
+        "data/patoshi/ecash_coinbase_utxos.csv",
+        "data/patoshi/outspend_results.jsonl"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "Block 6 coinbase",
+      "notes": "Original reward only. Output status is sampled where marked; otherwise inferred from the funded P11 view. Attribution is heuristic.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PK",
+      "subtier": "2A",
+      "tier": 2,
+      "usd_value_ref": "2467119.50"
+    },
+    {
+      "address_or_locator": "8aa673bc752f2851fd645d6a0a92917e967083007d9c1684f9423b100540673f:0",
+      "btc_balance": "50.00000000",
+      "canary_id": "canonical_7",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "16LoW7y83wtawMg5XmT4M3Q7EdjjUmenjM",
+        "balance_basis": "snapshot_output",
+        "both_lopp_and_bensig": true,
+        "campaign_tagged": true,
+        "coinbase_only": true,
+        "locking_script_hex": "4104a59e64c774923d003fae7491b2a7f75d6b7aa3f35606a8ff1cf06cd3317d16a41aa16928b1df1f631f31f28c7da35d4edad3603adb2338c4d4dd268f31530555ac",
+        "ny_suit_tagged": true,
+        "origin_height": 7,
+        "outpoints": [
+          "8aa673bc752f2851fd645d6a0a92917e967083007d9c1684f9423b100540673f:0"
+        ],
+        "outspend_checked": true
+      },
+      "evidence_source": [
+        "data/patoshi/ecash_patoshi_blocks.txt",
+        "data/lost-btc-repo/discovery/patoshi-corpus.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv",
+        "data/lost-btc-repo/discovery/campaign-combined-recipients.txt",
+        "data/patoshi/ecash_coinbase_utxos.csv",
+        "data/patoshi/outspend_results.jsonl"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "Block 7 coinbase",
+      "notes": "Original reward only. Output status is sampled where marked; otherwise inferred from the funded P11 view. Attribution is heuristic.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PK",
+      "subtier": "2A",
+      "tier": 2,
+      "usd_value_ref": "2467119.50"
+    },
+    {
+      "address_or_locator": "a6f7f1c0dad0f2eb6b13c4f33de664b1b0e9f22efad5994a6d5b6086d85e85e3:0",
+      "btc_balance": "50.00000000",
+      "canary_id": "canonical_8",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1J6PYEzr4CUoGbnXrELyHszoTSz3wCsCaj",
+        "balance_basis": "snapshot_output",
+        "both_lopp_and_bensig": true,
+        "campaign_tagged": true,
+        "coinbase_only": true,
+        "locking_script_hex": "4104cc8d85f5e7933cb18f13b97d165e1189c1fb3e9c98b0dd5446b2a1989883ff9e740a8a75da99cc59a21016caf7a7afd3e4e9e7952983e18d1ff70529d62e0ba1ac",
+        "ny_suit_tagged": true,
+        "origin_height": 8,
+        "outpoints": [
+          "a6f7f1c0dad0f2eb6b13c4f33de664b1b0e9f22efad5994a6d5b6086d85e85e3:0"
+        ],
+        "outspend_checked": true
+      },
+      "evidence_source": [
+        "data/patoshi/ecash_patoshi_blocks.txt",
+        "data/lost-btc-repo/discovery/patoshi-corpus.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv",
+        "data/lost-btc-repo/discovery/campaign-combined-recipients.txt",
+        "data/patoshi/ecash_coinbase_utxos.csv",
+        "data/patoshi/outspend_results.jsonl"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "Block 8 coinbase",
+      "notes": "Original reward only. Output status is sampled where marked; otherwise inferred from the funded P11 view. Attribution is heuristic.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PK",
+      "subtier": "2A",
+      "tier": 2,
+      "usd_value_ref": "2467119.50"
+    },
+    {
+      "address_or_locator": "d3ad39fa52a89997ac7381c95eeffeaf40b66af7a57e9eba144be0a175a12b11:0",
+      "btc_balance": "50.00000000",
+      "canary_id": "canonical_10",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "15yN7NPEpu82sHhB6TzCW5z5aXoamiKeGy",
+        "balance_basis": "snapshot_output",
+        "both_lopp_and_bensig": true,
+        "campaign_tagged": true,
+        "coinbase_only": true,
+        "locking_script_hex": "4104fcc2888ca91cf0103d8c5797c256bf976e81f280205d002d85b9b622ed1a6f820866c7b5fe12285cfa78c035355d752fc94a398b67597dc4fbb5b386816425ddac",
+        "ny_suit_tagged": true,
+        "origin_height": 10,
+        "outpoints": [
+          "d3ad39fa52a89997ac7381c95eeffeaf40b66af7a57e9eba144be0a175a12b11:0"
+        ],
+        "outspend_checked": true
+      },
+      "evidence_source": [
+        "data/patoshi/ecash_patoshi_blocks.txt",
+        "data/lost-btc-repo/discovery/patoshi-corpus.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv",
+        "data/lost-btc-repo/discovery/campaign-combined-recipients.txt",
+        "data/patoshi/ecash_coinbase_utxos.csv",
+        "data/patoshi/outspend_results.jsonl"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "Block 10 coinbase",
+      "notes": "Original reward only. Output status is sampled where marked; otherwise inferred from the funded P11 view. Attribution is heuristic.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PK",
+      "subtier": "2A",
+      "tier": 2,
+      "usd_value_ref": "2467119.50"
+    }
+  ]
+}

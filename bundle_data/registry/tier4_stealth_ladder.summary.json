@@ -1,0 +1,109 @@
+{
+  "campaign_exclusion_count": 39422,
+  "captured_principal_btc": "362011.24368943",
+  "cells": [
+    {
+      "count": 718,
+      "rung": "10-50",
+      "script_type": "P2PKH"
+    },
+    {
+      "count": 467,
+      "rung": "10-50",
+      "script_type": "P2SH"
+    },
+    {
+      "count": 39,
+      "rung": "10-50",
+      "script_type": "P2WPKH"
+    },
+    {
+      "count": 59,
+      "rung": "1000-5000",
+      "script_type": "P2PKH"
+    },
+    {
+      "count": 1,
+      "rung": "1000-5000",
+      "script_type": "P2SH"
+    },
+    {
+      "count": 2,
+      "rung": "1000-5000",
+      "script_type": "P2TR"
+    },
+    {
+      "count": 51,
+      "rung": "250-1000",
+      "script_type": "P2PKH"
+    },
+    {
+      "count": 11,
+      "rung": "250-1000",
+      "script_type": "P2SH"
+    },
+    {
+      "count": 3,
+      "rung": "250-1000",
+      "script_type": "P2TR"
+    },
+    {
+      "count": 1,
+      "rung": "250-1000",
+      "script_type": "P2WPKH"
+    },
+    {
+      "count": 514,
+      "rung": "50-250",
+      "script_type": "P2PKH"
+    },
+    {
+      "count": 111,
+      "rung": "50-250",
+      "script_type": "P2SH"
+    },
+    {
+      "count": 3,
+      "rung": "50-250",
+      "script_type": "P2WPKH"
+    },
+    {
+      "count": 2,
+      "rung": "5000-10000",
+      "script_type": "P2PKH"
+    },
+    {
+      "count": 1,
+      "rung": "5000-10000",
+      "script_type": "P2SH"
+    },
+    {
+      "count": 14,
+      "rung": ">=10000",
+      "script_type": "P2PKH"
+    },
+    {
+      "count": 2,
+      "rung": ">=10000",
+      "script_type": "P2SH"
+    },
+    {
+      "count": 1,
+      "rung": ">=10000",
+      "script_type": "P2WPKH"
+    }
+  ],
+  "exchange_exclusion_count": 55,
+  "newer_selected": 22,
+  "pre_630000_eligible_after_puzzles": 3785,
+  "pre_630000_selected": 1978,
+  "reused_v1_addresses": 73,
+  "selection": "Census >=50 BTC plus low-rung P2SH/P2WPKH. Take 740 low-rung P2PKH by ascending SHA-256(canary4b-v2:<address>), then replace the last 22 with newer rows.",
+  "subtier": "4B",
+  "totals": {
+    "btc_balance": "426834.23623327",
+    "count": 2000,
+    "unknown_balances": 0,
+    "usd_value_ref": "21061021349.57"
+  }
+}

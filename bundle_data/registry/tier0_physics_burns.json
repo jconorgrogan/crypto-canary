@@ -1,0 +1,932 @@
+{
+  "records": [
+    {
+      "address_or_locator": "1CounterpartyXXXXXXXXXXXXXXXUWLpVr",
+      "btc_balance": "2131.00001000",
+      "canary_id": "counterparty",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1CounterpartyXXXXXXXXXXXXXXXUWLpVr",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": true,
+        "ny_suit_tagged": true
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Counterparty proof-of-burn",
+      "notes": "Confirmed current balance. Constructed burn destination, assumed inaccessible under standard cryptographic assumptions; not a consensus-invalid script.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "105148633.58"
+    },
+    {
+      "address_or_locator": "1ChancecoinXXXXXXXXXXXXXXXXXZELUFD",
+      "btc_balance": "480.19572673",
+      "canary_id": "chancecoin",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1ChancecoinXXXXXXXXXXXXXXXXXZELUFD",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": true,
+        "ny_suit_tagged": true
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Chancecoin proof-of-burn",
+      "notes": "Confirmed current balance. Constructed burn destination, assumed inaccessible under standard cryptographic assumptions; not a consensus-invalid script.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "23694004.82"
+    },
+    {
+      "address_or_locator": "1111111111111111111114oLvT2",
+      "btc_balance": "809.83792092",
+      "canary_id": "zero_hash",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1111111111111111111114oLvT2",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": true,
+        "ny_suit_tagged": true
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "All-zero HASH160 destination",
+      "notes": "Confirmed current balance. Constructed burn destination, assumed inaccessible under standard cryptographic assumptions; not a consensus-invalid script.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "39959338.53"
+    },
+    {
+      "address_or_locator": "1BitcoinEaterAddressDontSendf59kuE",
+      "btc_balance": "13.41880213",
+      "canary_id": "bitcoin_eater",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1BitcoinEaterAddressDontSendf59kuE",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Bitcoin Eater",
+      "notes": "Confirmed current balance. Constructed burn destination, assumed inaccessible under standard cryptographic assumptions; not a consensus-invalid script.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "662115.77"
+    },
+    {
+      "address_or_locator": "1JoinTheFLooNxxxxxxxxxxxxxxyfLnvM",
+      "btc_balance": "1.50870001",
+      "canary_id": "additional_burn_0",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1JoinTheFLooNxxxxxxxxxxxxxxyfLnvM",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Patterned burn candidate · 1JoinTheFLooNxx",
+      "notes": "Long readable text and repeated padding, with zero spending history. Primary chain data confirms balance; intent not independently documented. Keep as candidate, not proof.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "74442.86"
+    },
+    {
+      "address_or_locator": "1FuckiRGCTerroristsNoBiTEXXXaAovLX",
+      "btc_balance": "18.47168704",
+      "canary_id": "additional_burn_1",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1FuckiRGCTerroristsNoBiTEXXXaAovLX",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Nobitex sabotage burn · 1FuckiRGCTerror",
+      "notes": "Exact BTC burn address identified by independent on-chain researchers; broader incident confirmed by Chainalysis. No known spending key; not protocol-level proof.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "911437.19"
+    },
+    {
+      "address_or_locator": "1NewbiecoinXXXXXXXXXXXXXXXXDN67UA8",
+      "btc_balance": "1.31817000",
+      "canary_id": "additional_burn_2",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1NewbiecoinXXXXXXXXXXXXXXXXDN67UA8",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Newbiecoin patterned burn · 1NewbiecoinXXXX",
+      "notes": "Listed by Lost-ETH author in BTC burn list; no claim of independent protocol intent verification.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "65041.66"
+    },
+    {
+      "address_or_locator": "1JoinTheFLoCKxxxxxxxxxxxxxy3kQq6m",
+      "btc_balance": "1.28558012",
+      "canary_id": "additional_burn_3",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1JoinTheFLoCKxxxxxxxxxxxxxy3kQq6m",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Patterned burn candidate · 1JoinTheFLoCKxx",
+      "notes": "Long readable text and repeated padding, with zero spending history. Primary chain data confirms balance; intent not independently documented. Keep as candidate, not proof.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "63433.60"
+    },
+    {
+      "address_or_locator": "1MetronotesxxxxxxxxxxxxxxxxxY4qPvn",
+      "btc_balance": "2.00000000",
+      "canary_id": "additional_burn_4",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1MetronotesxxxxxxxxxxxxxxxxxY4qPvn",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Patterned burn candidate · 1Metronotesxxxx",
+      "notes": "Long readable text and repeated padding, with zero spending history. Primary chain data confirms balance; intent not independently documented. Keep as candidate, not proof.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "98684.78"
+    },
+    {
+      "address_or_locator": "1BitCoinDescriptionAddressadTvGDH",
+      "btc_balance": "0.15255829",
+      "canary_id": "additional_burn_5",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1BitCoinDescriptionAddressadTvGDH",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Patterned burn candidate · 1BitCoinDescrip",
+      "notes": "Long readable text and repeated padding, with zero spending history. Primary chain data confirms balance; intent not independently documented. Keep as candidate, not proof.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "7527.59"
+    },
+    {
+      "address_or_locator": "1BURNFoWXXXXXXXXXXXXXXXXXXXY5LRms",
+      "btc_balance": "0.36810050",
+      "canary_id": "additional_burn_6",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1BURNFoWXXXXXXXXXXXXXXXXXXXY5LRms",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Patterned burn candidate · 1BURNFoWXXXXXXX",
+      "notes": "Long readable text and repeated padding, with zero spending history. Primary chain data confirms balance; intent not independently documented. Keep as candidate, not proof.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "18162.96"
+    },
+    {
+      "address_or_locator": "1BurnchainBurnchainBurnchain6cU7ZK",
+      "btc_balance": "0.09162251",
+      "canary_id": "additional_burn_7",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1BurnchainBurnchainBurnchain6cU7ZK",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Patterned burn candidate · 1BurnchainBurnc",
+      "notes": "Long readable text and repeated padding, with zero spending history. Primary chain data confirms balance; intent not independently documented. Keep as candidate, not proof.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "4520.87"
+    },
+    {
+      "address_or_locator": "3BurnBabyBurnxxxxxxxxxxxxxxxs4JUiB",
+      "btc_balance": "0.02000000",
+      "canary_id": "additional_burn_8",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "3BurnBabyBurnxxxxxxxxxxxxxxxs4JUiB",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Patterned burn candidate · 3BurnBabyBurnxx",
+      "notes": "Long readable text and repeated padding, with zero spending history. Primary chain data confirms balance; intent not independently documented. Keep as candidate, not proof.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2SH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "986.85"
+    },
+    {
+      "address_or_locator": "1PavedWithGodAndSomeTeensionXudq5X",
+      "btc_balance": "1.61803399",
+      "canary_id": "additional_burn_9",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "1PavedWithGodAndSomeTeensionXudq5X",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Message-encoded burn · 1PavedWithGodAn",
+      "notes": "Full address encodes a phrase; transaction 3e1572ca351d743d7bf627bc844da8f3bdc84eab4a9d27934a8dba30a2e05fe1. Exact interpretation uncertain.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "79837.66"
+    },
+    {
+      "address_or_locator": "script:76a90088ac",
+      "btc_balance": "2609.36304319",
+      "canary_id": "gox_script",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "balance_basis": "original_destroyed",
+        "locking_script_hex": "76a90088ac",
+        "outpoints": [
+          "81f591582b436c5b129f347fe7e681afd6811417973c4a4f83b18e92a9d130fd:1",
+          "07d33c8c74e945c50e45d3eaf4add7553534154503a478cf6d48e1c617b3f9f3:0",
+          "111291fcf8ab84803d42ec59cb4eaceadd661185242a1e8f4b7e49b79ecbe5f3:1",
+          "633acf266c913523ab5ed9fcc4632bae18d2a7efc1744fd43dd669e5f2869ce5:0",
+          "0ca7f7299dc8d87c26c82badf9a303049098af050698c694fbec35c4b08fc3df:0",
+          "6d5088c138e2fbf4ea7a8c2cb1b57a76c4b0a5fab5f4c188696aad807a5ba6d8:0",
+          "f0137a6b31947cf7ab367ae23942a263272c41f36252fcd3460ee8b6e94a84c1:0",
+          "5bd88ab32b50e4a691dcfd1fff9396f512e003d7275bb5c1b816ab071beca5ba:1",
+          "7ad47a19b201ce052f98161de1b1457bacaca2e698f542e196d4c7f8f45899ab:0",
+          "6d39eeb2ae7f9d42b0569cf1009de4c9f031450873bf2ec84ce795837482e7a6:0",
+          "ddddf9f04b4c1d4e1185cacf5cf302f3d11dee5d74f71721d741fbb507062e9e:0",
+          "305fbc2ec7f7f2bc5a21d2dfb01a5fc52ab5d064a7278e2ecbab0d2a27b8c392:0",
+          "835d4dcc52e160c23173658de0b747082f1937d1184e8e1838e9394bc62c0392:1",
+          "aa62bdd690de061a6fbbd88420f7a7aa574ba86da4fe82edc27e2263f8743988:0",
+          "03acfae47d1e0b7674f1193237099d1553d3d8a93ecc85c18c4bec37544fe386:1",
+          "2d00ef4895f20904d7d4c0bada17a8e9d47d6c049cd2e5002f8914bfa7f1d27b:1",
+          "aebe39a99114f1b46fc5a67289545e54cbfec92d08fc8ffc92dc9df4a15ea05a:1",
+          "3ab5f53978850413a273920bfc86f4278d9c418272accddade736990d60bdd53:1",
+          "9edab6e7fadf1d6006315ff9394c08a7bf42e19cf61502200a1f73994f8da94b:1",
+          "15ad0894ab42a46eb04108fb8bd66786566a74356d2103f077710733e0516c3a:1",
+          "6a86e6a5e8d5f9e9492114dafe5056c5618222f5042408ad867d3c1888855a31:0",
+          "64c01fedd5cf6d306ca18d85e842f068e19488126c411741e089be8f4052df09:1",
+          "3be0ac3dc1c3b7fa7fbe34f4678037ed733a14e801abe6d3da42bc643a651401:1"
+        ]
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "CONSENSUS_OR_NODE_BUG",
+      "label": "Impossible HASH160 script (historically attributed to Mt. Gox)",
+      "notes": "HASH160 produces 20 bytes; OP_0 pushes empty bytes; EQUALVERIFY always fails",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "OTHER",
+      "subtier": "0A",
+      "tier": 0,
+      "usd_value_ref": "128752208.93"
+    },
+    {
+      "address_or_locator": "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b:0",
+      "btc_balance": "50.00000000",
+      "canary_id": "genesis",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "balance_basis": "original_destroyed",
+        "outpoints": [
+          "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b:0"
+        ]
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "CONSENSUS_OR_NODE_BUG",
+      "label": "Original genesis coinbase only",
+      "notes": "Original coinbase is excluded from the spendable UTXO set. Later payments to the genesis address are NOT included.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PK",
+      "subtier": "0A",
+      "tier": 0,
+      "usd_value_ref": "2467119.50"
+    },
+    {
+      "address_or_locator": "91722:e3bf3d07d4b0375638d5f1db5255fe07ba2c4cb067cd81b84ee974b6585fb468",
+      "btc_balance": "50.00000000",
+      "canary_id": "bip30_91722",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "balance_basis": "original_destroyed",
+        "origin_height": 91722,
+        "outpoints": [
+          "e3bf3d07d4b0375638d5f1db5255fe07ba2c4cb067cd81b84ee974b6585fb468:0"
+        ]
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "CONSENSUS_OR_NODE_BUG",
+      "label": "Coinbase overwritten at block 91880",
+      "notes": "Original at height 91722; duplicated at 91880. Count the overwritten instance once, not both.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PK",
+      "subtier": "0A",
+      "tier": 0,
+      "usd_value_ref": "2467119.50"
+    },
+    {
+      "address_or_locator": "91812:d5d27987d2a3dfc724e359870c6644b40e497bdc0589a033220fe15429d88599",
+      "btc_balance": "50.00000000",
+      "canary_id": "bip30_91812",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "balance_basis": "original_destroyed",
+        "origin_height": 91812,
+        "outpoints": [
+          "d5d27987d2a3dfc724e359870c6644b40e497bdc0589a033220fe15429d88599:0"
+        ]
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "CONSENSUS_OR_NODE_BUG",
+      "label": "Coinbase overwritten at block 91842",
+      "notes": "Original at height 91812; duplicated at 91842. Count the overwritten instance once, not both.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PK",
+      "subtier": "0A",
+      "tier": 0,
+      "usd_value_ref": "2467119.50"
+    },
+    {
+      "address_or_locator": "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:0",
+      "btc_balance": "0.00027306",
+      "canary_id": "encoding_0",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "balance_basis": "snapshot_output",
+        "outpoints": [
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:0",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:2",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:3",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:4",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:5",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:6",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:7",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:8",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:9",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:10",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:11",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:12",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:13",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:14",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:15",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:16",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:17",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:18",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:19",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:20",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:21",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:22",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:23",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:24",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:25",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:26",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:27",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:28",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:29",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:30",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:31",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:32",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:33",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:34",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:35",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:36",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:37",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:38",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:39",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:40",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:41",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:42",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:43",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:44",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:45",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:46",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:47",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:48",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:49",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:50",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:51",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:52",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:53",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:54",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:55",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:56",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:57",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:58",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:59",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:60",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:61",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:62",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:63",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:64",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:65",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:66",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:67",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:68",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:69",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:70",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:71",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:72",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:73",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:74",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:75",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:76",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:77",
+          "549a5cc4bc189c800f0f9ea01068e8a7fd987c7dadb40c0b6a224d489ed070cc:78"
+        ]
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "OLGA_data_encoding · 549a5cc4bc18",
+      "notes": "Data bytes occupy script-hash commitments; recovering spend scripts requires SHA256 preimages. Do not mark every P2WSH output as lost: only documented data-encoding examples.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2WSH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "13.47"
+    },
+    {
+      "address_or_locator": "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:1",
+      "btc_balance": "0.00032670",
+      "canary_id": "encoding_1",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "balance_basis": "snapshot_output",
+        "outpoints": [
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:1",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:2",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:3",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:4",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:5",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:6",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:7",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:8",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:9",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:10",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:11",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:12",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:13",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:14",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:15",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:16",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:17",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:18",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:19",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:20",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:21",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:22",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:23",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:24",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:25",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:26",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:27",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:28",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:29",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:30",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:31",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:32",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:33",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:34",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:35",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:36",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:37",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:38",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:39",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:40",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:41",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:42",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:43",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:44",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:45",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:46",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:47",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:48",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:49",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:50",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:51",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:52",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:53",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:54",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:55",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:56",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:57",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:58",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:59",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:60",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:61",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:62",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:63",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:64",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:65",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:66",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:67",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:68",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:69",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:70",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:71",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:72",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:73",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:74",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:75",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:76",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:77",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:78",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:79",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:80",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:81",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:82",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:83",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:84",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:85",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:86",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:87",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:88",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:89",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:90",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:91",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:92",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:93",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:94",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:95",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:96",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:97",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:98",
+          "926920c4adce5f3fa2171ee4be337c79eb1aa580295bf7ea38e1a52e2276f613:99"
+        ]
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "OLGA_data_encoding · 926920c4adce",
+      "notes": "Data bytes occupy script-hash commitments; recovering spend scripts requires SHA256 preimages. Do not mark every P2WSH output as lost: only documented data-encoding examples.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2WSH",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "16.12"
+    },
+    {
+      "address_or_locator": "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:0",
+      "btc_balance": "0.00117480",
+      "canary_id": "encoding_2",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "balance_basis": "snapshot_output",
+        "outpoints": [
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:0",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:1",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:2",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:3",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:4",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:5",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:6",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:7",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:8",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:9",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:10",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:11",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:12",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:13",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:14",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:15",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:16",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:17",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:18",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:19",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:20",
+          "143a3d7e7599557f9d63e7f224f34d33e9251b2c23c38f95631b3a54de53f024:21"
+        ]
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/ledger.csv",
+        "data/lost-btc-repo/ledger.json"
+      ],
+      "failure_mode_if_spent": "HASH_PREIMAGE_BREAK",
+      "label": "Base58_message_encoding · 143a3d7e7599",
+      "notes": "Documented message encoded in constructed destinations. No known keys; cryptographic assumption, not consensus impossibility.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "OTHER",
+      "subtier": "0B",
+      "tier": 0,
+      "usd_value_ref": "57.97"
+    },
+    {
+      "address_or_locator": "37gsHDLSG5TJvApGfiUZDaDo9mSr6rjLv6",
+      "btc_balance": "0.00005500",
+      "canary_id": "failing_37gsHDLSG5TJvApGfiUZDaDo9mSr6rjLv6",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "37gsHDLSG5TJvApGfiUZDaDo9mSr6rjLv6",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": false,
+        "known_failing_redeem_script": "6a",
+        "locking_script_hex": "a91441c98a140039816273e50db317422c11c2bfcc8887",
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/hashed-failing-script-discovery.json"
+      ],
+      "failure_mode_if_spent": "CONSENSUS_OR_NODE_BUG",
+      "label": "Hashed failing redeem script",
+      "notes": "Executed OP_RETURN fails. A different redeem script requires investigation for a HASH160 second preimage.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2SH",
+      "subtier": "0A",
+      "tier": 0,
+      "usd_value_ref": "2.71"
+    },
+    {
+      "address_or_locator": "3G7DFJmd8468dLLWzqZH5WJ1voV8jPZpAd",
+      "btc_balance": "0.00005500",
+      "canary_id": "failing_3G7DFJmd8468dLLWzqZH5WJ1voV8jPZpAd",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "3G7DFJmd8468dLLWzqZH5WJ1voV8jPZpAd",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": false,
+        "known_failing_redeem_script": "7e",
+        "locking_script_hex": "a9149e25324a2452227c7ba636470d2c36e72c12b67587",
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/hashed-failing-script-discovery.json"
+      ],
+      "failure_mode_if_spent": "CONSENSUS_OR_NODE_BUG",
+      "label": "Hashed failing redeem script",
+      "notes": "Disabled OP_CAT in BASE/WITNESS_V0. A different redeem script requires investigation for a HASH160 second preimage.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2SH",
+      "subtier": "0A",
+      "tier": 0,
+      "usd_value_ref": "2.71"
+    },
+    {
+      "address_or_locator": "3MpTk145zbm5odhRALfT9BnUs8DB5w4ydw",
+      "btc_balance": "0.00005500",
+      "canary_id": "failing_3MpTk145zbm5odhRALfT9BnUs8DB5w4ydw",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "3MpTk145zbm5odhRALfT9BnUs8DB5w4ydw",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": false,
+        "known_failing_redeem_script": "63",
+        "locking_script_hex": "a914dccafab9536343713ef4b9a1d443a1b6ca8c8dd187",
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/hashed-failing-script-discovery.json"
+      ],
+      "failure_mode_if_spent": "CONSENSUS_OR_NODE_BUG",
+      "label": "Hashed failing redeem script",
+      "notes": "Lone OP_IF always ends in failure or unbalanced conditional. A different redeem script requires investigation for a HASH160 second preimage.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2SH",
+      "subtier": "0A",
+      "tier": 0,
+      "usd_value_ref": "2.71"
+    },
+    {
+      "address_or_locator": "3JoWbxas1LpDQ4EZPrxWBMfnYtRVHQa1Ww",
+      "btc_balance": "0.00005500",
+      "canary_id": "failing_3JoWbxas1LpDQ4EZPrxWBMfnYtRVHQa1Ww",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "3JoWbxas1LpDQ4EZPrxWBMfnYtRVHQa1Ww",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": false,
+        "known_failing_redeem_script": "67",
+        "locking_script_hex": "a914bbb49318f0dfb016194b90cacb362d74f20be73087",
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/hashed-failing-script-discovery.json"
+      ],
+      "failure_mode_if_spent": "CONSENSUS_OR_NODE_BUG",
+      "label": "Hashed failing redeem script",
+      "notes": "OP_ELSE without preceding IF. A different redeem script requires investigation for a HASH160 second preimage.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2SH",
+      "subtier": "0A",
+      "tier": 0,
+      "usd_value_ref": "2.71"
+    },
+    {
+      "address_or_locator": "3FWS8GFtCsi6zidCqKVHArUrGkbXbksyf5",
+      "btc_balance": "0.00005500",
+      "canary_id": "failing_3FWS8GFtCsi6zidCqKVHArUrGkbXbksyf5",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "3FWS8GFtCsi6zidCqKVHArUrGkbXbksyf5",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": false,
+        "known_failing_redeem_script": "68",
+        "locking_script_hex": "a914979163654dae791f03040c63397560c83689f3d887",
+        "ny_suit_tagged": false
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/hashed-failing-script-discovery.json"
+      ],
+      "failure_mode_if_spent": "CONSENSUS_OR_NODE_BUG",
+      "label": "Hashed failing redeem script",
+      "notes": "OP_ENDIF without preceding IF. A different redeem script requires investigation for a HASH160 second preimage.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2SH",
+      "subtier": "0A",
+      "tier": 0,
+      "usd_value_ref": "2.71"
+    },
+    {
+      "address_or_locator": "5660d06bd69326c18ec63127b37fb3b32ea763c3846b3334c51beb6a800c57d3:0",
+      "btc_balance": "6.24632275",
+      "canary_id": "coinbase_759475_0",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "balance_basis": "original_destroyed",
+        "locking_script_hex": "0014017fed86bba5f31f955f8b316c7fb9bd45cb6cbc00000000000000000000000000000000000000",
+        "origin_height": 759475,
+        "outpoints": [
+          "5660d06bd69326c18ec63127b37fb3b32ea763c3846b3334c51beb6a800c57d3:0"
+        ]
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/coinbase-759475-zero-padding.json"
+      ],
+      "failure_mode_if_spent": "CONSENSUS_OR_NODE_BUG",
+      "label": "Block 759475 trailing OP_0",
+      "notes": "OP_0, PUSH20 payload, then trailing OP_0 instructions. ScriptPubKey evaluation necessarily ends with an empty false stack item. Not a bare witness program because extra bytes follow its program.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "OTHER",
+      "subtier": "0A",
+      "tier": 0,
+      "usd_value_ref": "308208.49"
+    },
+    {
+      "address_or_locator": "5660d06bd69326c18ec63127b37fb3b32ea763c3846b3334c51beb6a800c57d3:1",
+      "btc_balance": "0.06309416",
+      "canary_id": "coinbase_759475_1",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "balance_basis": "original_destroyed",
+        "locking_script_hex": "00144b7ca3fd2e08905dc0cc5e83289792834280b33c00000000000000000000000000000000000000",
+        "origin_height": 759475,
+        "outpoints": [
+          "5660d06bd69326c18ec63127b37fb3b32ea763c3846b3334c51beb6a800c57d3:1"
+        ]
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/coinbase-759475-zero-padding.json"
+      ],
+      "failure_mode_if_spent": "CONSENSUS_OR_NODE_BUG",
+      "label": "Block 759475 trailing OP_0",
+      "notes": "OP_0, PUSH20 payload, then trailing OP_0 instructions. ScriptPubKey evaluation necessarily ends with an empty false stack item. Not a bare witness program because extra bytes follow its program.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "OTHER",
+      "subtier": "0A",
+      "tier": 0,
+      "usd_value_ref": "3113.22"
+    }
+  ]
+}

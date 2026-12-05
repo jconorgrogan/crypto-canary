@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
+from starlette.datastructures import MutableHeaders
 
 from backend import verdict_engine, wallet_checker
 from backend.config import Settings, load_or_create_keys
@@ -38,6 +39,11 @@ PRIVATE_TOTAL_FIELDS = (
     "tier", "subtier", "label", "count", "total", "btc", "total_btc",
     "usd", "total_usd", "status", "proof_strength", "exposure_class", "value_btc",
 )
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
 CONFIDENCE_SCALE = [
     dict(level=0, code="NO_SIGNAL", label="No Signal", tone="clear",
          rule="0 proof-canary hits, control ratio < 2.0x, 0 anomalous lost/Patoshi verdicts"),
@@ -244,6 +250,25 @@ def _set_alert_cookie(response, request, profile):
                         secure=request.url.scheme == "https", path="/", max_age=60 * 60 * 24 * 365)
 
 
+class SecurityHeadersMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in SECURITY_HEADERS.items():
+                    headers[name] = value
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 def create_app(settings=None):
     @asynccontextmanager
     async def lifespan(application):
@@ -279,6 +304,7 @@ def create_app(settings=None):
                 return Response(status_code=403, headers={"Cache-Control": "no-store"})
         return await call_next(request)
 
+    application.add_middleware(SecurityHeadersMiddleware)
     application.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 
     @application.get("/", include_in_schema=False)

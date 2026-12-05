@@ -1,0 +1,306 @@
+{
+  "btc_usd_reference": "49342.39",
+  "coverage": {
+    "campaign_addresses": 39421,
+    "ny_suit_addresses": 39069,
+    "p11_rows": 151742
+  },
+  "files": {
+    "tier0_academic_burns.jsonl.gz": "6d3715466b52a02c1ac68df401d3d3d724f8d2b3d08a7e510993eb99b9539334",
+    "tier0_academic_burns.summary.json": "becaa80eee5beeb177402ded821c3ec78c7ad84d151f2ccf497d8d90361532b4",
+    "tier0_physics_burns.json": "48d1442d5185b95c483fc30edf848f5d2fad40ff4ca34c512c6cec18d06fabdf",
+    "tier1_confirmed_lost.json": "ddfd82a1938aea09e937b0d57ad2235dbe8315f9f39c3b3c460219e1e7d03fd1",
+    "tier2_satoshi_canonical.json": "706f3ec65e0c9b70acb812860e918afb7fb8d5eddfc8b907527a09bae7a001d0",
+    "tier3_patoshi_unmoved.jsonl.gz": "5e92458151d57e04f00c7dc431dff1af37a8900c63aae1c71969f28bc32cc713",
+    "tier3_patoshi_unmoved.summary.json": "16e882aac53bb429bdbee89a40dda191eed6fe4ce5afd6f8b5bce19a9ccecbe3",
+    "tier4_dormant_singlesig.json": "3bea6babe1f6835c4e18e9f93d5f6e751da616b1fa02ed23c6ab05c961816efc",
+    "tier4_physical_coins.jsonl.gz": "c07e7b1d894270d161deface2631c9bc463eca19971376e42839273fd6b2d0ad",
+    "tier4_physical_coins.summary.json": "886801954d7aab6454b1d00227137f1c3b301d9f4e0f32c612d47a5a4b4aad95",
+    "tier4_stealth_ladder.jsonl.gz": "0632275bc35112109dc6a5d93899b1e2c38ac6077835a4cb9ceb3c4c7eabfca3",
+    "tier4_stealth_ladder.summary.json": "1c5d55069d4ba1b7d727aaadbbefd247e769a7b42f283d5cfd2c0c83fda198dd",
+    "tier5_non_patoshi_p2pk.jsonl.gz": "89ef246153e68a13170fa05ba553db838c01e03bd01fcb3a1c6674babe5d22af",
+    "tier5_non_patoshi_p2pk.summary.json": "1d8365f4ad96c60504479415852517d9273eefe50280831c449f86d75923988d",
+    "tier6_math_canaries.json": "1e2bc5a79e4f2bd56bd4a905d3b0cb27253c233fce4fe1f2be5f1160c33f3fec"
+  },
+  "schema_version": 2,
+  "source_snapshots": {
+    "dec4_mover_block_heights": [
+      978770,
+      978773,
+      978774
+    ],
+    "dormancy_audit_reference_utc": "2026-12-04T18:00:00Z",
+    "fork_scan_btc_snapshot_heights": [],
+    "lost_btc_ledger_provider_tips": [
+      {
+        "hash": "000000000000000000007ba423a79b480875e576d386a73faa5e7d20f8e8d310",
+        "height": 974265
+      },
+      {
+        "hash": "000000000000000000007ba423a79b480875e576d386a73faa5e7d20f8e8d310",
+        "height": 974265
+      }
+    ],
+    "lost_btc_utxo_inventory": {
+      "hash": "00000000000000000001595977e6000ce56129f5c9b4073e31ccc30b90b97da9",
+      "height": 965000
+    },
+    "nums_balance_height": 978787,
+    "nums_probe_height": null,
+    "p11_metrics_block": 978177,
+    "p11_metrics_utc": "2026-11-30T10:23:46.344Z",
+    "tier1b_and_leads": {
+      "checked_utc": "2026-12-04T21:08:47Z",
+      "lead_records": 7,
+      "loss_records": 17,
+      "source": "data/canary_live_tier1b_and_leads_2026-12-04.json",
+      "tip_height": 978792
+    }
+  },
+  "sources": {
+    "data/addr_12ib7dAp_spends.json": "38ca8b04055d841a57bee917d2f397345280e3c7f0ba0321eac912370178195b",
+    "data/canary_live_check_2026-12-04.json": "cd8bab57b266108e3b911bb2ed61f684e006694c1b5ae42a7e6fb798c3103e10",
+    "data/canary_live_stolen_patoshi_2026-12-04.json": "a0909805008eb122e9e1766eefec27a09ac2244a309cd0b837cebcc96ea846b7",
+    "data/canary_live_tier1b_and_leads_2026-12-04.json": "ad9273d1c83e9c9d604c33c4ee5e121e93ceaf293688c3edcf85b3ef27fe1036",
+    "data/dormancy_patoshi_live_audit.json": "86b55420da988717a479647632eb38089bb6190cff141e26c8160fb76e964e55",
+    "data/live_p2pk_sample_978770_978774.json": "1cc973c4f41cf97383ffd40f389e0be0f70c87f90b94878b99c462256b968619",
+    "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json": "8e285321577afb0c90077d82c177e883a0337d45b0640602a8dddcb1d5658a1a",
+    "data/lost-btc-repo/discovery/bulk-burn-summary.json": "c1fa50e305c7eed8db0b4f810b20fb48efad12e949b3ce1b28fb695eefb2140b",
+    "data/lost-btc-repo/discovery/campaign-combined-recipients.txt": "dc9210600771f92abe99f3f8a9fcc007e2a6b2c9f0007c2547e9b81df1b84865",
+    "data/lost-btc-repo/discovery/coinbase-759475-zero-padding.json": "c32bc7cd43c88660ab8782e7110275d2a64583e195de8de9eab2ca0cd6099662",
+    "data/lost-btc-repo/discovery/discovery-cases.csv": "29f3180e8d1449ab2199c22a82801793483067eacd69bbf280b2cc648a172f9d",
+    "data/lost-btc-repo/discovery/hashed-failing-script-discovery.json": "8cb4e8552ebe06429296aae5be9e31d3855ca9cc8c3dee338b0be60f7f737cd1",
+    "data/lost-btc-repo/discovery/labeled-candidate-overlap.json": "1371fcf864589489d09b503240b206ccc2e0ae49006a5617001fcd46c9992aba",
+    "data/lost-btc-repo/discovery/large-dormant-2020-2024-entity-labels.json": "2d59cf3b1f3567325388eb8e3e6995e0f6b90b912aadd541d336b6b07230e965",
+    "data/lost-btc-repo/discovery/large-dormant-2020-2024-top-attribution.json": "a1a7b1d26a75a968a24bf73448b9f1b7bba4234f64d84b6665468e00a9d0e15b",
+    "data/lost-btc-repo/discovery/large-dormant-2020-2024-top500-new-addresses.json": "5e3d949cc03f60173142a7659868c86b8853aefd09f37905187125ab5b85a7a7",
+    "data/lost-btc-repo/discovery/low-complexity-hash-candidates.json": "76917ee829bfcbc814bde6b8f9f7ad05d995d7abc44a6cbe64be47fc74495fcd",
+    "data/lost-btc-repo/discovery/medium-dormant-2020-2024-entity-labels.json": "14f4d1651fee6358701cc2c1914cd16cfbcdb739e0eea7b08989d873c955a605",
+    "data/lost-btc-repo/discovery/noah-doe-addresses.txt": "3fba55fa01065529effcb46223d184a9eeb552c38319d2faf2b3734091e813cb",
+    "data/lost-btc-repo/discovery/patoshi-corpus.json": "8f598865404480120dcd41b47d4a3fd65432aa81e2c4ad16c19e53158419f2b0",
+    "data/lost-btc-repo/discovery/recent-contract-funded-losses-2024-2026.json": "5ae6677000a5bf09676d27453ff434a1f86166d3a708f9557821aeb60976037d",
+    "data/lost-btc-repo/discovery/snapshot-dormant-2012-2020-summary.json": "09feb13a4d8a1ee9a0cfa1aad023fb87ace97340b265c82df50f8324426aaf81",
+    "data/lost-btc-repo/ledger.csv": "a309e9bba478e46332547d0883d319cd6f99e6249036209916abd769cc21f6a3",
+    "data/lost-btc-repo/ledger.json": "ade8b9cde2897f96da33a3fe252d81cd47cbd60dbd84fef5fbeadf273764d153",
+    "data/lost-btc-repo/output_cases.json": "6a4a235fc2c2232e2cace3de8a8913ee9b9958c03b68b4ac7f431bdf908f0d04",
+    "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz": "60b6b167de1a6126e6bb83e10450bca916550878801df4c46ccba4210012cd43",
+    "data/lost-btc-repo/release/snapshot-all-old-script-inventory.jsonl.gz": "ef4ed644c7911e9ad9f9ed21d80f21b471228a50a1ef51dd9c29b84346e11fcd",
+    "data/lost-btc-repo/release/snapshot-dormant-2012-2020-script-inventory.jsonl.gz": "b35b3a0bfc20beab05f5677e8f6aa11c53710d7c0506cacd079995d4d0adcafe",
+    "data/p11_risq_addresses_ge1btc_2026-12-04.csv": "3d5dd228d0eb4d0e33c47fb1390c6174965cf61ef6c5af404f7a5a7cde1b4e24",
+    "data/p11_tiers_2026-12-04.json": "d772d9b54380c1733bd057627e7beb58c7e21fd2051fed1814d91575bd8fc387",
+    "data/patoshi/dec4_movers_vs_lopp_list.json": "0a8656f67ac171714e11e609bede94f902ac33367f208e0319630881f096c88e",
+    "data/patoshi/ecash_coinbase_utxos.csv": "11a31f13bc5225a4ce1358e259d322ab693242b0a53001ae61480f5d95b77d5c",
+    "data/patoshi/ecash_patoshi_blocks.txt": "feab4c15c3b58161e6ad4883bff5e6ed4f54d79d2a9123b6156bc610359fbfb8",
+    "data/patoshi/outspend_results.jsonl": "b010fe541ed79de2d3cf4488854c4d02a57e968c03df8fc2810b5bdc70689da4",
+    "data/spot_check.json": "10cb1392ea7101ad455c050f40f4bde89dba51545745d5e7b3d610da5a0441f1",
+    "work/canary_exp2_stolen_seized.md": "9bd08b69c6dacb8d7667b448fa23f2d71dc01e59734a323e5b71c9ba3e515acb",
+    "work/canary_exp3_onchain_cohorts.md": "7a708fc4272ac146e78ab300a38d504e2b96dae9abc7e3a96a68fdc637ce7c1d",
+    "work/dormancy-patoshi-deepdive.md": "d9ae574a9659d61f60b6c49c41fcb9a75f79992caa86eafa94e17e364732af9a",
+    "work/hidden-risks.md": "ba7b3ce4aafac6fc56f363ad3310114f94f1262703d2ccb717847574f0ff0f73",
+    "work/hidden_taproot_probe.json": "b61be26e1e289cd3cbec03c7e991033a00c128608cbbe7a9684896b8d4d18f8b"
+  },
+  "tiers": {
+    "0": {
+      "subtiers": {
+        "0A": {
+          "btc_balance": "2765.67273510",
+          "count": 11,
+          "name": "consensus_impossible",
+          "unknown_balances": 0,
+          "usd_value_ref": "136464902.71"
+        },
+        "0B": {
+          "btc_balance": "3461.28868680",
+          "count": 17,
+          "name": "hash_locked_burns",
+          "unknown_balances": 0,
+          "usd_value_ref": "170788256.29"
+        },
+        "0C": {
+          "btc_balance": "1.32047512",
+          "count": 7968,
+          "name": "academic_and_low_complexity_burns",
+          "unknown_balances": 7083,
+          "usd_value_ref": "65155.40"
+        }
+      },
+      "totals": {
+        "btc_balance": "6228.28189702",
+        "count": 7996,
+        "unknown_balances": 7083,
+        "usd_value_ref": "307318314.39"
+      }
+    },
+    "1": {
+      "subtiers": {
+        "1A": {
+          "btc_balance": "0.77044851",
+          "count": 3,
+          "name": "confirmed_lost_exposed",
+          "unknown_balances": 0,
+          "usd_value_ref": "38015.77"
+        },
+        "1B": {
+          "btc_balance": "10007.62421354",
+          "count": 24,
+          "name": "confirmed_lost_hash_protected",
+          "unknown_balances": 0,
+          "usd_value_ref": "493800096.92"
+        },
+        "1C": {
+          "btc_balance": "81353.72171322",
+          "count": 2,
+          "name": "stolen_hacked_defunct",
+          "unknown_balances": 0,
+          "usd_value_ref": "4014187064.73"
+        }
+      },
+      "totals": {
+        "btc_balance": "91362.11637527",
+        "count": 29,
+        "unknown_balances": 0,
+        "usd_value_ref": "4508025177.41"
+      }
+    },
+    "2": {
+      "subtiers": {
+        "2A": {
+          "btc_balance": "458.16821652",
+          "count": 11,
+          "name": "genesis_and_block9",
+          "unknown_balances": 1,
+          "usd_value_ref": "22607114.83"
+        }
+      },
+      "totals": {
+        "btc_balance": "458.16821652",
+        "count": 11,
+        "unknown_balances": 1,
+        "usd_value_ref": "22607114.83"
+      }
+    },
+    "3": {
+      "subtiers": {
+        "3A": {
+          "btc_balance": "883202.27000000",
+          "count": 17664,
+          "name": "patoshi_core_lt25k",
+          "unknown_balances": 0,
+          "usd_value_ref": "43579310855.23"
+        },
+        "3B": {
+          "btc_balance": "212550.22000000",
+          "count": 4251,
+          "name": "patoshi_extended_25k_50k",
+          "unknown_balances": 0,
+          "usd_value_ref": "10487735849.83"
+        }
+      },
+      "totals": {
+        "btc_balance": "1095752.49000000",
+        "count": 21915,
+        "unknown_balances": 0,
+        "usd_value_ref": "54067046705.05"
+      }
+    },
+    "4": {
+      "subtiers": {
+        "4A": {
+          "btc_balance": "66753.64329564",
+          "count": 3,
+          "name": "ancient_exposed_megawhales",
+          "unknown_balances": 0,
+          "usd_value_ref": "3293784301.41"
+        },
+        "4B": {
+          "btc_balance": "426834.23623327",
+          "count": 2000,
+          "name": "stealth_harvest_dollar_ladder",
+          "unknown_balances": 0,
+          "usd_value_ref": "21061021349.57"
+        },
+        "4C": {
+          "btc_balance": "164015.59545680",
+          "count": 3,
+          "name": "seized_sanctioned_custody",
+          "unknown_balances": 0,
+          "usd_value_ref": "8092921477.11"
+        },
+        "4D": {
+          "btc_balance": "195710.36375103",
+          "count": 21,
+          "name": "dormant_case_anchors",
+          "unknown_balances": 1,
+          "usd_value_ref": "9656817095.25"
+        },
+        "4P": {
+          "btc_balance": "17630.03543047",
+          "count": 629,
+          "name": "physical_coins_casascius",
+          "unknown_balances": 0,
+          "usd_value_ref": "869908083.92"
+        }
+      },
+      "totals": {
+        "btc_balance": "870943.87416721",
+        "count": 2656,
+        "unknown_balances": 1,
+        "usd_value_ref": "42974452307.27"
+      }
+    },
+    "5": {
+      "subtiers": {
+        "5A": {
+          "btc_balance": "611795.11112768",
+          "count": 12375,
+          "name": "non_patoshi_p2pk",
+          "unknown_balances": 0,
+          "usd_value_ref": "30187432973.36"
+        }
+      },
+      "totals": {
+        "btc_balance": "611795.11112768",
+        "count": 12375,
+        "unknown_balances": 0,
+        "usd_value_ref": "30187432973.36"
+      }
+    },
+    "6": {
+      "subtiers": {
+        "6A": {
+          "btc_balance": "2472.27699366",
+          "count": 4,
+          "name": "nums_taproot_keypath",
+          "unknown_balances": 0,
+          "usd_value_ref": "121988055.61"
+        },
+        "6B": {
+          "btc_balance": "75.00139762",
+          "count": 77,
+          "name": "puzzle_bitlength_speedometer",
+          "unknown_balances": 72,
+          "usd_value_ref": "3700748.21"
+        },
+        "6C": {
+          "btc_balance": "0.00000000",
+          "count": 0,
+          "name": "fork_leak_watchlist_spec",
+          "unknown_balances": 0,
+          "usd_value_ref": "0.00"
+        }
+      },
+      "totals": {
+        "btc_balance": "2547.27839128",
+        "count": 81,
+        "unknown_balances": 72,
+        "usd_value_ref": "125688803.82"
+      }
+    }
+  },
+  "total": {
+    "btc_balance": "2679087.32017498",
+    "count": 45063,
+    "unknown_balances": 7157,
+    "usd_value_ref": "132192571396.13"
+  }
+}

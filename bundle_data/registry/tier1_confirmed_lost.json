@@ -1,0 +1,1094 @@
+{
+  "archived_records": [
+    {
+      "address_or_locator": "3DfG823SDGpqDahhuw9upRqXsRDUBSfi9d",
+      "btc_balance": "0.00000000",
+      "canary_id": "loss_3DfG823SDGpqDahhuw9upRqXsRDUBSfi9d",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "3DfG823SDGpqDahhuw9upRqXsRDUBSfi9d",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "reported_btc": "27.00000000",
+        "source_case": "promod3r_ledger_change_27",
+        "spent_outputs": 2
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_stolen_patoshi_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Pr0M0d3r   inaccessible Ledger change address",
+      "notes": "Empty in the December 4 cache after two spent outputs in January to March 2024.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2SH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "0.00"
+    }
+  ],
+  "balance_audit": {
+    "checked_utc": "2026-12-04T21:08:47Z",
+    "earlier_dec4_loss_records": 10,
+    "latest_loss_records": 17,
+    "latest_source": "data/canary_live_tier1b_and_leads_2026-12-04.json",
+    "scope": "All active loss balances known. Earlier checks retain their own height or unknown height.",
+    "tip_height": 978792
+  },
+  "conditional_intake_queue": [
+    {
+      "additional_gate": "Refresh the local UTXO baseline when only a snapshot balance is available.",
+      "address": "3N9YcPBDky9UsMx1RTk33tL4jDkZfSnsPk",
+      "balance_evidence": "1.00000000 P11",
+      "evidence_source": "work/canary_exp2_stolen_seized.md",
+      "exposure_evidence": "Hit #148968, scripthash, P11-exposed P2SH.",
+      "lead": "Chatex",
+      "live_balance_check": {
+        "btc_balance": "1.00000000",
+        "checked_utc": "2026-12-04T21:08:47Z",
+        "evidence_source": "data/canary_live_tier1b_and_leads_2026-12-04.json",
+        "snapshot_height": 978792,
+        "spent_outputs": 23
+      },
+      "promotion_gate": "SDN-derived dataset label. Require exact address in a locally archived designation or authenticated case evidence, plus the actual redeem script and signing threshold.",
+      "target_subtier": "4C"
+    },
+    {
+      "additional_gate": "Refresh the local UTXO baseline when only a snapshot balance is available.",
+      "address": "bc1q4vxn43l44h30nkluqfxd9eckf45vr2awz38lwa",
+      "balance_evidence": "13,003.01866066 at 965000",
+      "evidence_source": "work/canary_exp2_stolen_seized.md",
+      "exposure_evidence": "Miss. P2WPKH; prior disclosure unknown.",
+      "lead": "reported UK confiscation",
+      "live_balance_check": {
+        "btc_balance": "13003.02310461",
+        "checked_utc": "2026-12-04T21:08:47Z",
+        "evidence_source": "data/canary_live_tier1b_and_leads_2026-12-04.json",
+        "snapshot_height": 978792,
+        "spent_outputs": 0
+      },
+      "promotion_gate": "Single provider label. Require official address or outpoint linkage and a baseline.",
+      "target_subtier": "4C"
+    },
+    {
+      "additional_gate": "Refresh the local UTXO baseline when only a snapshot balance is available.",
+      "address": "16aEn4p6hK4FMpLtJGpoQZMZ946sDg1Z6n",
+      "balance_evidence": "4,503.25860000 at 965000",
+      "evidence_source": "work/canary_exp2_stolen_seized.md",
+      "exposure_evidence": "Miss. P2PKH; prior disclosure unknown.",
+      "lead": "disputed Zonda reserve",
+      "live_balance_check": {
+        "btc_balance": "4503.25950922",
+        "checked_utc": "2026-12-04T21:08:47Z",
+        "evidence_source": "data/canary_live_tier1b_and_leads_2026-12-04.json",
+        "snapshot_height": 978792,
+        "spent_outputs": 0
+      },
+      "promotion_gate": "CEO claim and counterevidence conflict. Keep out of seizure and confirmed-loss totals. Require authenticated evidence of current legal control or freeze for 4C. A verified abandonment or defunct-custody conclusion could instead qualify for 1C.",
+      "target_subtier": "4C"
+    },
+    {
+      "additional_gate": "Refresh the local UTXO baseline when only a snapshot balance is available.",
+      "address": "1LdRcdxfbSnmCYYNdeYpUnztiYzVfBEQeC",
+      "balance_evidence": "53,880.06669170 cache",
+      "evidence_source": "work/canary_exp2_stolen_seized.md",
+      "exposure_evidence": "Miss. P2PKH, zero spent outputs, hash-protected on available evidence.",
+      "lead": "1LdRcdxf",
+      "promotion_gate": "The cache label suggests Mt. Gox. Discovery calls it unattributed. Require an incident-to-funding trace or keep it on a generic dormancy watch.",
+      "target_subtier": "1C"
+    },
+    {
+      "additional_gate": "Refresh the local UTXO baseline when only a snapshot balance is available.",
+      "address": "1F5RtdjZaDSBHmR3nRaveHTMgLsShC1zRi",
+      "balance_evidence": "880.58144933 at 965000",
+      "evidence_source": "work/canary_exp2_stolen_seized.md",
+      "exposure_evidence": "Miss. Captured P2PKH output; prior disclosure unknown.",
+      "lead": "second BitMillions reserve",
+      "live_balance_check": {
+        "btc_balance": "880.59210079",
+        "checked_utc": "2026-12-04T21:08:47Z",
+        "evidence_source": "data/canary_live_tier1b_and_leads_2026-12-04.json",
+        "snapshot_height": 978792,
+        "spent_outputs": 0
+      },
+      "promotion_gate": "Forum attribution and one captured output. Verify its outpoint, current unspent status and key history.",
+      "target_subtier": "1C"
+    },
+    {
+      "additional_gate": "Refresh the local UTXO baseline when only a snapshot balance is available.",
+      "address": "1923qxU74HWWz75LgWTsPE4FT9Zyd6n6bv",
+      "balance_evidence": "3.42587726 P11",
+      "evidence_source": "work/canary_exp2_stolen_seized.md",
+      "exposure_evidence": "Hit #76636, pubkeyhash, P11-exposed P2PKH.",
+      "lead": "Agora Market",
+      "live_balance_check": {
+        "btc_balance": "3.42587726",
+        "checked_utc": "2026-12-04T21:08:47Z",
+        "evidence_source": "data/canary_live_tier1b_and_leads_2026-12-04.json",
+        "snapshot_height": 978792,
+        "spent_outputs": 402
+      },
+      "promotion_gate": "Historical forum tag. Require escrow or reserve role corroboration and activity review.",
+      "target_subtier": "1C"
+    },
+    {
+      "additional_gate": "Refresh the local UTXO baseline when only a snapshot balance is available.",
+      "address": "152p1VPp2UYceP9BLtJRLoMgoErQRCryTt",
+      "balance_evidence": "2,350.00000000 at 965000",
+      "evidence_source": "work/canary_exp2_stolen_seized.md",
+      "exposure_evidence": "Miss. P2PKH; prior disclosure unknown.",
+      "lead": "Agora Market",
+      "live_balance_check": {
+        "btc_balance": "2350.00170203",
+        "checked_utc": "2026-12-04T21:08:47Z",
+        "evidence_source": "data/canary_live_tier1b_and_leads_2026-12-04.json",
+        "snapshot_height": 978792,
+        "spent_outputs": 0
+      },
+      "promotion_gate": "Historical forum tag. Require escrow or reserve role corroboration and a baseline.",
+      "target_subtier": "1C"
+    }
+  ],
+  "confirmed_loss_totals": {
+    "btc_balance": "10008.39466205",
+    "count": 27,
+    "unknown_balances": 0,
+    "usd_value_ref": "493838112.69"
+  },
+  "records": [
+    {
+      "address_or_locator": "eb5b761c7380ed4c6adf688f9e5ab94953dcabeda47d9eeabd77261902fccccf:1",
+      "btc_balance": "8999.00691948",
+      "canary_id": "loss_167ZWTT8n6s4ya8cGjqNNQjDwDGY31vmHg",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "167ZWTT8n6s4ya8cGjqNNQjDwDGY31vmHg",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978787,
+        "campaign_tagged": true,
+        "historical_balance_btc": "8999.00000000",
+        "ny_suit_tagged": true,
+        "outpoints": [
+          "eb5b761c7380ed4c6adf688f9e5ab94953dcabeda47d9eeabd77261902fccccf:1"
+        ],
+        "reported_btc": "8999.00000000",
+        "source_case": "btcsupply_167ZWTT8n6s4ya8cGjqNNQjDwDGY31vmHg",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/ledger.json",
+        "data/canary_live_check_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Stone Man: original change output",
+      "notes": "Original claimant published the address. The original output amount and current spend status are checked; absence of a private key cannot be proved. Later unsolicited deposits excluded. Address balance verified in the December 4 block 978,787.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "444032509.03"
+    },
+    {
+      "address_or_locator": "1BdE3uE4xLqWHfrjuPWmAywshfBX8v7xA2",
+      "btc_balance": "3.14482423",
+      "canary_id": "loss_1BdE3uE4xLqWHfrjuPWmAywshfBX8v7xA2",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1BdE3uE4xLqWHfrjuPWmAywshfBX8v7xA2",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "reported_btc": "3.14482423",
+        "source_case": "btcsupply_1BdE3uE4xLqWHfrjuPWmAywshfBX8v7xA2",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "btcsupply lost-key lead · 1BdE3uE4xLqWH",
+      "notes": "Sourced candidate; balance does not prove lost keys. Includes later dust. Overlaps existing anchored cases where same address; do not add twice. Original source confidence: medium Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "155173.14"
+    },
+    {
+      "address_or_locator": "15ZMCFvj6LBnNPufa97LEo6544XScqETP6",
+      "btc_balance": "31.22784420",
+      "canary_id": "loss_15ZMCFvj6LBnNPufa97LEo6544XScqETP6",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "15ZMCFvj6LBnNPufa97LEo6544XScqETP6",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": true,
+        "ny_suit_tagged": true,
+        "reported_btc": "31.22784420",
+        "source_case": "btcsupply_15ZMCFvj6LBnNPufa97LEo6544XScqETP6",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "btcsupply lost-key lead · 15ZMCFvj6LBnN",
+      "notes": "Sourced candidate; balance does not prove lost keys. Includes later dust. Overlaps existing anchored cases where same address; do not add twice. Original source confidence: medium Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "1540856.47"
+    },
+    {
+      "address_or_locator": "1HAEA2h7it1w8U1sLgQYNS9eYLjTCR6Z9E",
+      "btc_balance": "5.66100000",
+      "canary_id": "loss_1HAEA2h7it1w8U1sLgQYNS9eYLjTCR6Z9E",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1HAEA2h7it1w8U1sLgQYNS9eYLjTCR6Z9E",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "reported_btc": "5.66100000",
+        "source_case": "btcsupply_1HAEA2h7it1w8U1sLgQYNS9eYLjTCR6Z9E",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "btcsupply lost-key lead · 1HAEA2h7it1w8",
+      "notes": "Sourced candidate; balance does not prove lost keys. Includes later dust. Overlaps existing anchored cases where same address; do not add twice. Original source confidence: high Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "279327.27"
+    },
+    {
+      "address_or_locator": "1Jf48wufcDpPQ2EEgX1jUULuTHVzDhqBSF",
+      "btc_balance": "556.53074427",
+      "canary_id": "loss_1Jf48wufcDpPQ2EEgX1jUULuTHVzDhqBSF",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1Jf48wufcDpPQ2EEgX1jUULuTHVzDhqBSF",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978787,
+        "campaign_tagged": true,
+        "ny_suit_tagged": true,
+        "reported_btc": "556.53074427",
+        "source_case": "btcsupply_1Jf48wufcDpPQ2EEgX1jUULuTHVzDhqBSF",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_check_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "btcsupply lost-key lead · 1Jf48wufcDpPQ",
+      "notes": "Sourced candidate; balance does not prove lost keys. Includes later dust. Overlaps existing anchored cases where same address; do not add twice. Original source confidence: high Address balance verified in the December 4 block 978,787.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "27460557.03"
+    },
+    {
+      "address_or_locator": "db4b07ca9199fda3bf520ebf5cdc451d56e038f4bb670c1b9323c22bed4c3367:45",
+      "btc_balance": "103.20835338",
+      "canary_id": "loss_166BuLPWHUjqoqiYp5rGE3B5r5AmqgHpoL",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "166BuLPWHUjqoqiYp5rGE3B5r5AmqgHpoL",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978787,
+        "campaign_tagged": true,
+        "historical_balance_btc": "103.20832384",
+        "ny_suit_tagged": true,
+        "outpoints": [
+          "db4b07ca9199fda3bf520ebf5cdc451d56e038f4bb670c1b9323c22bed4c3367:45",
+          "75725e7da9f1899e8bfd247c66e999f0caf61eb140427ea79e2da64b0dfb0f3a:1",
+          "0eb7a30dea0405cd7ee96ba78bac198bd028fbdce2798f5d8ff177d88d684dd5:1",
+          "08d92fa09f164b26a696c53af194154b5a9635de7695529a3815710ff7bbfd99:1",
+          "9eb32d1b7869862f419360f59fd8d57d1bb3d24823b4920d7baae5b1e0e065fa:1",
+          "5a6fd786187b1925e8843e5b892f6c2982557048b8b72f735d4a642e50c2e53d:1",
+          "0c9b37bb0c3e8bba9515c3595ae56f857d96cfbf993ab204e2dda005db94d994:1",
+          "a242ecdb0f068f11c561e4db1f345f957a4875ab411115b34b4145cca0b6e18b:1",
+          "3a056658bbbd7533a7dea5ccf848a2ea730a6ccc33b1eff368d4ad04852aa186:1",
+          "50af4f8d93d8e582c06aa231253b471944de24758751d2a2f0fc9c0b3c23da3b:1",
+          "774713c2813fbf062a170c0cc86ed4e9504ef6e1f6650b4a3526c1f50732cfd9:1",
+          "91c500c76ec5bf8c31fbb5fb51bee39c25874b06e2e3e0d28deb62244d164e32:1",
+          "59d2409798fda187cd3cbdac8571d98799dc5103486a41d12f9bf280deaa19f7:1",
+          "b99c1bb1c43f54d480129c07fe95b20174ebd8fe2b8656a7c556cb380ee13c12:1",
+          "85fc39b6b8b5cbe620f57b2f6fdc8ba15e57ca7b23f3323ac8a27102c6cde606:0",
+          "62d572476b4ef0920baf0390b046d7e883e6ad20dddecb03ce28da0f34f434cf:1",
+          "9d986a98a8a0003bbd09be9ab0f3724b4f512c7648057fd2d2f20056d763d637:1",
+          "c0af87dc2eb0154ff48dac505b6bb0a0eac13d34c42fdcf32c489cca80287e34:1",
+          "18a9cbeab5668892ee28fbd531fbd472050efac2ad52f21402cb4885dd5a1f10:1",
+          "9e9a5f93ef068b1e45176af9460a0d388b445178a97498b5a7eb7977e4b6b601:1",
+          "4b40e84f05c1a41ff77d0710015fae89aa2a87ad2a71e99916f336b8e84c7924:40",
+          "65b127f12a42b63ad6341a328ee5bc870f36c15cb9ea82610901639e4920bac2:1",
+          "d30d9500a9cd3a98a559b3b8dd7e8da0136c2da6804fb969c1888d8b68481081:48",
+          "b3b308aeb596415feecf5d1791c858f288e1ad270a7c4747473c1fa94cd2a571:1",
+          "0dd82f448cf70d151123353d417be425835f5ef5d69ca828e956b9a602a1c7ae:1",
+          "5f704948dd33dae0b997c9cd4d70cbbbfc74adc42533d7f61695502bd4cf7583:1",
+          "2ee8291656796dc6f3d1b48b0baaa09ca7d89c247fd8ed398ef1928de75b2e52:35",
+          "52c9d1fa7a9eb48957cf9ec3ec9811704db918b4f54e87734a6f2624217aa81f:1"
+        ],
+        "reported_btc": "103.20835338",
+        "source_case": "btcsupply_166BuLPWHUjqoqiYp5rGE3B5r5AmqgHpoL",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/output_cases.json",
+        "data/canary_live_check_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "bubbabojangles discarded drive and deleted backup (2017 report)",
+      "notes": "Claimant published address; described 2011 mining, lost wallet.dat, damaged/discarded drive, and deleted encrypted backup. Include only outputs created before 2017-06-16 report; exclude later unsolicited dust. Ownership and loss are self-reported, not proven; historical output amounts are independently queryable. Address balance verified in the December 4 block 978,787.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "5092546.82"
+    },
+    {
+      "address_or_locator": "024be01ba8ad0edd6a0b3fc0775ab1c3ebca0f01da401694a4ae0f0704828f86:0",
+      "btc_balance": "19.77511500",
+      "canary_id": "loss_1LdZZqbEzDKb74CYrqmiBvDnX7n6b8TYKR",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1LdZZqbEzDKb74CYrqmiBvDnX7n6b8TYKR",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "historical_balance_btc": "19.77511500",
+        "ny_suit_tagged": false,
+        "outpoints": [
+          "024be01ba8ad0edd6a0b3fc0775ab1c3ebca0f01da401694a4ae0f0704828f86:0"
+        ],
+        "reported_btc": "19.77511500",
+        "source_case": "btcsupply_1LdZZqbEzDKb74CYrqmiBvDnX7n6b8TYKR",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/output_cases.json",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "alecksc wiped and sold laptop (2013)",
+      "notes": "Original poster published address and said Bitcoin-QT laptop had been wiped and sold via third-party shop without backing up keys. One original output remains unspent. Self-report is not cryptographic proof of key destruction. Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "975751.44"
+    },
+    {
+      "address_or_locator": "1EJ8Sqo2EShCB5tDWkj8pufi4yz7HwxqfW",
+      "btc_balance": "128.65202187",
+      "canary_id": "loss_1EJ8Sqo2EShCB5tDWkj8pufi4yz7HwxqfW",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1EJ8Sqo2EShCB5tDWkj8pufi4yz7HwxqfW",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978787,
+        "campaign_tagged": true,
+        "ny_suit_tagged": true,
+        "reported_btc": "128.65202187",
+        "source_case": "btcsupply_1EJ8Sqo2EShCB5tDWkj8pufi4yz7HwxqfW",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_check_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "btcsupply lost-key lead · 1EJ8Sqo2EShCB",
+      "notes": "Sourced candidate; balance does not prove lost keys. Includes later dust. Overlaps existing anchored cases where same address; do not add twice. Original source confidence: medium Address balance verified in the December 4 block 978,787.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "6347998.24"
+    },
+    {
+      "address_or_locator": "1EAd1Qua6fzyenPeSMRxYcpbcKgYUBpxQ7",
+      "btc_balance": "0.06693388",
+      "canary_id": "loss_1EAd1Qua6fzyenPeSMRxYcpbcKgYUBpxQ7",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1EAd1Qua6fzyenPeSMRxYcpbcKgYUBpxQ7",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "reported_btc": "0.06693388",
+        "source_case": "btcsupply_1EAd1Qua6fzyenPeSMRxYcpbcKgYUBpxQ7",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "btcsupply lost-key lead · 1EAd1Qua6fzye",
+      "notes": "Sourced candidate; balance does not prove lost keys. Includes later dust. Overlaps existing anchored cases where same address; do not add twice. Original source confidence: medium Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "3302.68"
+    },
+    {
+      "address_or_locator": "05c42b16d2b384cf602fae2d97d2e557f442252fb2f4f695eb81991a13443777:0",
+      "btc_balance": "1.20000000",
+      "canary_id": "loss_16DsRFSCbv8aPMmDcbP4wYsS4FV9hf6rt2",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "16DsRFSCbv8aPMmDcbP4wYsS4FV9hf6rt2",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "historical_balance_btc": "1.20000000",
+        "ny_suit_tagged": false,
+        "outpoints": [
+          "05c42b16d2b384cf602fae2d97d2e557f442252fb2f4f695eb81991a13443777:0"
+        ],
+        "reported_btc": "1.20000000",
+        "source_case": "btcsupply_16DsRFSCbv8aPMmDcbP4wYsS4FV9hf6rt2",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/output_cases.json",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "ksd5 overwritten change key (2010)",
+      "notes": "Owner reported overwriting wallet.dat after donating 0.01 BTC and losing 1.2 BTC change. Address attribution is Raghav Sood's forensic inference, not an address published by owner. Both public APIs show the single original output unspent. Not proof of irrecoverability. Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "59210.87"
+    },
+    {
+      "address_or_locator": "a26245890834c2d628dfb7555b9ce8019d2b008e0a1fd616fc411ba9b58adb91:1",
+      "btc_balance": "0.49861000",
+      "canary_id": "loss_1AdHAc4kYrMzwijP75b4qp4xqP3ZRuFqL1",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1AdHAc4kYrMzwijP75b4qp4xqP3ZRuFqL1",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "historical_balance_btc": "0.49850000",
+        "ny_suit_tagged": false,
+        "outpoints": [
+          "a26245890834c2d628dfb7555b9ce8019d2b008e0a1fd616fc411ba9b58adb91:1"
+        ],
+        "reported_btc": "0.49861000",
+        "source_case": "btcsupply_1AdHAc4kYrMzwijP75b4qp4xqP3ZRuFqL1",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/output_cases.json",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "MultiBit issue 524 missing change key (2014)",
+      "notes": "Owner published address and transaction. Developer acknowledged apparent missing key and possible recovery using wallet analysis. Another commenter described their own successfully recovered/confused wallet: this is NOT recovery of the original case. Only the original 0.4985 BTC change output included; later 0.00011 BTC excluded. Issue closed after publishing safety improvements, not evidence of original funds spending. Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "24602.61"
+    },
+    {
+      "address_or_locator": "1BYsmmrrfTQ1qm7KcrSLxnX7SaKQREPYFP",
+      "btc_balance": "13.34690781",
+      "canary_id": "loss_1BYsmmrrfTQ1qm7KcrSLxnX7SaKQREPYFP",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1BYsmmrrfTQ1qm7KcrSLxnX7SaKQREPYFP",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "reported_btc": "13.00000000",
+        "source_case": "wired_13",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_stolen_patoshi_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "WIRED destroyed mining-wallet keys",
+      "notes": "Firsthand reporting of deliberate key destruction. CryptoAssetRecovery article directly links this address as WIRED wallet. No current balance queried; 13 BTC is approximate historical claim. Not among btcsupply11. Address balance verified in the December 4 cached check with unspecified height.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "658568.33"
+    },
+    {
+      "address_or_locator": "1KYYVUwWSMrNkje41jzvubSRsjABu3EUt6",
+      "btc_balance": "33.54003735",
+      "canary_id": "loss_1KYYVUwWSMrNkje41jzvubSRsjABu3EUt6",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1KYYVUwWSMrNkje41jzvubSRsjABu3EUt6",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": true,
+        "ny_suit_tagged": true,
+        "reported_btc": "33.54000000",
+        "source_case": "ketubi-client-corrupt-wallet-3354",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_stolen_patoshi_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "ketubi client: corrupt 2011 wallet backup",
+      "notes": "2017-12-16 report. 33.54 BTC stated by purported recovery helper in December 2017; not current verified balance. Helper says client copied wallet while its old mining client was running, retained a corrupt USB copy, and no longer had original drive. OP returned in November 2020 still seeking recovery. No successful recovery reported in reviewed thread through June 2021. Attribution is a helper claim, not authenticated ownership; replies question whether the file is encrypted or watch-only. Permanent loss is unproven. Address already occurs in Noah/dormant/campaign cohorts; new loss attribution only. Address balance verified in the December 4 cached check with unspecified height.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "1654945.60"
+    },
+    {
+      "address_or_locator": "1573vMtM5nM6p9ce13hxQHfsuh31qEfit9",
+      "btc_balance": "7.83130200",
+      "canary_id": "loss_1573vMtM5nM6p9ce13hxQHfsuh31qEfit9",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1573vMtM5nM6p9ce13hxQHfsuh31qEfit9",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "reported_btc": "7.80000000",
+        "source_case": "cualquier-blockchain-missing-address-78",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "cualquier: Blockchain.info missing address after relogin",
+      "notes": "2018-01-18 report. 7.8 BTC in January 2018 thread title; not current verified balance. Owner describes February 2016 address creation/deposits followed by address vanishing after relogin during interface transition. January 2018 followups say private key and wallet JSON backup unavailable; old recovery words restore login rather than missing imported key. No recovery reported through last January 25 post. Other address 1Dv4nM1eBpasjXssNvF9hb7dnXYoR8JLoZ was successfully restored and is excluded. Bug cause and permanent loss unproven. Already in broad dormant cohort; new loss attribution only. Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "386415.16"
+    },
+    {
+      "address_or_locator": "195wVt7GUM4iF38dkJskVzkote9v7UEeuH",
+      "btc_balance": "0.09778000",
+      "canary_id": "loss_195wVt7GUM4iF38dkJskVzkote9v7UEeuH",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "195wVt7GUM4iF38dkJskVzkote9v7UEeuH",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "source_case": "blockchain_wallet_api_6522_missing_nonhd_cohort",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/discovery/recent-contract-funded-losses-2024-2026.json",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Blockchain.com wallet API: six funded addresses reported missing",
+      "notes": "November29,2024 public report of missing non-HD addresses created via wallet API in2020. Single-provider address summaries checked November2,2026 show1.42745550BTC unspent across6addresses,52outputs. Issue open; no recovery in visible discussion. 49exact output anchors (1.41917402BTC) captured; remainder summary-backed after request timeout. Captured output dates July-August2020. Permanent key loss and ownership not independently proven; possible wallet storage/UI/access failure. New to this case catalog, not a previously unpublished incident. Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "4824.70"
+    },
+    {
+      "address_or_locator": "1ModaW3tPdWae49dELuK4fvKr8GSTCcgZb",
+      "btc_balance": "0.59647683",
+      "canary_id": "loss_1ModaW3tPdWae49dELuK4fvKr8GSTCcgZb",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1ModaW3tPdWae49dELuK4fvKr8GSTCcgZb",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "source_case": "blockchain_wallet_api_6522_missing_nonhd_cohort",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/discovery/recent-contract-funded-losses-2024-2026.json",
+        "data/canary_live_stolen_patoshi_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Blockchain.com wallet API: six funded addresses reported missing",
+      "notes": "November29,2024 public report of missing non-HD addresses created via wallet API in2020. Single-provider address summaries checked November2,2026 show1.42745550BTC unspent across6addresses,52outputs. Issue open; no recovery in visible discussion. 49exact output anchors (1.41917402BTC) captured; remainder summary-backed after request timeout. Captured output dates July-August2020. Permanent key loss and ownership not independently proven; possible wallet storage/UI/access failure. New to this case catalog, not a previously unpublished incident. Address balance verified in the December 4 cached check with unspecified height.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "29431.59"
+    },
+    {
+      "address_or_locator": "1MEa8ixXQxaUs7LDTKTcvvvux9ZAmCnNQv",
+      "btc_balance": "0.19590400",
+      "canary_id": "loss_1MEa8ixXQxaUs7LDTKTcvvvux9ZAmCnNQv",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1MEa8ixXQxaUs7LDTKTcvvvux9ZAmCnNQv",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "source_case": "blockchain_wallet_api_6522_missing_nonhd_cohort",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/discovery/recent-contract-funded-losses-2024-2026.json",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Blockchain.com wallet API: six funded addresses reported missing",
+      "notes": "November29,2024 public report of missing non-HD addresses created via wallet API in2020. Single-provider address summaries checked November2,2026 show1.42745550BTC unspent across6addresses,52outputs. Issue open; no recovery in visible discussion. 49exact output anchors (1.41917402BTC) captured; remainder summary-backed after request timeout. Captured output dates July-August2020. Permanent key loss and ownership not independently proven; possible wallet storage/UI/access failure. New to this case catalog, not a previously unpublished incident. Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "9666.37"
+    },
+    {
+      "address_or_locator": "1WgwrkYUNxWSmwzNKmo8s4CvACCNBDnP7",
+      "btc_balance": "0.52901319",
+      "canary_id": "loss_1WgwrkYUNxWSmwzNKmo8s4CvACCNBDnP7",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1WgwrkYUNxWSmwzNKmo8s4CvACCNBDnP7",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "source_case": "blockchain_wallet_api_6522_missing_nonhd_cohort",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/discovery/recent-contract-funded-losses-2024-2026.json",
+        "data/canary_live_stolen_patoshi_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Blockchain.com wallet API: six funded addresses reported missing",
+      "notes": "November29,2024 public report of missing non-HD addresses created via wallet API in2020. Single-provider address summaries checked November2,2026 show1.42745550BTC unspent across6addresses,52outputs. Issue open; no recovery in visible discussion. 49exact output anchors (1.41917402BTC) captured; remainder summary-backed after request timeout. Captured output dates July-August2020. Permanent key loss and ownership not independently proven; possible wallet storage/UI/access failure. New to this case catalog, not a previously unpublished incident. Address balance verified in the December 4 cached check with unspecified height.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "26102.78"
+    },
+    {
+      "address_or_locator": "16HM55SKxNpVRcDMgEpGDTgggL7kEY4rTc",
+      "btc_balance": "0.00300000",
+      "canary_id": "loss_16HM55SKxNpVRcDMgEpGDTgggL7kEY4rTc",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "16HM55SKxNpVRcDMgEpGDTgggL7kEY4rTc",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "source_case": "blockchain_wallet_api_6522_missing_nonhd_cohort",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/discovery/recent-contract-funded-losses-2024-2026.json",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Blockchain.com wallet API: six funded addresses reported missing",
+      "notes": "November29,2024 public report of missing non-HD addresses created via wallet API in2020. Single-provider address summaries checked November2,2026 show1.42745550BTC unspent across6addresses,52outputs. Issue open; no recovery in visible discussion. 49exact output anchors (1.41917402BTC) captured; remainder summary-backed after request timeout. Captured output dates July-August2020. Permanent key loss and ownership not independently proven; possible wallet storage/UI/access failure. New to this case catalog, not a previously unpublished incident. Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "148.03"
+    },
+    {
+      "address_or_locator": "16sZXc8qYgUSrFBs4wH2Lr7vapHMfX98kp",
+      "btc_balance": "0.00528148",
+      "canary_id": "loss_16sZXc8qYgUSrFBs4wH2Lr7vapHMfX98kp",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "16sZXc8qYgUSrFBs4wH2Lr7vapHMfX98kp",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "source_case": "blockchain_wallet_api_6522_missing_nonhd_cohort",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/discovery/recent-contract-funded-losses-2024-2026.json",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Blockchain.com wallet API: six funded addresses reported missing",
+      "notes": "November29,2024 public report of missing non-HD addresses created via wallet API in2020. Single-provider address summaries checked November2,2026 show1.42745550BTC unspent across6addresses,52outputs. Issue open; no recovery in visible discussion. 49exact output anchors (1.41917402BTC) captured; remainder summary-backed after request timeout. Captured output dates July-August2020. Permanent key loss and ownership not independently proven; possible wallet storage/UI/access failure. New to this case catalog, not a previously unpublished incident. Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "260.60"
+    },
+    {
+      "address_or_locator": "13XXi7R7Dd3fP7PD3ANEk5SdvZbDmaXtDZ",
+      "btc_balance": "0.03242349",
+      "canary_id": "loss_13XXi7R7Dd3fP7PD3ANEk5SdvZbDmaXtDZ",
+      "default_severity": "CRITICAL",
+      "details": {
+        "address": "13XXi7R7Dd3fP7PD3ANEk5SdvZbDmaXtDZ",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "exposure_evidence": "Live-verified P2PKH reuse at block 978792",
+        "last_verified_spend": "2015-12-22",
+        "ny_suit_tagged": false,
+        "source_case": "multibit_745_lost_key_a",
+        "spent_outputs": 247
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "MultiBit #745   broken computer, lost key files",
+      "notes": "Owner directly published two affected addresses after computer broke and two key files were lost. Maintainer explains keys must be recovered from storage. No recovery announcement; amount unstated and no current balance checked. Same incident as other #745 address; do not duplicate incident count. Address balance verified in the December 4 block 978,792. Exposed at rest through historical P2PKH spends; missed by P11's >=1 BTC CSV cutoff. Dormant since 2015-12-22.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "1A",
+      "tier": 1,
+      "usd_value_ref": "1599.85"
+    },
+    {
+      "address_or_locator": "165pD1d9ksk76b4GmP7nJoC1sWp99cNJ1W",
+      "btc_balance": "0.00380000",
+      "canary_id": "loss_165pD1d9ksk76b4GmP7nJoC1sWp99cNJ1W",
+      "default_severity": "CRITICAL",
+      "details": {
+        "address": "165pD1d9ksk76b4GmP7nJoC1sWp99cNJ1W",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "exposure_evidence": "Live-verified P2PKH reuse at block 978792",
+        "last_verified_spend": "2015-11-30",
+        "ny_suit_tagged": false,
+        "source_case": "multibit_745_lost_key_b",
+        "spent_outputs": 2
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "MultiBit #745   broken computer, lost key files",
+      "notes": "Owner directly published two affected addresses after computer broke and two key files were lost. Maintainer explains keys must be recovered from storage. No recovery announcement; amount unstated and no current balance checked. Same incident as other #745 address; do not duplicate incident count. Address balance verified in the December 4 block 978,792. Exposed at rest through historical P2PKH spends; missed by P11's >=1 BTC CSV cutoff. Dormant since 2015-11-30.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "1A",
+      "tier": 1,
+      "usd_value_ref": "187.50"
+    },
+    {
+      "address_or_locator": "1JC1E5Wtom7TVjXyznAAaFGrF4VSb83bjD",
+      "btc_balance": "0.03513683",
+      "canary_id": "loss_1JC1E5Wtom7TVjXyznAAaFGrF4VSb83bjD",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1JC1E5Wtom7TVjXyznAAaFGrF4VSb83bjD",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "source_case": "multibit_505_wrong_key",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "MultiBit #505   private-key export mismatch for change",
+      "notes": "Owner says one of three MultiBit-created addresses received change but cannot spend it; export yields private key corresponding to another address (1HiBR2fPJPk5Wx14frrjhhYi47KUDi31RT). The latter is NOT a lost-funds address. Unencrypted wallet; maintainer recommends backups; closed for inactivity. No independently confirmed bug or amount. Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "1733.74"
+    },
+    {
+      "address_or_locator": "bc1q89a5ynlqlyg07ps32d8sgrygtlcpm9ggsh5f2ex35qlmzrqwt4dqj6xl75",
+      "btc_balance": "0.00200228",
+      "canary_id": "loss_bc1q89a5ynlqlyg07ps32d8sgrygtlcpm9ggsh5f2ex35qlmzrqwt4dqj6xl75",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "bc1q89a5ynlqlyg07ps32d8sgrygtlcpm9ggsh5f2ex35qlmzrqwt4dqj6xl75",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "reported_btc": "0.00200228",
+        "source_case": "electrum_10785_missing_channel_backup_secret",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Electrum anchor-channel backup omitted spending secret",
+      "notes": "2026 user imported Sparrow BIP84 xprv into Electrum, saved channel backup, lost original app data, and remote-force-closed channel. Developers reproduced missing static_payment_key in anchor channel backup for non-Electrum seed flow, confirm200228sats unspendable without original appdata. Unlike protocol burn, key loss still depends on missing original data. Current UTXO not checked. Older related #8516 was recovered and excluded. Address balance verified in the December 4 block 978,792.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2WSH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "98.80"
+    },
+    {
+      "address_or_locator": "1CASsBYhRAFrJkQXzw8E2di7vP6FhQyEpC",
+      "btc_balance": "0.73422502",
+      "canary_id": "loss_1CASsBYhRAFrJkQXzw8E2di7vP6FhQyEpC",
+      "default_severity": "CRITICAL",
+      "details": {
+        "address": "1CASsBYhRAFrJkQXzw8E2di7vP6FhQyEpC",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978792,
+        "campaign_tagged": false,
+        "exposure_evidence": "Live-verified P2PKH reuse at block 978792",
+        "last_verified_spend": "2011-08-21",
+        "ny_suit_tagged": false,
+        "reported_btc": "0.70000000",
+        "source_case": "onisuk20_schildbach_wiped_phone_2024",
+        "spent_outputs": 5
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_tier1b_and_leads_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_HIGH_CONFIDENCE",
+      "label": "onisuk20: wiped Android mining wallet and missing backup",
+      "notes": "February 2024 firsthand approximate 0.7 BTC claim, not current verified balance. OP cannot locate bitcoin-wallet-keys backup after phone wipe; later corrects Samsung recollection to LG Nexus 4. Publishes old BTCMine payout email naming this address and transaction eee5962bf0580bd8eac6b9edaf1fc35e7db531401bd8fc2cf629c45a045c042c. Ownership remains self-reported; memory/timeline challenged in replies. Earlier 2020 backup recovered by OP was an empty different wallet, not resolution of this reported loss. No success reported on two thread pages reviewed. Address balance verified in the December 4 block 978,792. Exposed at rest through historical P2PKH spends; missed by P11's >=1 BTC CSV cutoff. Dormant since 2011-08-21.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "1A",
+      "tier": 1,
+      "usd_value_ref": "36228.42"
+    },
+    {
+      "address_or_locator": "1BndiDjH6eLsGajv5mzenNTx1z33hf9udT",
+      "btc_balance": "87.99900546",
+      "canary_id": "loss_1BndiDjH6eLsGajv5mzenNTx1z33hf9udT",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1BndiDjH6eLsGajv5mzenNTx1z33hf9udT",
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978787,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "reported_btc": "87.99900000",
+        "source_case": "multibit_deleted_change_2013",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_check_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "multibit deleted change 2013",
+      "notes": "Imported brainwallet into fresh MultiBit; spending 12 BTC from 100 BTC input generated change to first wallet key; deleted wallet after spend; recovery search unsuccessful in final OP edit. Source title rounds 90, OP rounds 88; use 87.999 change amount. 100 BTC is input, not lost amount. Current balance/recovery status unverified. Not a protocol bug. Address balance verified in the December 4 block 978,787.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "4342081.25"
+    },
+    {
+      "address_or_locator": "1E5h2Mms8y5qY14YBg1KNkqdhZ3ByYo9W6",
+      "btc_balance": "14.47000000",
+      "canary_id": "loss_1E5h2Mms8y5qY14YBg1KNkqdhZ3ByYo9W6",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1E5h2Mms8y5qY14YBg1KNkqdhZ3ByYo9W6",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "reported_btc": "14.47000000",
+        "source_case": "blockchain_ios_missing_address_2013",
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/canary_live_stolen_patoshi_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "blockchain ios missing address 2013",
+      "notes": "Owner says newly generated iOS receiving address vanished after withdrawal from MtGox in April2013; wallet backups lacked private key. Owner attributes loss to a newline/JSON app bug; other participants dispute causal equivalence because that bug could be repaired. Do not mark provable burn or confirmed software defect. Current balance unverified. Address balance verified in the December 4 cached check with unspecified height.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "713984.38"
+    },
+    {
+      "address_or_locator": "1FeexV6bAHb8ybZjqQMjJrcCrHGW9sb6uF",
+      "btc_balance": "79957.26874324",
+      "canary_id": "mt_gox_2011_theft",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1FeexV6bAHb8ybZjqQMjJrcCrHGW9sb6uF",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": true,
+        "controller_confidence": "Historical theft linkage. Current control unknown.",
+        "custody_class": "S1",
+        "incident_id": "mt_gox_2011_theft",
+        "incident_year": 2011,
+        "ny_suit_tagged": true,
+        "official_notice_filter": false,
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/canary_live_stolen_patoshi_2026-12-04.json",
+        "work/canary_exp2_stolen_seized.md"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Mt. Gox 2011 theft-linked principal",
+      "notes": "Historical theft linkage. Current control unknown.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1C",
+      "tier": 1,
+      "usd_value_ref": "3945282737.66"
+    },
+    {
+      "address_or_locator": "1JqdadgxgxrnbEnfvohxtaSNbHt52kVLtC",
+      "btc_balance": "1396.45296998",
+      "canary_id": "bitmillions_reserve",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1JqdadgxgxrnbEnfvohxtaSNbHt52kVLtC",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "controller_confidence": "Forum-level reserve attribution. Control unknown.",
+        "custody_class": "S4",
+        "incident_id": "bitmillions_reserve",
+        "ny_suit_tagged": false,
+        "official_notice_filter": false,
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/canary_live_stolen_patoshi_2026-12-04.json",
+        "work/canary_exp2_stolen_seized.md"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "BitMillions defunct lottery reserve",
+      "notes": "Forum-level reserve attribution. Control unknown.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1C",
+      "tier": 1,
+      "usd_value_ref": "68904327.06"
+    }
+  ],
+  "unanchored_watch_notes": [
+    {
+      "case_id": "bitomat_17000",
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv"
+      ],
+      "label": "Bitomat wallet deletion",
+      "notes": "No independently established address or outpoint. Direct monitoring is unavailable.",
+      "reported_btc": "17000.00000000"
+    },
+    {
+      "case_id": "howells",
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv"
+      ],
+      "label": "James Howells - discarded drive",
+      "notes": "No independently established address or outpoint. Direct monitoring is unavailable.",
+      "reported_btc": "8000.00000000"
+    },
+    {
+      "case_id": "thomas",
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv"
+      ],
+      "label": "Stefan Thomas - locked IronKey",
+      "notes": "No independently established address or outpoint. Direct monitoring is unavailable.",
+      "reported_btc": "7002.00000000"
+    },
+    {
+      "case_id": "dalkore_27000",
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv"
+      ],
+      "label": "Dalkore early CPU-mining wallet loss",
+      "notes": "No independently established address or outpoint. Direct monitoring is unavailable.",
+      "reported_btc": "26995.00000000"
+    }
+  ]
+}

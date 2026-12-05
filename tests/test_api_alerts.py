@@ -355,7 +355,10 @@ class SSEIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.close_stream, task, requests)
         response = await asyncio.wait_for(frames.get(), 1)
         self.assertEqual(response["status"], 200)
-        self.assertIn(b"text/event-stream", dict(response["headers"])[b"content-type"])
+        headers = dict(response["headers"])
+        self.assertIn(b"text/event-stream", headers[b"content-type"])
+        self.assertEqual(headers[b"x-accel-buffering"], b"no")
+        self.assertEqual(headers[b"x-content-type-options"], b"nosniff")
         connected = await asyncio.wait_for(frames.get(), 1)
         self.assertEqual(connected["body"], b": connected\n\n")
         return frames

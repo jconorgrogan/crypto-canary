@@ -1,0 +1,17 @@
+*
+!requirements.txt
+!backend/
+!backend/**
+!frontend/
+!frontend/**
+!bundle_data/
+!bundle_data/**
+.git
+data/*.db*
+data/keys.json
+tests
+design_proposals
+**/*.png
+**/__pycache__
+**/*.pyc
+**/tier4_stealth_ladder.jsonl.gz

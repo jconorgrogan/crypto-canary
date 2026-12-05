@@ -30,6 +30,7 @@ ARCHIVES = {
 JSON_TIERS = ("tier0_physics_burns", "tier1_confirmed_lost", "tier2_satoshi_canonical",
               "tier4_dormant_singlesig", "tier6_math_canaries")
 PRIVATE_NOTE = "Anti-evasion cohort (2,000 addresses withheld to prevent attacker avoidance)."
+PRIVATE_ARCHIVE = "tier4_stealth_ladder.jsonl.gz"
 
 
 def _number(value):
@@ -143,8 +144,12 @@ class RegistryStore:
 
     def index_sources(self):
         names = ("manifest.json", *(name + ".json" for name in JSON_TIERS),
-                 *(name + ".jsonl.gz" for name in ARCHIVES))
+                 *(name + ".jsonl.gz" for name in ARCHIVES if name + ".jsonl.gz" != PRIVATE_ARCHIVE))
         return tuple(self.directory / name for name in names)
+
+    @property
+    def private_archive_path(self):
+        return self.directory / PRIVATE_ARCHIVE
 
     def curated_items(self):
         wanted = {sub for row in self.manifest["tiers"].values() for sub in row["subtiers"]}
@@ -156,7 +161,14 @@ class RegistryStore:
                 yield row
         for name, subtiers in ARCHIVES.items():
             if wanted & subtiers:
-                with gzip.open(self.directory / (name + ".jsonl.gz"), "rt") as stream:
+                path = self.directory / (name + ".jsonl.gz")
+                try:
+                    stream = gzip.open(path, "rt", encoding="utf-8")
+                except FileNotFoundError:
+                    if path == self.private_archive_path:
+                        continue
+                    raise
+                with stream:
                     for line in stream:
                         row = json.loads(line)
                         if row["subtier"] in wanted:

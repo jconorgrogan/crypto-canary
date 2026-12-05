@@ -1,0 +1,74 @@
+{
+  "bensig_height_count": 21953,
+  "consumed_by_canonical_tier": [
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    10
+  ],
+  "ecash_coinbase_rows": 10010,
+  "excluded_confirmed_spent_heights": [
+    9
+  ],
+  "insufficient_unspent_evidence_heights": [
+    286,
+    688,
+    877,
+    1760,
+    2459,
+    2485,
+    2577,
+    3479,
+    5326,
+    9443,
+    9925,
+    10645,
+    15625,
+    15817,
+    19093,
+    23014,
+    24504,
+    28593,
+    29097,
+    34813,
+    35573,
+    35599,
+    37764,
+    37808,
+    39647,
+    44838,
+    46844,
+    48277,
+    49174,
+    49958
+  ],
+  "lopp_height_count": 21953,
+  "lopp_only_heights": [],
+  "sample_outspend_results": 80,
+  "shared_source_heights": 21953,
+  "subtiers": {
+    "3A": {
+      "btc_balance": "883202.27000000",
+      "count": 17664,
+      "name": "patoshi_core_lt25k",
+      "unknown_balances": 0,
+      "usd_value_ref": "43579310855.23"
+    },
+    "3B": {
+      "btc_balance": "212550.22000000",
+      "count": 4251,
+      "name": "patoshi_extended_25k_50k",
+      "unknown_balances": 0,
+      "usd_value_ref": "10487735849.83"
+    }
+  },
+  "totals": {
+    "btc_balance": "1095752.49000000",
+    "count": 21915,
+    "unknown_balances": 0,
+    "usd_value_ref": "54067046705.05"
+  }
+}

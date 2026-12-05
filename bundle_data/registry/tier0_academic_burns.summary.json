@@ -1,0 +1,14 @@
+{
+  "academic_count": 7893,
+  "academic_historical_net_new_btc": "3.07320226",
+  "academic_historical_snapshot_height": 840682,
+  "conservative_low_complexity_count": 75,
+  "record_balance_snapshot_height": 965000,
+  "subtier": "0C",
+  "totals": {
+    "btc_balance": "1.32047512",
+    "count": 7968,
+    "unknown_balances": 7083,
+    "usd_value_ref": "65155.40"
+  }
+}

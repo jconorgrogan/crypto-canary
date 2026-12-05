@@ -1,0 +1,28 @@
+{
+  "50_btc_usd_ref": "2467119.50",
+  "campaign_tagged_count": 12155,
+  "dec4_mover_records_joined": 15,
+  "dec4_sample_block_heights": [
+    978770,
+    978773,
+    978774
+  ],
+  "ny_suit_tagged_count": 12154,
+  "population": "Remaining P11 P2PK views after excluding prior tiers and every Bensig key view.",
+  "snapshot_includes_historic_dec4_movers": 15,
+  "subtiers": {
+    "5A": {
+      "btc_balance": "611795.11112768",
+      "count": 12375,
+      "name": "non_patoshi_p2pk",
+      "unknown_balances": 0,
+      "usd_value_ref": "30187432973.36"
+    }
+  },
+  "totals": {
+    "btc_balance": "611795.11112768",
+    "count": 12375,
+    "unknown_balances": 0,
+    "usd_value_ref": "30187432973.36"
+  }
+}

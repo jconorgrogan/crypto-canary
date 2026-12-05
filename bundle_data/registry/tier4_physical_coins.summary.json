@@ -1,0 +1,17 @@
+{
+  "denomination_proxy_counts": {
+    "10": 300,
+    "100": 34,
+    "1000": 4,
+    "25": 289
+  },
+  "hologram_status": "unverified",
+  "p11_reuse_count": 2,
+  "subtier": "4P",
+  "totals": {
+    "btc_balance": "17630.03543047",
+    "count": 629,
+    "unknown_balances": 0,
+    "usd_value_ref": "869908083.92"
+  }
+}

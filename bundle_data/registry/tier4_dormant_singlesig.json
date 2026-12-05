@@ -1,0 +1,814 @@
+{
+  "audit_coverage": {
+    "addresses_planned": 261,
+    "addresses_processed": 50,
+    "complete": false,
+    "reference_utc": "2026-12-04T18:00:00Z"
+  },
+  "dormant_case_attachments": [
+    {
+      "canary_id": "bitmillions_reserve",
+      "case_id": "bitmillions_abandoned_lottery"
+    },
+    {
+      "canary_id": "mt_gox_2011_theft",
+      "case_id": "dormant_1FeexV6bAHb8ybZjqQMjJrcCrHGW9sb6uF"
+    },
+    {
+      "canary_id": "audited_whale_21",
+      "case_id": "dormant_12ib7dApVFvg82TXKycWBNpN8kFyiAN1dr"
+    }
+  ],
+  "former_4b_p2pk_excluded_from_5a": [
+    "15BKWJjL5YWXtaP449WAYqVYZQE1szicTn",
+    "15UkFYLMs5nytwiKWqGgkkVo1fjLFAeJhs",
+    "16mEzobs4wQPuAMq1C8QSQafcDHvzczVcs",
+    "1P2ZAuW9nUrFfwgVjfL2SA9sPXSruCfzp8",
+    "1PTYXwamXXgQoAhDbmUf98rY2Pg1pYXhin",
+    "1PxeCXMZBuXHt4CqWWEQ7Kwgdyob9P955L"
+  ],
+  "records": [
+    {
+      "address_or_locator": "12ib7dApVFvg82TXKycWBNpN8kFyiAN1dr",
+      "btc_balance": "31000.07648309",
+      "canary_id": "audited_whale_21",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "12ib7dApVFvg82TXKycWBNpN8kFyiAN1dr",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": true,
+        "effective_move_years": 1.1225560879154308,
+        "largest_utxo_age_years": 16.46120154891373,
+        "last_verified_spend": "2010-07-24",
+        "move_date_basis": "newest_nondust_utxo",
+        "ny_suit_tagged": true,
+        "rank": 21
+      },
+      "evidence_source": [
+        "data/dormancy_patoshi_live_audit.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv",
+        "data/addr_12ib7dAp_spends.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_STEALTH_HARVEST",
+      "label": "Audited whale #21",
+      "notes": "Principal UTXO age and owner-spend evidence have separate fields. Where recent history is incomplete, the audit's effective date is a proxy.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "4A",
+      "tier": 4,
+      "usd_value_ref": "1529617863.86"
+    },
+    {
+      "address_or_locator": "17rm2dvb439dZqyMe2d4D6AQJSgg6yeNRn",
+      "btc_balance": "20008.00459671",
+      "canary_id": "audited_whale_31",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "17rm2dvb439dZqyMe2d4D6AQJSgg6yeNRn",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": true,
+        "effective_move_years": 0.21062301949451162,
+        "largest_utxo_age_years": 9.686954457880194,
+        "move_date_basis": "newest_nondust_utxo",
+        "ny_suit_tagged": true,
+        "rank": 31
+      },
+      "evidence_source": [
+        "data/dormancy_patoshi_live_audit.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv"
+      ],
+      "failure_mode_if_spent": "ECDLP_STEALTH_HARVEST",
+      "label": "Audited whale #31",
+      "notes": "Principal UTXO age and owner-spend evidence have separate fields. Where recent history is incomplete, the audit's effective date is a proxy.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "4A",
+      "tier": 4,
+      "usd_value_ref": "987242765.93"
+    },
+    {
+      "address_or_locator": "1GR9qNz7zgtaW5HwwVpEJWMnGWhsbsieCG",
+      "btc_balance": "15745.56221584",
+      "canary_id": "audited_whale_36",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1GR9qNz7zgtaW5HwwVpEJWMnGWhsbsieCG",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": true,
+        "effective_move_years": 0.11197290034730144,
+        "largest_utxo_age_years": 8.550562970568103,
+        "move_date_basis": "newest_nondust_utxo",
+        "ny_suit_tagged": true,
+        "rank": 36
+      },
+      "evidence_source": [
+        "data/dormancy_patoshi_live_audit.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv"
+      ],
+      "failure_mode_if_spent": "ECDLP_STEALTH_HARVEST",
+      "label": "Audited whale #36",
+      "notes": "Principal UTXO age and owner-spend evidence have separate fields. Where recent history is incomplete, the audit's effective date is a proxy.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "4A",
+      "tier": 4,
+      "usd_value_ref": "776923671.62"
+    },
+    {
+      "address_or_locator": "bc1qazcm763858nkj2dj986etajv6wquslv8uxwczt",
+      "btc_balance": "94643.48826145",
+      "canary_id": "bitfinex_recovery",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "bc1qazcm763858nkj2dj986etajv6wquslv8uxwczt",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "controller_confidence": "Historical provider mapping. Independent seizure trace pending.",
+        "custody_class": "S2",
+        "incident_id": "bitfinex_recovery",
+        "incident_year": 2016,
+        "ny_suit_tagged": false,
+        "official_notice_filter": true,
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/canary_live_stolen_patoshi_2026-12-04.json",
+        "work/canary_exp2_stolen_seized.md"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "US DOJ Bitfinex recovery",
+      "notes": "Historical provider mapping. Independent seizure trace pending.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2WPKH",
+      "subtier": "4C",
+      "tier": 4,
+      "usd_value_ref": "4669935908.76"
+    },
+    {
+      "address_or_locator": "bc1qa5wkgaew2dkv56kfvj49j0av5nml45x9ek9hz6",
+      "btc_balance": "69370.18476959",
+      "canary_id": "silk_road_recovery",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "bc1qa5wkgaew2dkv56kfvj49j0av5nml45x9ek9hz6",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "controller_confidence": "Historical court-filed address. Current controller unverified.",
+        "custody_class": "S2",
+        "incident_id": "silk_road_recovery",
+        "incident_year": 2013,
+        "ny_suit_tagged": false,
+        "official_notice_filter": true,
+        "spent_outputs": 0
+      },
+      "evidence_source": [
+        "data/spot_check.json",
+        "work/canary_exp2_stolen_seized.md"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "US DOJ Silk Road recovery",
+      "notes": "Historical court-filed address. Current controller unverified.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2WPKH",
+      "subtier": "4C",
+      "tier": 4,
+      "usd_value_ref": "3422890711.27"
+    },
+    {
+      "address_or_locator": "12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw",
+      "btc_balance": "1.92242576",
+      "canary_id": "wannacry",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "12t9YDPgwueZ9NyMgw519p7AA8isjr6SMw",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": false,
+        "controller_confidence": "Research labels. Verify original campaign inputs and key reveal.",
+        "custody_class": "S3",
+        "exposure_evidence": "P11 reuse label",
+        "incident_id": "wannacry",
+        "incident_year": 2017,
+        "ny_suit_tagged": false,
+        "official_notice_filter": false,
+        "rank": 102709
+      },
+      "evidence_source": [
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv",
+        "work/canary_exp2_stolen_seized.md"
+      ],
+      "failure_mode_if_spent": "ECDLP_STEALTH_HARVEST",
+      "label": "WannaCry research anchor",
+      "notes": "Research labels. Verify original campaign inputs and key reveal.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "4C",
+      "tier": 4,
+      "usd_value_ref": "94857.08"
+    },
+    {
+      "address_or_locator": "1EgH7EUfgjr8gAK9t1BeHLDC1ijrVvdec3",
+      "btc_balance": "3081.58553095",
+      "canary_id": "dormant_case_1EgH7EUfgjr8gAK9t1BeHLDC1ijrVvdec3",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1EgH7EUfgjr8gAK9t1BeHLDC1ijrVvdec3",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": true,
+        "captured_principal_sats": 307855152225,
+        "exposure_evidence": "P11 reuse label",
+        "ny_suit_tagged": false,
+        "rank": 183,
+        "reported_btc": "3082.00000000",
+        "source_case": "dormant_1EgH7EUfgjr8gAK9t1BeHLDC1ijrVvdec3"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv"
+      ],
+      "failure_mode_if_spent": "ECDLP_STEALTH_HARVEST",
+      "label": "Dormant-table candidate · 1EgH7EUf",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "152052795.09"
+    },
+    {
+      "address_or_locator": "1LdRcdxfbSnmCYYNdeYpUnztiYzVfBEQeC",
+      "btc_balance": "53880.05311692",
+      "canary_id": "dormant_case_1LdRcdxfbSnmCYYNdeYpUnztiYzVfBEQeC",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1LdRcdxfbSnmCYYNdeYpUnztiYzVfBEQeC",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 5388005311692,
+        "ny_suit_tagged": true,
+        "reported_btc": "53880.07000000",
+        "source_case": "dormant_1LdRcdxfbSnmCYYNdeYpUnztiYzVfBEQeC"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Dormant candidate · 1LdRcdxf",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "2658570594.12"
+    },
+    {
+      "address_or_locator": "1HLvaTs3zR3oev9ya7Pzp3GB9Gqfg6XYJT",
+      "btc_balance": "9260.00000000",
+      "canary_id": "dormant_case_1HLvaTs3zR3oev9ya7Pzp3GB9Gqfg6XYJT",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1HLvaTs3zR3oev9ya7Pzp3GB9Gqfg6XYJT",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 926000000000,
+        "ny_suit_tagged": true,
+        "reported_btc": "9260.02000000",
+        "source_case": "dormant_1HLvaTs3zR3oev9ya7Pzp3GB9Gqfg6XYJT"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Dormant candidate · 1HLvaTs3",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "456910531.40"
+    },
+    {
+      "address_or_locator": "198aMn6ZYAczwrE5NvNTUMyJ5qkfy4g3Hi",
+      "btc_balance": "8000.00000000",
+      "canary_id": "dormant_case_198aMn6ZYAczwrE5NvNTUMyJ5qkfy4g3Hi",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "198aMn6ZYAczwrE5NvNTUMyJ5qkfy4g3Hi",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 800000000000,
+        "ny_suit_tagged": true,
+        "reported_btc": "8000.01000000",
+        "source_case": "dormant_198aMn6ZYAczwrE5NvNTUMyJ5qkfy4g3Hi"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Dormant candidate · 198aMn6Z",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "394739120.00"
+    },
+    {
+      "address_or_locator": "15Z5YJaaNSxeynvr6uW6jQZLwq3n1Hu6RX",
+      "btc_balance": "7941.06725085",
+      "canary_id": "dormant_case_15Z5YJaaNSxeynvr6uW6jQZLwq3n1Hu6RX",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "15Z5YJaaNSxeynvr6uW6jQZLwq3n1Hu6RX",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": true,
+        "captured_principal_sats": 794106000000,
+        "exposure_evidence": "P11 reuse label",
+        "ny_suit_tagged": true,
+        "rank": 77,
+        "reported_btc": "7941.07000000",
+        "source_case": "dormant_15Z5YJaaNSxeynvr6uW6jQZLwq3n1Hu6RX"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv"
+      ],
+      "failure_mode_if_spent": "ECDLP_STEALTH_HARVEST",
+      "label": "Dormant candidate · 15Z5YJaa",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "391831237.31"
+    },
+    {
+      "address_or_locator": "1DzjE3ANaKLasY2n6e5ToJ4CQCXrvDvwsf",
+      "btc_balance": "7000.00000000",
+      "canary_id": "dormant_case_1DzjE3ANaKLasY2n6e5ToJ4CQCXrvDvwsf",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1DzjE3ANaKLasY2n6e5ToJ4CQCXrvDvwsf",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 700000000000,
+        "ny_suit_tagged": true,
+        "reported_btc": "7000.00000000",
+        "source_case": "dormant_1DzjE3ANaKLasY2n6e5ToJ4CQCXrvDvwsf"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Dormant candidate · 1DzjE3AN",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "345396730.00"
+    },
+    {
+      "address_or_locator": "1FJuzzQFVMbiMGw6JtcXefdD64amy7mSCF",
+      "btc_balance": "6999.00000000",
+      "canary_id": "dormant_case_1FJuzzQFVMbiMGw6JtcXefdD64amy7mSCF",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1FJuzzQFVMbiMGw6JtcXefdD64amy7mSCF",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 699900000000,
+        "ny_suit_tagged": true,
+        "reported_btc": "6999.00000000",
+        "source_case": "dormant_1FJuzzQFVMbiMGw6JtcXefdD64amy7mSCF"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Dormant candidate · 1FJuzzQF",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "345347387.61"
+    },
+    {
+      "address_or_locator": "1AYLzYN7SGu5FQLBTADBzqKm4b6Udt6Bw6",
+      "btc_balance": "6511.96000000",
+      "canary_id": "dormant_case_1AYLzYN7SGu5FQLBTADBzqKm4b6Udt6Bw6",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1AYLzYN7SGu5FQLBTADBzqKm4b6Udt6Bw6",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 651196000000,
+        "ny_suit_tagged": true,
+        "reported_btc": "6512.00000000",
+        "source_case": "dormant_1AYLzYN7SGu5FQLBTADBzqKm4b6Udt6Bw6"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Dormant candidate · 1AYLzYN7",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "321315669.98"
+    },
+    {
+      "address_or_locator": "1ARWCREnmdKyHgNg2c9qih8UzRr4MMQEQS",
+      "btc_balance": "5000.00000000",
+      "canary_id": "dormant_case_1ARWCREnmdKyHgNg2c9qih8UzRr4MMQEQS",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1ARWCREnmdKyHgNg2c9qih8UzRr4MMQEQS",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 500000000000,
+        "ny_suit_tagged": true,
+        "reported_btc": "5000.00000000",
+        "source_case": "dormant_1ARWCREnmdKyHgNg2c9qih8UzRr4MMQEQS"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Dormant candidate · 1ARWCREn",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "246711950.00"
+    },
+    {
+      "address_or_locator": "18Hp8j2JMvwtPs1eqNaYEEVvuFpjQJRFVY",
+      "btc_balance": "4333.00000000",
+      "canary_id": "dormant_case_18Hp8j2JMvwtPs1eqNaYEEVvuFpjQJRFVY",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "18Hp8j2JMvwtPs1eqNaYEEVvuFpjQJRFVY",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 433300000000,
+        "ny_suit_tagged": true,
+        "reported_btc": "4333.00000000",
+        "source_case": "dormant_18Hp8j2JMvwtPs1eqNaYEEVvuFpjQJRFVY"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Dormant candidate · 18Hp8j2J",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "213800575.87"
+    },
+    {
+      "address_or_locator": "16eb495TbiCRbRbZv4WBdaUvNGxUYJ4jed",
+      "btc_balance": "4322.33000000",
+      "canary_id": "dormant_case_16eb495TbiCRbRbZv4WBdaUvNGxUYJ4jed",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "16eb495TbiCRbRbZv4WBdaUvNGxUYJ4jed",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 432233000000,
+        "ny_suit_tagged": true,
+        "reported_btc": "4322.00000000",
+        "source_case": "dormant_16eb495TbiCRbRbZv4WBdaUvNGxUYJ4jed"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Dormant candidate · 16eb495T",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "213274092.57"
+    },
+    {
+      "address_or_locator": "1ALXLVNj7yKRU2Yki3K3yQGB5TBPof7jyo",
+      "btc_balance": "4000.00000000",
+      "canary_id": "dormant_case_1ALXLVNj7yKRU2Yki3K3yQGB5TBPof7jyo",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1ALXLVNj7yKRU2Yki3K3yQGB5TBPof7jyo",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 400000000000,
+        "ny_suit_tagged": true,
+        "reported_btc": "4000.00000000",
+        "source_case": "dormant_1ALXLVNj7yKRU2Yki3K3yQGB5TBPof7jyo"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Dormant candidate · 1ALXLVNj",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "197369560.00"
+    },
+    {
+      "address_or_locator": "1LwBdypLh3WPawK1WUqGZXgs4V8neHHqb7",
+      "btc_balance": "4000.00000000",
+      "canary_id": "dormant_case_1LwBdypLh3WPawK1WUqGZXgs4V8neHHqb7",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1LwBdypLh3WPawK1WUqGZXgs4V8neHHqb7",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 400000000000,
+        "ny_suit_tagged": true,
+        "reported_btc": "4000.00000000",
+        "source_case": "dormant_1LwBdypLh3WPawK1WUqGZXgs4V8neHHqb7"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Dormant candidate · 1LwBdypL",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "197369560.00"
+    },
+    {
+      "address_or_locator": "1FvUkW8thcqG6HP7gAvAjcR52fR7CYodBx",
+      "btc_balance": "3350.00169605",
+      "canary_id": "dormant_case_1FvUkW8thcqG6HP7gAvAjcR52fR7CYodBx",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1FvUkW8thcqG6HP7gAvAjcR52fR7CYodBx",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": true,
+        "captured_principal_sats": 335000000000,
+        "exposure_evidence": "P11 reuse label",
+        "ny_suit_tagged": true,
+        "rank": 170,
+        "reported_btc": "3350.00000000",
+        "source_case": "dormant_1FvUkW8thcqG6HP7gAvAjcR52fR7CYodBx"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv"
+      ],
+      "failure_mode_if_spent": "ECDLP_STEALTH_HARVEST",
+      "label": "Dormant candidate · 1FvUkW8t",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "165297090.19"
+    },
+    {
+      "address_or_locator": "1Gn1GzVa88T1X3fdhejyq6jrZs43T24xW6",
+      "btc_balance": "3248.80000000",
+      "canary_id": "dormant_case_1Gn1GzVa88T1X3fdhejyq6jrZs43T24xW6",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1Gn1GzVa88T1X3fdhejyq6jrZs43T24xW6",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 324880000000,
+        "ny_suit_tagged": true,
+        "reported_btc": "3249.00000000",
+        "source_case": "dormant_1Gn1GzVa88T1X3fdhejyq6jrZs43T24xW6"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Dormant candidate · 1Gn1GzVa",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "160303556.63"
+    },
+    {
+      "address_or_locator": "1PTYXwamXXgQoAhDbmUf98rY2Pg1pYXhin",
+      "btc_balance": "3233.17184840",
+      "canary_id": "dormant_case_1PTYXwamXXgQoAhDbmUf98rY2Pg1pYXhin",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1PTYXwamXXgQoAhDbmUf98rY2Pg1pYXhin",
+        "balance_basis": "snapshot_address",
+        "campaign_tagged": true,
+        "captured_principal_sats": 323317000000,
+        "exposure_evidence": "P11 reuse label",
+        "ny_suit_tagged": true,
+        "rank": 177,
+        "reported_btc": "3233.00000000",
+        "source_case": "dormant_1PTYXwamXXgQoAhDbmUf98rY2Pg1pYXhin"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv"
+      ],
+      "failure_mode_if_spent": "ECDLP_STEALTH_HARVEST",
+      "label": "Dormant candidate · 1PTYXwam",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PK",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "159532426.28"
+    },
+    {
+      "address_or_locator": "16oKJMcUZkDbq2tXDr9Fm2HwgBAkJPquyU",
+      "btc_balance": "3214.52340000",
+      "canary_id": "dormant_case_16oKJMcUZkDbq2tXDr9Fm2HwgBAkJPquyU",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "16oKJMcUZkDbq2tXDr9Fm2HwgBAkJPquyU",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 321452340000,
+        "ny_suit_tagged": true,
+        "reported_btc": "3215.00000000",
+        "source_case": "dormant_16oKJMcUZkDbq2tXDr9Fm2HwgBAkJPquyU"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Dormant candidate · 16oKJMcU",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "158612267.27"
+    },
+    {
+      "address_or_locator": "12tkqA9xSoowkzoERHMWNKsTey55YEBqkv",
+      "btc_balance": "28150.00000000",
+      "canary_id": "dormant_case_12tkqA9xSoowkzoERHMWNKsTey55YEBqkv",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "12tkqA9xSoowkzoERHMWNKsTey55YEBqkv",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 2815000000000,
+        "ny_suit_tagged": true,
+        "reported_btc": "28151.00000000",
+        "source_case": "dormant_12tkqA9xSoowkzoERHMWNKsTey55YEBqkv"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Early dormant address · 12tkqA9x",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "1388988278.50"
+    },
+    {
+      "address_or_locator": "1PeizMg76Cf96nUQrYg8xuoZWLQozU5zGW",
+      "btc_balance": "19414.35569964",
+      "canary_id": "dormant_case_1PeizMg76Cf96nUQrYg8xuoZWLQozU5zGW",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1PeizMg76Cf96nUQrYg8xuoZWLQozU5zGW",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 1941435569964,
+        "ny_suit_tagged": true,
+        "reported_btc": "19414.00000000",
+        "source_case": "dormant_1PeizMg76Cf96nUQrYg8xuoZWLQozU5zGW"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Early dormant address · 1PeizMg7",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "957950710.53"
+    },
+    {
+      "address_or_locator": "1F34duy2eeMz5mSrvFepVzy7Y1rBsnAyWC",
+      "btc_balance": "10770.51520822",
+      "canary_id": "dormant_case_1F34duy2eeMz5mSrvFepVzy7Y1rBsnAyWC",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1F34duy2eeMz5mSrvFepVzy7Y1rBsnAyWC",
+        "balance_basis": "snapshot_output",
+        "campaign_tagged": true,
+        "captured_principal_sats": 1077051520822,
+        "controller_confidence": "Historical exchange label",
+        "ny_suit_tagged": true,
+        "reported_btc": "10771.00000000",
+        "source_case": "dormant_1F34duy2eeMz5mSrvFepVzy7Y1rBsnAyWC"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Early dormant address · 1F34duy2",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": "531442961.90"
+    },
+    {
+      "address_or_locator": "1f1miYFQWTzdLiCBxtHHnNiW7WAWPUccr",
+      "btc_balance": null,
+      "canary_id": "dormant_case_1f1miYFQWTzdLiCBxtHHnNiW7WAWPUccr",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1f1miYFQWTzdLiCBxtHHnNiW7WAWPUccr",
+        "campaign_tagged": true,
+        "ny_suit_tagged": false,
+        "reported_btc": "10009.00000000",
+        "source_case": "dormant_1f1miYFQWTzdLiCBxtHHnNiW7WAWPUccr"
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/discovery-cases.csv",
+        "data/lost-btc-repo/release/candidate-address-classifications.jsonl.gz"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Early dormant address · 1f1miYFQ",
+      "notes": "Case attribution and reported value are historical. Verify prior exposure and control.",
+      "ny_suit_or_campaign_tagged": true,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "4D",
+      "tier": 4,
+      "usd_value_ref": null
+    }
+  ]
+}

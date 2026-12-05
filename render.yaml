@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: crypto-canary
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: canary-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: CANARY_DATA_DIR
+        value: /data
+      - key: CANARY_RECENT_PULSE_LIVE_APPROVED
+        value: "1"
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"

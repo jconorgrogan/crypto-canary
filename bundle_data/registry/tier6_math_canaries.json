@@ -1,0 +1,2116 @@
+{
+  "fork_leak_watchlist_spec": {
+    "evidence_source": [
+      "work/hidden-risks.md"
+    ],
+    "historical_bch_upper_bound_btc": "264379.00000000",
+    "historical_measurement_date": "2022-03-31",
+    "schema": "schemas/fork_leak_scan.schema.json",
+    "scope": "Historical BTC-unspent/BCH-spent pre-fork principal. Net-new public-key exposure, present balance and the BSV increment are unknown.",
+    "source": "Rucknium, 65 Percent of Pre-Fork BCH Has Been Spent (2022)"
+  },
+  "historical_replay_records": [
+    {
+      "address_or_locator": "16RGFo6hjq9ym6Pj7N5H7L1NR1rVPJyw2v",
+      "btc_balance": null,
+      "canary_id": "puzzle_135",
+      "default_severity": "CRITICAL",
+      "details": {
+        "address": "16RGFo6hjq9ym6Pj7N5H7L1NR1rVPJyw2v",
+        "bit_length": 135,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 135
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #135",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    }
+  ],
+  "nums_coverage": {
+    "active_totals": {
+      "btc_balance": "2472.27699366",
+      "count": 4,
+      "unknown_balances": 0,
+      "usd_value_ref": "121988055.61"
+    },
+    "checked_utc": "2026-12-04T20:13:13Z",
+    "coverage_degraded": true,
+    "degraded_or_rotated_addresses": [
+      "bc1p4zxtwg3rhr5jqkzuvf0q03m2a69clydghqqz6arhldxln7ew0guq840aqm",
+      "bc1p6mv2d3rpfhatkv77r6huuurgqyyklxpsnw3090k2qjwqtd6cwkcqzsruxt"
+    ],
+    "monitored_commitments": 4,
+    "snapshot_height": 978787
+  },
+  "records": [
+    {
+      "address_or_locator": "bc1p6mv2d3rpfhatkv77r6huuurgqyyklxpsnw3090k2qjwqtd6cwkcqzsruxt",
+      "btc_balance": "0.00000962",
+      "canary_id": "nums_bc1p6mv2d3rpfhatkv77r6huuurgqyyklxpsnw3090k2qjwqtd6cwkcqzsruxt",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "bc1p6mv2d3rpfhatkv77r6huuurgqyyklxpsnw3090k2qjwqtd6cwkcqzsruxt",
+        "annex_supported": true,
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978787,
+        "campaign_tagged": false,
+        "coverage_degraded": true,
+        "historical_balance_btc": "11255.00000962",
+        "nums_internal_key": "50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0",
+        "ny_suit_tagged": false,
+        "probe_script_spends": 25
+      },
+      "evidence_source": [
+        "work/hidden_taproot_probe.json",
+        "data/canary_live_check_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_MATHEMATICAL_PROOF",
+      "label": "BIP-341 NUMS vault",
+      "notes": "Historical script-path observations show the exact BIP-341 NUMS internal key. A confirmed key-path signature requires independent cryptographic review.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2TR",
+      "subtier": "6A",
+      "tier": 6,
+      "usd_value_ref": "0.47"
+    },
+    {
+      "address_or_locator": "bc1p4zxtwg3rhr5jqkzuvf0q03m2a69clydghqqz6arhldxln7ew0guq840aqm",
+      "btc_balance": "0.00000630",
+      "canary_id": "nums_bc1p4zxtwg3rhr5jqkzuvf0q03m2a69clydghqqz6arhldxln7ew0guq840aqm",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "bc1p4zxtwg3rhr5jqkzuvf0q03m2a69clydghqqz6arhldxln7ew0guq840aqm",
+        "annex_supported": true,
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978787,
+        "campaign_tagged": false,
+        "coverage_degraded": true,
+        "historical_balance_btc": "8420.00000630",
+        "nums_internal_key": "50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0",
+        "ny_suit_tagged": false,
+        "probe_script_spends": 25
+      },
+      "evidence_source": [
+        "work/hidden_taproot_probe.json",
+        "data/canary_live_check_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_MATHEMATICAL_PROOF",
+      "label": "BIP-341 NUMS vault",
+      "notes": "Historical script-path observations show the exact BIP-341 NUMS internal key. A confirmed key-path signature requires independent cryptographic review.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2TR",
+      "subtier": "6A",
+      "tier": 6,
+      "usd_value_ref": "0.31"
+    },
+    {
+      "address_or_locator": "bc1pwcvv84zd3736ukd44p7drhgf79qlmk2tlxrqcytmx30a9asezuzqg84xy9",
+      "btc_balance": "1480.00002086",
+      "canary_id": "nums_bc1pwcvv84zd3736ukd44p7drhgf79qlmk2tlxrqcytmx30a9asezuzqg84xy9",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "bc1pwcvv84zd3736ukd44p7drhgf79qlmk2tlxrqcytmx30a9asezuzqg84xy9",
+        "annex_supported": true,
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978787,
+        "campaign_tagged": false,
+        "coverage_degraded": false,
+        "historical_balance_btc": "1480.00002086",
+        "nums_internal_key": "50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0",
+        "ny_suit_tagged": false,
+        "probe_script_spends": 1
+      },
+      "evidence_source": [
+        "work/hidden_taproot_probe.json",
+        "data/canary_live_check_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_MATHEMATICAL_PROOF",
+      "label": "BIP-341 NUMS vault",
+      "notes": "Historical script-path observations show the exact BIP-341 NUMS internal key. A confirmed key-path signature requires independent cryptographic review.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2TR",
+      "subtier": "6A",
+      "tier": 6,
+      "usd_value_ref": "73026738.23"
+    },
+    {
+      "address_or_locator": "bc1ppjgtr9vnszzl9qcusukye4lehqu32vg7rxulccxgwrzjvlllzyws7wgs97",
+      "btc_balance": "992.27695688",
+      "canary_id": "nums_bc1ppjgtr9vnszzl9qcusukye4lehqu32vg7rxulccxgwrzjvlllzyws7wgs97",
+      "default_severity": "CODE_BLACK",
+      "details": {
+        "address": "bc1ppjgtr9vnszzl9qcusukye4lehqu32vg7rxulccxgwrzjvlllzyws7wgs97",
+        "annex_supported": true,
+        "balance_basis": "snapshot_address",
+        "balance_snapshot_height": 978787,
+        "campaign_tagged": false,
+        "coverage_degraded": false,
+        "historical_balance_btc": "1018.56011222",
+        "nums_internal_key": "50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0",
+        "ny_suit_tagged": false,
+        "probe_script_spends": 25
+      },
+      "evidence_source": [
+        "work/hidden_taproot_probe.json",
+        "data/canary_live_check_2026-12-04.json"
+      ],
+      "failure_mode_if_spent": "ECDLP_MATHEMATICAL_PROOF",
+      "label": "BIP-341 NUMS vault",
+      "notes": "Historical script-path observations show the exact BIP-341 NUMS internal key. A confirmed key-path signature requires independent cryptographic review.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2TR",
+      "subtier": "6A",
+      "tier": 6,
+      "usd_value_ref": "48961316.59"
+    },
+    {
+      "address_or_locator": "1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU",
+      "btc_balance": null,
+      "canary_id": "puzzle_71",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU",
+        "bit_length": 71,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 71
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #71",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1JTK7s9YVYywfm5XUH7RNhHJH1LshCaRFR",
+      "btc_balance": null,
+      "canary_id": "puzzle_72",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1JTK7s9YVYywfm5XUH7RNhHJH1LshCaRFR",
+        "bit_length": 72,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 72
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #72",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "12VVRNPi4SJqUTsp6FmqDqY5sGosDtysn4",
+      "btc_balance": null,
+      "canary_id": "puzzle_73",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "12VVRNPi4SJqUTsp6FmqDqY5sGosDtysn4",
+        "bit_length": 73,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 73
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #73",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1FWGcVDK3JGzCC3WtkYetULPszMaK2Jksv",
+      "btc_balance": null,
+      "canary_id": "puzzle_74",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1FWGcVDK3JGzCC3WtkYetULPszMaK2Jksv",
+        "bit_length": 74,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 74
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #74",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1DJh2eHFYQfACPmrvpyWc8MSTYKh7w9eRF",
+      "btc_balance": null,
+      "canary_id": "puzzle_76",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1DJh2eHFYQfACPmrvpyWc8MSTYKh7w9eRF",
+        "bit_length": 76,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 76
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #76",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1Bxk4CQdqL9p22JEtDfdXMsng1XacifUtE",
+      "btc_balance": null,
+      "canary_id": "puzzle_77",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1Bxk4CQdqL9p22JEtDfdXMsng1XacifUtE",
+        "bit_length": 77,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 77
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #77",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "15qF6X51huDjqTmF9BJgxXdt1xcj46Jmhb",
+      "btc_balance": null,
+      "canary_id": "puzzle_78",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "15qF6X51huDjqTmF9BJgxXdt1xcj46Jmhb",
+        "bit_length": 78,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 78
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #78",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1ARk8HWJMn8js8tQmGUJeQHjSE7KRkn2t8",
+      "btc_balance": null,
+      "canary_id": "puzzle_79",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1ARk8HWJMn8js8tQmGUJeQHjSE7KRkn2t8",
+        "bit_length": 79,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 79
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #79",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "15qsCm78whspNQFydGJQk5rexzxTQopnHZ",
+      "btc_balance": null,
+      "canary_id": "puzzle_81",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "15qsCm78whspNQFydGJQk5rexzxTQopnHZ",
+        "bit_length": 81,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 81
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #81",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "13zYrYhhJxp6Ui1VV7pqa5WDhNWM45ARAC",
+      "btc_balance": null,
+      "canary_id": "puzzle_82",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "13zYrYhhJxp6Ui1VV7pqa5WDhNWM45ARAC",
+        "bit_length": 82,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 82
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #82",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "14MdEb4eFcT3MVG5sPFG4jGLuHJSnt1Dk2",
+      "btc_balance": null,
+      "canary_id": "puzzle_83",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "14MdEb4eFcT3MVG5sPFG4jGLuHJSnt1Dk2",
+        "bit_length": 83,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 83
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #83",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1CMq3SvFcVEcpLMuuH8PUcNiqsK1oicG2D",
+      "btc_balance": null,
+      "canary_id": "puzzle_84",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1CMq3SvFcVEcpLMuuH8PUcNiqsK1oicG2D",
+        "bit_length": 84,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 84
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #84",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1K3x5L6G57Y494fDqBfrojD28UJv4s5JcK",
+      "btc_balance": null,
+      "canary_id": "puzzle_86",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1K3x5L6G57Y494fDqBfrojD28UJv4s5JcK",
+        "bit_length": 86,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 86
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #86",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1PxH3K1Shdjb7gSEoTX7UPDZ6SH4qGPrvq",
+      "btc_balance": null,
+      "canary_id": "puzzle_87",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1PxH3K1Shdjb7gSEoTX7UPDZ6SH4qGPrvq",
+        "bit_length": 87,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 87
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #87",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "16AbnZjZZipwHMkYKBSfswGWKDmXHjEpSf",
+      "btc_balance": null,
+      "canary_id": "puzzle_88",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "16AbnZjZZipwHMkYKBSfswGWKDmXHjEpSf",
+        "bit_length": 88,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 88
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #88",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "19QciEHbGVNY4hrhfKXmcBBCrJSBZ6TaVt",
+      "btc_balance": null,
+      "canary_id": "puzzle_89",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "19QciEHbGVNY4hrhfKXmcBBCrJSBZ6TaVt",
+        "bit_length": 89,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 89
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #89",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1EzVHtmbN4fs4MiNk3ppEnKKhsmXYJ4s74",
+      "btc_balance": null,
+      "canary_id": "puzzle_91",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1EzVHtmbN4fs4MiNk3ppEnKKhsmXYJ4s74",
+        "bit_length": 91,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 91
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #91",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1AE8NzzgKE7Yhz7BWtAcAAxiFMbPo82NB5",
+      "btc_balance": null,
+      "canary_id": "puzzle_92",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1AE8NzzgKE7Yhz7BWtAcAAxiFMbPo82NB5",
+        "bit_length": 92,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 92
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #92",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "17Q7tuG2JwFFU9rXVj3uZqRtioH3mx2Jad",
+      "btc_balance": null,
+      "canary_id": "puzzle_93",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "17Q7tuG2JwFFU9rXVj3uZqRtioH3mx2Jad",
+        "bit_length": 93,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 93
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #93",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1K6xGMUbs6ZTXBnhw1pippqwK6wjBWtNpL",
+      "btc_balance": null,
+      "canary_id": "puzzle_94",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1K6xGMUbs6ZTXBnhw1pippqwK6wjBWtNpL",
+        "bit_length": 94,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 94
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #94",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "15ANYzzCp5BFHcCnVFzXqyibpzgPLWaD8b",
+      "btc_balance": null,
+      "canary_id": "puzzle_96",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "15ANYzzCp5BFHcCnVFzXqyibpzgPLWaD8b",
+        "bit_length": 96,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 96
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #96",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "18ywPwj39nGjqBrQJSzZVq2izR12MDpDr8",
+      "btc_balance": null,
+      "canary_id": "puzzle_97",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "18ywPwj39nGjqBrQJSzZVq2izR12MDpDr8",
+        "bit_length": 97,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 97
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #97",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1CaBVPrwUxbQYYswu32w7Mj4HR4maNoJSX",
+      "btc_balance": null,
+      "canary_id": "puzzle_98",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1CaBVPrwUxbQYYswu32w7Mj4HR4maNoJSX",
+        "bit_length": 98,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 98
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #98",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1JWnE6p6UN7ZJBN7TtcbNDoRcjFtuDWoNL",
+      "btc_balance": null,
+      "canary_id": "puzzle_99",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1JWnE6p6UN7ZJBN7TtcbNDoRcjFtuDWoNL",
+        "bit_length": 99,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 99
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #99",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1CKCVdbDJasYmhswB6HKZHEAnNaDpK7W4n",
+      "btc_balance": null,
+      "canary_id": "puzzle_101",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1CKCVdbDJasYmhswB6HKZHEAnNaDpK7W4n",
+        "bit_length": 101,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 101
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #101",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1PXv28YxmYMaB8zxrKeZBW8dt2HK7RkRPX",
+      "btc_balance": null,
+      "canary_id": "puzzle_102",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1PXv28YxmYMaB8zxrKeZBW8dt2HK7RkRPX",
+        "bit_length": 102,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 102
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #102",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1AcAmB6jmtU6AiEcXkmiNE9TNVPsj9DULf",
+      "btc_balance": null,
+      "canary_id": "puzzle_103",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1AcAmB6jmtU6AiEcXkmiNE9TNVPsj9DULf",
+        "bit_length": 103,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 103
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #103",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1EQJvpsmhazYCcKX5Au6AZmZKRnzarMVZu",
+      "btc_balance": null,
+      "canary_id": "puzzle_104",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1EQJvpsmhazYCcKX5Au6AZmZKRnzarMVZu",
+        "bit_length": 104,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 104
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #104",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "18KsfuHuzQaBTNLASyj15hy4LuqPUo1FNB",
+      "btc_balance": null,
+      "canary_id": "puzzle_106",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "18KsfuHuzQaBTNLASyj15hy4LuqPUo1FNB",
+        "bit_length": 106,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 106
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #106",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "15EJFC5ZTs9nhsdvSUeBXjLAuYq3SWaxTc",
+      "btc_balance": null,
+      "canary_id": "puzzle_107",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "15EJFC5ZTs9nhsdvSUeBXjLAuYq3SWaxTc",
+        "bit_length": 107,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 107
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #107",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1HB1iKUqeffnVsvQsbpC6dNi1XKbyNuqao",
+      "btc_balance": null,
+      "canary_id": "puzzle_108",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1HB1iKUqeffnVsvQsbpC6dNi1XKbyNuqao",
+        "bit_length": 108,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 108
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #108",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1GvgAXVCbA8FBjXfWiAms4ytFeJcKsoyhL",
+      "btc_balance": null,
+      "canary_id": "puzzle_109",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1GvgAXVCbA8FBjXfWiAms4ytFeJcKsoyhL",
+        "bit_length": 109,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 109
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #109",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1824ZJQ7nKJ9QFTRBqn7z7dHV5EGpzUpH3",
+      "btc_balance": null,
+      "canary_id": "puzzle_111",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1824ZJQ7nKJ9QFTRBqn7z7dHV5EGpzUpH3",
+        "bit_length": 111,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 111
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #111",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "18A7NA9FTsnJxWgkoFfPAFbQzuQxpRtCos",
+      "btc_balance": null,
+      "canary_id": "puzzle_112",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "18A7NA9FTsnJxWgkoFfPAFbQzuQxpRtCos",
+        "bit_length": 112,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 112
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #112",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1NeGn21dUDDeqFQ63xb2SpgUuXuBLA4WT4",
+      "btc_balance": null,
+      "canary_id": "puzzle_113",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1NeGn21dUDDeqFQ63xb2SpgUuXuBLA4WT4",
+        "bit_length": 113,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 113
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #113",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "174SNxfqpdMGYy5YQcfLbSTK3MRNZEePoy",
+      "btc_balance": null,
+      "canary_id": "puzzle_114",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "174SNxfqpdMGYy5YQcfLbSTK3MRNZEePoy",
+        "bit_length": 114,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 114
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #114",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1MnJ6hdhvK37VLmqcdEwqC3iFxyWH2PHUV",
+      "btc_balance": null,
+      "canary_id": "puzzle_116",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1MnJ6hdhvK37VLmqcdEwqC3iFxyWH2PHUV",
+        "bit_length": 116,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 116
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #116",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1KNRfGWw7Q9Rmwsc6NT5zsdvEb9M2Wkj5Z",
+      "btc_balance": null,
+      "canary_id": "puzzle_117",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1KNRfGWw7Q9Rmwsc6NT5zsdvEb9M2Wkj5Z",
+        "bit_length": 117,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 117
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #117",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1PJZPzvGX19a7twf5HyD2VvNiPdHLzm9F6",
+      "btc_balance": null,
+      "canary_id": "puzzle_118",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1PJZPzvGX19a7twf5HyD2VvNiPdHLzm9F6",
+        "bit_length": 118,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 118
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #118",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1GuBBhf61rnvRe4K8zu8vdQB3kHzwFqSy7",
+      "btc_balance": null,
+      "canary_id": "puzzle_119",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1GuBBhf61rnvRe4K8zu8vdQB3kHzwFqSy7",
+        "bit_length": 119,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 119
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #119",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1GDSuiThEV64c166LUFC9uDcVdGjqkxKyh",
+      "btc_balance": null,
+      "canary_id": "puzzle_121",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1GDSuiThEV64c166LUFC9uDcVdGjqkxKyh",
+        "bit_length": 121,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 121
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #121",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1Me3ASYt5JCTAK2XaC32RMeH34PdprrfDx",
+      "btc_balance": null,
+      "canary_id": "puzzle_122",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1Me3ASYt5JCTAK2XaC32RMeH34PdprrfDx",
+        "bit_length": 122,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 122
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #122",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1CdufMQL892A69KXgv6UNBD17ywWqYpKut",
+      "btc_balance": null,
+      "canary_id": "puzzle_123",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1CdufMQL892A69KXgv6UNBD17ywWqYpKut",
+        "bit_length": 123,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 123
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #123",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1BkkGsX9ZM6iwL3zbqs7HWBV7SvosR6m8N",
+      "btc_balance": null,
+      "canary_id": "puzzle_124",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1BkkGsX9ZM6iwL3zbqs7HWBV7SvosR6m8N",
+        "bit_length": 124,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 124
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #124",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1AWCLZAjKbV1P7AHvaPNCKiB7ZWVDMxFiz",
+      "btc_balance": null,
+      "canary_id": "puzzle_126",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1AWCLZAjKbV1P7AHvaPNCKiB7ZWVDMxFiz",
+        "bit_length": 126,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 126
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #126",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1G6EFyBRU86sThN3SSt3GrHu1sA7w7nzi4",
+      "btc_balance": null,
+      "canary_id": "puzzle_127",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1G6EFyBRU86sThN3SSt3GrHu1sA7w7nzi4",
+        "bit_length": 127,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 127
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #127",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1MZ2L1gFrCtkkn6DnTT2e4PFUTHw9gNwaj",
+      "btc_balance": null,
+      "canary_id": "puzzle_128",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1MZ2L1gFrCtkkn6DnTT2e4PFUTHw9gNwaj",
+        "bit_length": 128,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 128
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #128",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1Hz3uv3nNZzBVMXLGadCucgjiCs5W9vaGz",
+      "btc_balance": null,
+      "canary_id": "puzzle_129",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1Hz3uv3nNZzBVMXLGadCucgjiCs5W9vaGz",
+        "bit_length": 129,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 129
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #129",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "16zRPnT8znwq42q7XeMkZUhb1bKqgRogyy",
+      "btc_balance": null,
+      "canary_id": "puzzle_131",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "16zRPnT8znwq42q7XeMkZUhb1bKqgRogyy",
+        "bit_length": 131,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 131
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #131",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1KrU4dHE5WrW8rhWDsTRjR21r8t3dsrS3R",
+      "btc_balance": null,
+      "canary_id": "puzzle_132",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1KrU4dHE5WrW8rhWDsTRjR21r8t3dsrS3R",
+        "bit_length": 132,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 132
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #132",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "17uDfp5r4n441xkgLFmhNoSW1KWp6xVLD",
+      "btc_balance": null,
+      "canary_id": "puzzle_133",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "17uDfp5r4n441xkgLFmhNoSW1KWp6xVLD",
+        "bit_length": 133,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 133
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #133",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "13A3JrvXmvg5w9XGvyyR4JEJqiLz8ZySY3",
+      "btc_balance": null,
+      "canary_id": "puzzle_134",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "13A3JrvXmvg5w9XGvyyR4JEJqiLz8ZySY3",
+        "bit_length": 134,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 134
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #134",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1UDHPdovvR985NrWSkdWQDEQ1xuRiTALq",
+      "btc_balance": null,
+      "canary_id": "puzzle_136",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1UDHPdovvR985NrWSkdWQDEQ1xuRiTALq",
+        "bit_length": 136,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 136
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #136",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "15nf31J46iLuK1ZkTnqHo7WgN5cARFK3RA",
+      "btc_balance": null,
+      "canary_id": "puzzle_137",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "15nf31J46iLuK1ZkTnqHo7WgN5cARFK3RA",
+        "bit_length": 137,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 137
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #137",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1Ab4vzG6wEQBDNQM1B2bvUz4fqXXdFk2WT",
+      "btc_balance": null,
+      "canary_id": "puzzle_138",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1Ab4vzG6wEQBDNQM1B2bvUz4fqXXdFk2WT",
+        "bit_length": 138,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 138
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #138",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1Fz63c775VV9fNyj25d9Xfw3YHE6sKCxbt",
+      "btc_balance": null,
+      "canary_id": "puzzle_139",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1Fz63c775VV9fNyj25d9Xfw3YHE6sKCxbt",
+        "bit_length": 139,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 139
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #139",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1QKBaU6WAeycb3DbKbLBkX7vJiaS8r42Xo",
+      "btc_balance": "14.00002880",
+      "canary_id": "puzzle_140",
+      "default_severity": "CRITICAL",
+      "details": {
+        "address": "1QKBaU6WAeycb3DbKbLBkX7vJiaS8r42Xo",
+        "balance_basis": "snapshot_address",
+        "bit_length": 140,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 140
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #140",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": "690794.88"
+    },
+    {
+      "address_or_locator": "1CD91Vm97mLQvXhrnoMChhJx4TP9MaQkJo",
+      "btc_balance": null,
+      "canary_id": "puzzle_141",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1CD91Vm97mLQvXhrnoMChhJx4TP9MaQkJo",
+        "bit_length": 141,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 141
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #141",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "15MnK2jXPqTMURX4xC3h4mAZxyCcaWWEDD",
+      "btc_balance": null,
+      "canary_id": "puzzle_142",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "15MnK2jXPqTMURX4xC3h4mAZxyCcaWWEDD",
+        "bit_length": 142,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 142
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #142",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "13N66gCzWWHEZBxhVxG18P8wyjEWF9Yoi1",
+      "btc_balance": null,
+      "canary_id": "puzzle_143",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "13N66gCzWWHEZBxhVxG18P8wyjEWF9Yoi1",
+        "bit_length": 143,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 143
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #143",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1NevxKDYuDcCh1ZMMi6ftmWwGrZKC6j7Ux",
+      "btc_balance": null,
+      "canary_id": "puzzle_144",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1NevxKDYuDcCh1ZMMi6ftmWwGrZKC6j7Ux",
+        "bit_length": 144,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 144
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #144",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "19GpszRNUej5yYqxXoLnbZWKew3KdVLkXg",
+      "btc_balance": "14.50000600",
+      "canary_id": "puzzle_145",
+      "default_severity": "CRITICAL",
+      "details": {
+        "address": "19GpszRNUej5yYqxXoLnbZWKew3KdVLkXg",
+        "balance_basis": "snapshot_address",
+        "bit_length": 145,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 145
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #145",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": "715464.95"
+    },
+    {
+      "address_or_locator": "1M7ipcdYHey2Y5RZM34MBbpugghmjaV89P",
+      "btc_balance": null,
+      "canary_id": "puzzle_146",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1M7ipcdYHey2Y5RZM34MBbpugghmjaV89P",
+        "bit_length": 146,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 146
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #146",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "18aNhurEAJsw6BAgtANpexk5ob1aGTwSeL",
+      "btc_balance": null,
+      "canary_id": "puzzle_147",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "18aNhurEAJsw6BAgtANpexk5ob1aGTwSeL",
+        "bit_length": 147,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 147
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #147",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1FwZXt6EpRT7Fkndzv6K4b4DFoT4trbMrV",
+      "btc_balance": null,
+      "canary_id": "puzzle_148",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1FwZXt6EpRT7Fkndzv6K4b4DFoT4trbMrV",
+        "bit_length": 148,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 148
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #148",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1CXvTzR6qv8wJ7eprzUKeWxyGcHwDYP1i2",
+      "btc_balance": null,
+      "canary_id": "puzzle_149",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1CXvTzR6qv8wJ7eprzUKeWxyGcHwDYP1i2",
+        "bit_length": 149,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 149
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #149",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1MUJSJYtGPVGkBCTqGspnxyHahpt5Te8jy",
+      "btc_balance": "15.00001600",
+      "canary_id": "puzzle_150",
+      "default_severity": "CRITICAL",
+      "details": {
+        "address": "1MUJSJYtGPVGkBCTqGspnxyHahpt5Te8jy",
+        "balance_basis": "snapshot_address",
+        "bit_length": 150,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 150
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #150",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": "740136.64"
+    },
+    {
+      "address_or_locator": "13Q84TNNvgcL3HJiqQPvyBb9m4hxjS3jkV",
+      "btc_balance": null,
+      "canary_id": "puzzle_151",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "13Q84TNNvgcL3HJiqQPvyBb9m4hxjS3jkV",
+        "bit_length": 151,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 151
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #151",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1LuUHyrQr8PKSvbcY1v1PiuGuqFjWpDumN",
+      "btc_balance": null,
+      "canary_id": "puzzle_152",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1LuUHyrQr8PKSvbcY1v1PiuGuqFjWpDumN",
+        "bit_length": 152,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 152
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #152",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "18192XpzzdDi2K11QVHR7td2HcPS6Qs5vg",
+      "btc_balance": null,
+      "canary_id": "puzzle_153",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "18192XpzzdDi2K11QVHR7td2HcPS6Qs5vg",
+        "bit_length": 153,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 153
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #153",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1NgVmsCCJaKLzGyKLFJfVequnFW9ZvnMLN",
+      "btc_balance": null,
+      "canary_id": "puzzle_154",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1NgVmsCCJaKLzGyKLFJfVequnFW9ZvnMLN",
+        "bit_length": 154,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 154
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #154",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1AoeP37TmHdFh8uN72fu9AqgtLrUwcv2wJ",
+      "btc_balance": "15.50011600",
+      "canary_id": "puzzle_155",
+      "default_severity": "CRITICAL",
+      "details": {
+        "address": "1AoeP37TmHdFh8uN72fu9AqgtLrUwcv2wJ",
+        "balance_basis": "snapshot_address",
+        "bit_length": 155,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 155
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #155",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": "764812.77"
+    },
+    {
+      "address_or_locator": "1FTpAbQa4h8trvhQXjXnmNhqdiGBd1oraE",
+      "btc_balance": null,
+      "canary_id": "puzzle_156",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1FTpAbQa4h8trvhQXjXnmNhqdiGBd1oraE",
+        "bit_length": 156,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 156
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #156",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "14JHoRAdmJg3XR4RjMDh6Wed6ft6hzbQe9",
+      "btc_balance": null,
+      "canary_id": "puzzle_157",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "14JHoRAdmJg3XR4RjMDh6Wed6ft6hzbQe9",
+        "bit_length": 157,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 157
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #157",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "19z6waranEf8CcP8FqNgdwUe1QRxvUNKBG",
+      "btc_balance": null,
+      "canary_id": "puzzle_158",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "19z6waranEf8CcP8FqNgdwUe1QRxvUNKBG",
+        "bit_length": 158,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 158
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #158",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "14u4nA5sugaswb6SZgn5av2vuChdMnD9E5",
+      "btc_balance": null,
+      "canary_id": "puzzle_159",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "14u4nA5sugaswb6SZgn5av2vuChdMnD9E5",
+        "bit_length": 159,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 159
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #159",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": null
+    },
+    {
+      "address_or_locator": "1NBC8uXJy1GiJ6drkiZa1WuKn51ps7EPTv",
+      "btc_balance": "16.00123082",
+      "canary_id": "puzzle_160",
+      "default_severity": "CRITICAL",
+      "details": {
+        "address": "1NBC8uXJy1GiJ6drkiZa1WuKn51ps7EPTv",
+        "balance_basis": "snapshot_address",
+        "bit_length": 160,
+        "campaign_tagged": false,
+        "ny_suit_tagged": false,
+        "puzzle_number": 160
+      },
+      "evidence_source": [
+        "data/lost-btc-repo/discovery/bitcoin-puzzle-corpus.json",
+        "data/p11_risq_addresses_ge1btc_2026-12-04.csv"
+      ],
+      "failure_mode_if_spent": "BITLENGTH_SPEEDOMETER",
+      "label": "Bitcoin Puzzle #160",
+      "notes": "Source-reported challenge status. A spend may be the creator, a disclosure, or a solver. Balance is unknown outside the local P11 snapshot.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": true,
+      "script_type": "P2PKH",
+      "subtier": "6B",
+      "tier": 6,
+      "usd_value_ref": "789538.97"
+    }
+  ]
+}
