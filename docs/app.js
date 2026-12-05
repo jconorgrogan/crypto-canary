@@ -1439,8 +1439,8 @@ function renderHeatmap() {
   if (!exposure) return;
   const container = byId("heatmap-table");
   const wealth = state.heatmapMode === "wealth";
-  const columns = wealth ? ["Address balance", "Addresses with recorded exposure", "Addresses without recorded exposure", "Exposed BTC", "Exposed / estimated funded addresses", "Share of all exposed BTC"]
-    : ["Output type", "When the key becomes visible", "Exposed BTC", "Share of circulating BTC", "Exposed addresses holding at least 1 BTC"];
+  const columns = wealth ? ["Balance (BTC)", "Exposed %", "Unexposed %", "Exposed BTC", "Exposed / funded", "Share of exposed"]
+    : ["Output type", "Key visibility", "Exposed BTC", "Share of supply", "Exposed (>=1 BTC)"];
   const entries = wealth ? exposure.wealth_heatmap : exposure.script_heatmap;
   const rows = (entries ?? []).map((entry) => {
     if (wealth) {
