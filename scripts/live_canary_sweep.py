@@ -20,7 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backend.live_heartbeat import (
     FEED_PATH, HEARTBEAT_PATH, ROOT, WATCH_TOTALS, build_atom_feed, build_fallback_heartbeat,
-    load_public_watches, read_heartbeat, validate_atom_feed,
+    load_public_watches, read_heartbeat, validate_atom_feed, canonical_moves, discard_unclassified_moves,
+    fit_heartbeat_budget, is_alert_eligible_move, move_key,
 )
 from backend.recent_pulse import BLOCK_LIMIT
 from backend.wakeup_scanner import (FLAGGED, FETCH_ERRORS, corroborated_key_path, fetch_tx_witness_info,
@@ -76,7 +77,6 @@ class PublicChainClient:
         self.price_source = "coinbase"
         self.eth_operator = None
         self.eth_block_hash = None
-        self.previous_eth_tip = None
         self.semaphore = asyncio.Semaphore(concurrency)
         self.tx_semaphore = asyncio.Semaphore(2)
 
@@ -209,24 +209,14 @@ class PublicChainClient:
                 continue
         return None
 
-    async def _ethereum_at_block(self, provider, addresses, *, allow_safe=False):
-        for tag in ("finalized", "safe") if allow_safe else ("finalized",):
-            call = dict(jsonrpc="2.0", id=0, method="eth_getBlockByNumber", params=[tag, False])
-            row = await self.request("POST", provider, json=call)
-            error = row.get("error")
-            if error and tag == "finalized" and allow_safe and (
-                    error.get("code") in {-32601, -32602}
-                    or "unsupported" in str(error.get("message", "")).lower()
-                    or "not supported" in str(error.get("message", "")).lower()):
-                continue
-            block = row["result"]
-            tip = quantity(block["number"])
-            digest = block["hash"]
-            if not isinstance(digest, str) or not re.fullmatch(r"0x[0-9a-fA-F]{64}", digest):
-                raise ValueError("Invalid Ethereum block hash")
-            break
-        else:
-            raise ValueError("Finalized Ethereum block unavailable")
+    async def _ethereum_at_block(self, provider, addresses):
+        call = dict(jsonrpc="2.0", id=0, method="eth_getBlockByNumber", params=["finalized", False])
+        row = await self.request("POST", provider, json=call)
+        block = row["result"]
+        tip = quantity(block["number"])
+        digest = block["hash"]
+        if not isinstance(digest, str) or not re.fullmatch(r"0x[0-9a-fA-F]{64}", digest):
+            raise ValueError("Invalid Ethereum block hash")
         calls = []
         for address in addresses:
             for method in ("eth_getTransactionCount", "eth_getBalance"):
@@ -247,37 +237,64 @@ class PublicChainClient:
         for operator, providers in ETH_RPC_OPERATORS:
             for provider in providers:
                 try:
-                    tip, digest, stats = await self._ethereum_at_block(provider, addresses, allow_safe=True)
+                    tip, digest, stats = await self._ethereum_at_block(provider, addresses)
                     self.eth_operator, self.eth_block_hash = operator, digest
                     return tip, stats
                 except FETCH_ERRORS:
                     continue
         raise ValueError("Ethereum RPC providers unavailable")
 
-    async def confirm_eth_change(self, watch, before, current, eth_tip, primary_operator, previous_eth_tip=None):
+    async def confirm_eth_change(self, watch, before, current, eth_tip, primary_operator,
+                                 *, block_hash=None, previous_eth_tip=None):
         if primary_operator is None:
             return False
         address = watch["address"]
-        if previous_eth_tip is None:
-            previous_eth_tip = self.previous_eth_tip
+        block_hash = block_hash or self.eth_block_hash
         for operator, providers in ETH_RPC_OPERATORS:
             if operator == primary_operator:
                 continue
             for provider in providers:
                 try:
-                    tip, digest, stats = await self._ethereum_at_block(provider, [address])
-                    if tip < max(eth_tip - 2, previous_eth_tip or 0):
+                    # Verify the independent operator has finalized the exact height.
+                    tip, _, _ = await self._ethereum_at_block(provider, [])
+                    if tip < eth_tip:
                         continue
-                    if tip == eth_tip and digest.lower() != self.eth_block_hash.lower():
-                        return False
-                    observed = stats[address]
-                    if tip == eth_tip and observed != current:
-                        return False
+                    if block_hash:
+                        row = await self.request("POST", provider, json=dict(
+                            jsonrpc="2.0", id=0, method="eth_getBlockByNumber", params=[hex(eth_tip), False]))
+                        block = row["result"]
+                        if quantity(block["number"]) != eth_tip or block["hash"].lower() != block_hash.lower():
+                            continue
+
+                    async def account_at(tag):
+                        calls = [dict(jsonrpc="2.0", id=i, method=method, params=[address, tag])
+                                 for i, method in enumerate(("eth_getTransactionCount", "eth_getBalance"))]
+                        return await self.request("POST", provider, json=calls)
+
+                    rows = await account_at(block_hash or hex(eth_tip))
+                    # Some RPC implementations only accept a block number. The
+                    # canonical hash at that height was checked above.
+                    errors = [row.get("error") or {} for row in (rows if isinstance(rows, list) else [rows])]
+                    if block_hash and any(error.get("code") == -32602
+                                          or any(term in str(error.get("message", "")).lower()
+                                                 for term in ("unsupported", "not supported", "invalid block"))
+                                          for error in errors):
+                        rows = await account_at(hex(eth_tip))
+                    results = {row["id"]: quantity(row["result"]) for row in rows}
+                    if len(rows) != 2 or results.keys() != {0, 1}:
+                        continue
+                    if results[0] != current["nonce"] or results[1] != current["balance_wei"]:
+                        continue
+                    if address.lower() in ETH_CONTRACT_WATCHES and current["balance_wei"] < before["balance_wei"]:
+                        if previous_eth_tip is not None:
+                            row = await self.request("POST", provider, json=dict(
+                                jsonrpc="2.0", id=0, method="eth_getBalance", params=[address, hex(previous_eth_tip)]))
+                            second_before = quantity(row["result"])
+                            if second_before != before["balance_wei"] or results[1] >= second_before:
+                                continue
+                        return True
                     if current["nonce"] > before["nonce"]:
-                        return observed["nonce"] >= current["nonce"]
-                    return (address.lower() in ETH_CONTRACT_WATCHES
-                            and observed["balance_wei"] <= current["balance_wei"]
-                            and observed["balance_wei"] < before["balance_wei"])
+                        return True
                 except FETCH_ERRORS:
                     continue
         return False
@@ -376,7 +393,7 @@ def monotonic_watch_state(watches, before, current):
                 # The heartbeat requires received == balance + sent.
                 latest[address] = dict(old)
         else:
-            latest[address] = dict(new, nonce=max(old["nonce"], new["nonce"]))
+            latest[address] = dict(old) if new["nonce"] < old["nonce"] else dict(new)
     return latest
 
 
@@ -403,29 +420,42 @@ def rolling_hourly(previous, sweep, now):
 
 def rolling_moves(previous, now):
     cutoff = now - timedelta(hours=24)
+    def movement_time(move):
+        if move.get("chain") == "BTC" and move.get("block_time_utc"):
+            try:
+                block_time = datetime.fromisoformat(move["block_time_utc"])
+                if block_time.tzinfo is not None:
+                    return block_time
+            except (ValueError, TypeError):
+                pass
+        return datetime.fromisoformat(move["observed_at_utc"])
+
     return [
-        move for move in previous if cutoff <= datetime.fromisoformat(move["observed_at_utc"]) <= now
+        move for move in previous if cutoff <= movement_time(move) <= now
         and not (move["chain"] == "BTC" and (not move.get("txid") or move.get("block_height") is None
                 or (move.get("tier") == "6A" and "Taproot script-path spend" in move.get("note", ""))))
     ]
 
 
 def make_heartbeat(previous, blocks, eth_tip, stats, baseline_at, moves, verified, now, *, btc_ok=True, eth_ok=True):
+    moves = canonical_moves(moves, blocks)
     checked_at = iso(now)
     hour = now.replace(minute=0, second=0, microsecond=0)
-    for_bucket = sum(datetime.fromisoformat(move["observed_at_utc"]) >= hour for move in moves)
+    wakeup_by_key = {move_key(wake): wake for wake in previous["recent_wakeups"]}
+    for_bucket = sum(datetime.fromisoformat(move["observed_at_utc"]) >= hour
+                     and is_alert_eligible_move(move, wakeup_by_key) for move in moves)
     sweep = dict(
         hour_utc=iso(hour), checked_at_utc=checked_at, btc_tip=blocks[-1]["height"], eth_tip=eth_tip,
         watches_total=len(stats), watches_checked=sum(WATCH_TOTALS[c] for c, ok in (("BTC", btc_ok), ("ETH", eth_ok)) if ok),
         btc_checked=WATCH_TOTALS["BTC"] if btc_ok else 0,
         eth_checked=WATCH_TOTALS["ETH"] if eth_ok else 0, new_activations=for_bucket,
     )
-    return dict(
+    return fit_heartbeat_budget(dict(
         previous, source="live_sweep", generated_utc=checked_at, baseline_at_utc=baseline_at,
         btc_tip_height=sweep["btc_tip"], eth_tip_block=eth_tip, watch_state=stats,
         hourly=rolling_hourly(previous["hourly"], sweep, now), blocks=blocks,
         new_activations_24h=len(moves), activated_moves=moves, recent_verified_moves=verified,
-    )
+    ))
 
 
 def verified_priority(watch):
@@ -444,8 +474,6 @@ async def detect_moves(client, watches, before, current, previous_moves, btc_tip
     moves = {move["id"]: move for move in previous_moves
              if not (move["chain"] == "BTC" and (not move.get("txid") or move.get("block_height") is None
                 or (move.get("tier") == "6A" and "Taproot script-path spend" in move.get("note", ""))))}
-    if isinstance(client, PublicChainClient):
-        client.previous_eth_tip = previous_eth_tip
     changed = [watch for watch in watches if activated(watch, before[watch["address"]], current[watch["address"]])]
     btc = [watch for watch in changed if watch["chain"] == "BTC"]
     cutoff = max(0, btc_tip - 6)
@@ -477,7 +505,8 @@ async def detect_moves(client, watches, before, current, previous_moves, btc_tip
             if watch["tier"] == "6A":
                 if "Taproot script-path spend" in tx.get("note", ""):
                     continue
-                witness = await fetch_tx_witness_info(client.session, tx["txid"], address)
+                witness = await fetch_tx_witness_info(client.session, tx["txid"], address,
+                                                      expected_block_hash=(tx.get("block_url") or "").rsplit("/", 1)[-1] or None)
                 if not corroborated_key_path(witness):
                     if not (witness or {}).get("has_control_block"):
                         retry_addresses.add(address)
@@ -486,10 +515,13 @@ async def detect_moves(client, watches, before, current, previous_moves, btc_tip
         else:
             confirm = getattr(client, "confirm_eth_change", None)
             confirmed = False
-            if callable(confirm) and (previous_eth_tip is None or eth_tip > previous_eth_tip):
+            baseline_tip = before[address].get("eth_block", previous_eth_tip)
+            if callable(confirm) and (baseline_tip is None or eth_tip > baseline_tip):
                 try:
                     confirmed = await confirm(watch, before[address], current[address], eth_tip,
-                                              getattr(client, "eth_operator", None))
+                                              getattr(client, "eth_operator", None),
+                                              block_hash=getattr(client, "eth_block_hash", None),
+                                              previous_eth_tip=baseline_tip)
                 except FETCH_ERRORS:
                     pass
             if not confirmed:
@@ -550,8 +582,12 @@ def merge_wakeups(previous, new, now):
     cutoff = now - timedelta(hours=24)
     merged = {entry["id"]: entry for entry in (*previous, *new)
               if datetime.fromisoformat(entry["block_time_utc"]) >= cutoff}
-    return sorted(merged.values(), key=lambda entry: (entry["block_height"], entry["block_time_utc"]),
-                  reverse=True)[:200]
+    ordered = sorted(merged.values(), key=lambda entry: (entry["block_height"], entry["block_time_utc"]),
+                     reverse=True)
+    protected = [entry for entry in ordered if entry["concern"] != "low"]
+    routine = [entry for entry in ordered if entry["concern"] == "low"][:max(0, 200 - len(protected))]
+    retained = {entry["id"] for entry in protected + routine}
+    return [entry for entry in ordered if entry["id"] in retained]
 
 
 async def refresh_blocks(client, previous, full_watches, *, now=None, nonce_cache=None, on_update=None):
@@ -580,7 +616,7 @@ async def refresh_blocks(client, previous, full_watches, *, now=None, nonce_cach
     if cursor is not None and (reorg or cursor > blocks[-1]["height"]):
         cursor = min(cursor, min(reorg) - 1 if reorg else blocks[-1]["height"])
         state["recent_wakeups"] = [wake for wake in state["recent_wakeups"] if wake["block_height"] <= cursor]
-    state["activated_moves"] = rolling_moves(previous["activated_moves"], now)
+    state["activated_moves"] = canonical_moves(rolling_moves(previous["activated_moves"], now), blocks)
     state["new_activations_24h"] = len(state["activated_moves"])
     scan_window = blocks
     if cursor is not None and cursor + 1 < blocks[0]["height"]:
@@ -607,13 +643,17 @@ async def refresh_blocks(client, previous, full_watches, *, now=None, nonce_cach
             if block["height"] in by_height:
                 block.update(wakeups=by_height[block["height"]], activations=flagged[block["height"]])
         recent = merge_wakeups(state["recent_wakeups"], new, now)
+        state["activated_moves"] = discard_unclassified_moves(
+            state["activated_moves"], state["recent_wakeups"] + new, recent)
         state = dict(state, last_scanned_btc_height=cursor, blocks=[dict(b) for b in blocks[-BLOCK_LIMIT:]],
                      recent_wakeups=recent, wakeups_24h=len(recent),
                      flagged_wakeups_24h=sum(wake["concern"] in FLAGGED for wake in recent))
+        state = fit_heartbeat_budget(state)
         if on_update is not None:
             await on_update(state, [wake for wake in new if wake["id"] not in known
                                     or (known[wake["id"]] == "low" and wake["concern"] != "low")
-                                    or (known[wake["id"]] not in FLAGGED and wake["concern"] in FLAGGED)])
+                                    or (known[wake["id"]] not in FLAGGED and wake["concern"] in FLAGGED)
+                                    or (known[wake["id"]] != "critical" and wake["concern"] == "critical")])
         known.update({wake["id"]: wake["concern"] for wake in new})
     return state
 
@@ -644,9 +684,11 @@ async def sweep_addresses(client, bundle_dir, watches, previous, *, init_baselin
     prior = previous.get("watch_state", {})
     if eth_ok:
         eth_tip, eth_stats = eth_result
-        # An unchanged finalized height cannot supply a newer observation.
-        if eth_tip == previous_eth_tip and all(address in prior for address in eth):
-            eth_stats = {address: prior[address] for address in eth}
+        # Preserve same-block observations, except retained baselines awaiting
+        # independent confirmation from an earlier block.
+        eth_stats = {address: prior[address] if address in prior and
+                     prior[address].get("eth_block", previous_eth_tip) == eth_tip else eth_stats[address]
+                     for address in eth}
     else:
         print("Warning: Ethereum address sweep unavailable; retaining previous counters.")
         eth_tip = previous["eth_tip_block"]
@@ -658,6 +700,9 @@ async def sweep_addresses(client, bundle_dir, watches, previous, *, init_baselin
     # Preserve legacy counters for a degraded chain without inventing new fields.
     checked = [watch for watch in watches if (btc_ok if watch["chain"] == "BTC" else eth_ok)]
     latest = dict(prior, **observations(checked, stats))
+    if eth_ok:
+        for address in eth:
+            latest[address]["eth_block"] = eth_tip
     blocks = previous["blocks"]
     if init_baseline:
         baseline = dict(baseline_at_utc=iso(now), btc_tip_height=blocks[-1]["height"],
@@ -678,7 +723,9 @@ async def sweep_addresses(client, bundle_dir, watches, previous, *, init_baselin
             previous_verified=previous["recent_verified_moves"] if same_baseline else (),
         )
         for address in retry_addresses:
-            latest[address] = before[address]
+            latest[address] = dict(before[address])
+            if address in eth and comparison_eth_tip is not None:
+                latest[address].setdefault("eth_block", comparison_eth_tip)
         latest = monotonic_watch_state(checked, before, latest)
         verified = previous["recent_verified_moves"] if same_baseline else []
     return make_heartbeat(previous, blocks, eth_tip, latest, baseline["baseline_at_utc"],

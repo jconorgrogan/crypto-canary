@@ -19,6 +19,7 @@ from backend.app import create_app
 from backend.config import BUNDLE_DATA
 from backend.live_heartbeat import (
     LiveHeartbeat, build_atom_feed, build_fallback_heartbeat, load_public_watches, read_heartbeat,
+    fit_heartbeat_budget,
 )
 from backend.verdict_engine import _classify
 from backend.wakeup_scanner import (
@@ -181,6 +182,10 @@ print(peak)
         self.assertEqual(classify_wakeup(patoshi)["classification"], "Origin block nonce check pending")
         for nonce in (0, 9, 19, 29):
             self.assertEqual(classify_wakeup(patoshi, nonce_lsb=nonce)["concern"], "review")
+        for tier in ("3A", "3B"):
+            for script in ("P2TR", "P2WSH"):
+                result = classify_wakeup(hit(tier, dest_script_type=script, output_count=1), nonce_lsb=5)
+                self.assertEqual(result["verdict"], "WATCH")
         self.assertEqual(classify_wakeup(hit("6B", label="Bitcoin Puzzle #71"))["verdict"], "CREATOR")
         self.assertEqual(classify_wakeup(hit("6B", label="Bitcoin Puzzle #150"))["concern"], "review")
         self.assertEqual(classify_wakeup(hit("1A", dest_script_type="P2TR", output_count=3))["concern"], "review")
@@ -241,11 +246,11 @@ print(peak)
 
     def test_merge_limit_and_expiry(self):
         wake = classify_wakeup(self.hit(BURN), burn_corroborated=True)
-        entries = [dict(wake, id=str(i), block_height=TIP + i) for i in range(210)]
+        entries = [dict(wake, concern="low", id=str(i), block_height=TIP + i + 1) for i in range(250)]
         stale = dict(wake, id="old", block_time_utc=(NOW - timedelta(hours=25)).isoformat())
-        merged = merge_wakeups(entries + [stale], [entries[-1]], NOW)
+        merged = merge_wakeups(entries + [stale, wake], [entries[-1]], NOW)
         self.assertEqual(len(merged), 200)
-        self.assertEqual([item["id"] for item in merged], [str(i) for i in range(209, 9, -1)])
+        self.assertEqual([item["id"] for item in merged], [str(i) for i in range(249, 50, -1)] + [wake["id"]])
         miner = next(a for a, w in self.watches.items() if w["tier"] == "5A")
         matched = classify_wakeup(self.hit(miner))
         benign = [dict(matched, id=str(i), block_height=TIP+i+1) for i in range(100)]
@@ -265,6 +270,44 @@ print(peak)
                      recent_wakeups=merged, wakeups_24h=101, flagged_wakeups_24h=0)
         self.assertEqual(read_heartbeat(encode(state), watchlist), state)
         self.assertIn(matched, merged)
+
+    def test_heartbeat_budget_prioritizes_critical_and_review(self):
+        critical = classify_wakeup(self.hit(BURN), burn_corroborated=True)
+        review = classify_wakeup(self.hit(PATOSHI), nonce_lsb=5)
+        entries = [dict(classify_wakeup(dict(self.hit(PATOSHI), txid=f"{i:064x}"), nonce_lsb=53),
+                        block_time_utc=(NOW - timedelta(seconds=i)).isoformat(),
+                        description="Routine movement. " * 100) for i in range(250)]
+        merged = merge_wakeups([critical, review], entries, NOW)
+        self.assertEqual(len(merged), 200)
+        self.assertIn(critical, merged)
+        self.assertIn(review, merged)
+        state = dict(build_fallback_heartbeat(), generated_utc=NOW.isoformat(), recent_wakeups=merged)
+        fitted = fit_heartbeat_budget(state)
+        self.assertLess(len(encode(fitted)), 300_000)
+        self.assertIn(critical, fitted["recent_wakeups"])
+        self.assertIn(review, fitted["recent_wakeups"])
+        self.assertEqual(fitted["flagged_wakeups_24h"], 1)
+        self.assertEqual(fitted["wakeups_24h"], len(fitted["recent_wakeups"]))
+        self.assertEqual(len(state["recent_wakeups"]), 200)
+        self.assertEqual(read_heartbeat(encode(fitted), load_public_watches(BUNDLE_DATA)), fitted)
+        watch = next(watch for watch in load_public_watches(BUNDLE_DATA) if watch["tier"] == "ETH-2")
+        address = watch["address"]
+        controllers = []
+        for i in range(200):
+            observed = (NOW - timedelta(seconds=i)).isoformat()
+            controllers.append(dict(watch, id=f"ETH:{address}:{observed}", observed_at_utc=observed,
+                                    address_url=f"https://etherscan.io/address/{address}",
+                                    block_height=100, block_url="https://etherscan.io/block/100",
+                                    delta_eth=1, nonce=i, note="Controller activity. " * 100))
+        state = dict(build_fallback_heartbeat(), generated_utc=NOW.isoformat(),
+                     recent_wakeups=[critical], activated_moves=controllers)
+        fitted = fit_heartbeat_budget(state)
+        self.assertLess(len(encode(fitted)), 300_000)
+        self.assertEqual(fitted["recent_wakeups"], [critical])
+        self.assertLess(len(fitted["activated_moves"]), len(controllers))
+        self.assertEqual(fitted["new_activations_24h"], len(fitted["activated_moves"]))
+        self.assertEqual(fitted["activated_moves"][0], controllers[0])
+        self.assertEqual(read_heartbeat(encode(fitted), load_public_watches(BUNDLE_DATA)), fitted)
 
     def test_public_endpoints(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(
@@ -333,7 +376,23 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
         session.request.side_effect = [response_context(tx(VAULT, 64)), response_context({}, 404)]
         self.assertFalse(await confirm_btc_tx_spend(session, txid, BURN))
 
-    async def test_unverified_witness_nonce_and_burn_keep_scan_gap(self):
+    async def test_btc_corroboration_rejects_wrong_block_hash(self):
+        txid = "a" * 64
+        expected = "b" * 64
+        def tx(address, digest):
+            return response_context(dict(txid=txid, status=dict(confirmed=True, block_hash=digest),
+                                         vin=[dict(prevout=dict(scriptpubkey_address=address),
+                                                   witness=["ab" * 64])]))
+        session = MagicMock()
+        session.request.side_effect = [tx(VAULT, expected), tx(VAULT, "c" * 64)]
+        result = await fetch_tx_witness_info(session, txid, VAULT, expected_block_hash=expected)
+        self.assertFalse(result["corroborated_key_path"])
+        session.request.side_effect = [tx(BURN, "c" * 64), tx(BURN, "d" * 64)]
+        self.assertFalse(await confirm_btc_tx_spend(session, txid, BURN, expected_block_hash=expected))
+        session.request.side_effect = [tx(BURN, "c" * 64), tx(BURN, expected)]
+        self.assertTrue(await confirm_btc_tx_spend(session, txid, BURN, expected_block_hash=expected))
+
+    async def test_unverified_witness_nonce_and_burn_advance_cursor(self):
         watches = load_full_public_btc_watches(BUNDLE_DATA)
         for address in (VAULT, PATOSHI, BURN):
             with (patch("backend.wakeup_scanner.fetch_rawblock", new_callable=AsyncMock,
@@ -342,7 +401,7 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
                   patch("backend.wakeup_scanner.fetch_origin_nonce_lsb", new_callable=AsyncMock, return_value=None),
                   patch("backend.wakeup_scanner.confirm_btc_tx_spend", new_callable=AsyncMock, return_value=False)):
                 tip, hits = await scan_new_blocks(None, [block(TIP+1)], watches, after_height=TIP)
-                self.assertEqual(tip, TIP)
+                self.assertEqual(tip, TIP+1)
                 self.assertEqual(hits[0]["concern"], "low")
         with (patch("backend.wakeup_scanner.fetch_rawblock", new_callable=AsyncMock,
                     return_value={"tx": [transaction(BURN)]}),
@@ -487,6 +546,27 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
             fetch.assert_not_awaited()
             self.assertEqual(again["recent_wakeups"], state["recent_wakeups"])
             self.assertEqual(again["blocks"], state["blocks"])
+
+    async def test_refresh_reorg_discards_orphaned_btc_activation(self):
+        client = MagicMock(spec=PublicChainClient)
+        client.session = MagicMock()
+        blocks = [block(h) for h in range(TIP-14, TIP+1)]
+        replacement = dict(blocks[-1], hash="a" * 64,
+                           block_url="https://mempool.space/block/" + "a" * 64)
+        client.blocks = AsyncMock(return_value=blocks[:-1] + [replacement])
+        client.btc_usd = AsyncMock(return_value=42000)
+        client.price_source = "coinbase"
+        move = dict(chain="BTC", tier="0B", address=BURN, txid="f" * 64, block_height=TIP,
+                    block_url=blocks[-1]["block_url"], block_time_utc=NOW.isoformat(),
+                    observed_at_utc=NOW.isoformat())
+        surviving = dict(move, block_height=TIP-1, block_url=blocks[-2]["block_url"])
+        state = dict(build_fallback_heartbeat(), blocks=blocks, last_scanned_btc_height=TIP,
+                     activated_moves=[move, surviving], new_activations_24h=2)
+        with patch("backend.wakeup_scanner.fetch_rawblock", new_callable=AsyncMock, return_value={"tx": []}):
+            result = await refresh_blocks(client, state, {}, now=NOW)
+        self.assertEqual(result["activated_moves"], [surviving])
+        self.assertEqual(result["new_activations_24h"], 1)
+        self.assertEqual(result["last_scanned_btc_height"], TIP)
 
     async def test_daemon_background_publishes_and_stops(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -667,7 +747,17 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
                 app.state.live_heartbeat._live = state
                 viewer = app.state.hub.connect()
                 callback = start.await_args.kwargs["on_update"]
-                callback(state, [wake])
+                with patch.object(app.state.push, "dispatch") as dispatch:
+                    callback(state, [wake])
+                    callback(state, [wake])
+                    dispatch.assert_called_once()
+                    saved = dispatch.call_args.args[0]
+                    from backend.verdict_engine import verify_oracle_envelope
+                    self.assertTrue(verify_oracle_envelope(saved, app.state.keys["oracle_public_b64"]))
+                    self.assertFalse(saved["is_simulated"])
+                    self.assertEqual(saved["id"], wake["id"])
+                    self.assertEqual(app.state.db.proof_break_events(), 1)
+                    self.assertEqual([event for event in app.state.db.recent_events(100) if event["id"] == wake["id"]], [saved])
                 name, summary = viewer.queue.get_nowait()
                 self.assertEqual(name, "heartbeat")
                 self.assertEqual(summary["recent_wakeups"], [wake])

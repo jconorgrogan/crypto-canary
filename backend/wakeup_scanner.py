@@ -232,12 +232,19 @@ def _matched_inputs(tx, watched_address):
             if (vin.get("prevout") or {}).get("scriptpubkey_address") == watched_address]
 
 
-async def fetch_tx_witness_info(session, txid, watched_address):
+def _matches_block(tx, expected_block_hash):
+    reported = tx.get("status", {}).get("block_hash")
+    return expected_block_hash is None or reported is None or reported == expected_block_hash
+
+
+async def fetch_tx_witness_info(session, txid, watched_address, expected_block_hash=None):
     reports = []
     for provider in PROVIDERS:
         try:
             tx = await _get(session, f"{provider}/tx/{txid}")
             if tx.get("txid") != txid or not tx.get("status", {}).get("confirmed"):
+                continue
+            if not _matches_block(tx, expected_block_hash):
                 continue
             stacks = [parse_taproot_witness(vin.get("witness")) for vin in _matched_inputs(tx, watched_address)]
             if not stacks or any(stack is None for stack in stacks):
@@ -256,11 +263,12 @@ async def fetch_tx_witness_info(session, txid, watched_address):
     return reports[0] if reports else None
 
 
-async def confirm_btc_tx_spend(session, txid, watched_address):
+async def confirm_btc_tx_spend(session, txid, watched_address, expected_block_hash=None):
     for provider in PROVIDERS:
         try:
             tx = await _get(session, f"{provider}/tx/{txid}")
             if (tx.get("txid") == txid and tx.get("status", {}).get("confirmed")
+                    and _matches_block(tx, expected_block_hash)
                     and _matched_inputs(tx, watched_address)):
                 return True
         except FETCH_ERRORS:
@@ -326,7 +334,7 @@ def classify_wakeup(raw_hit, *, witness_info=None, nonce_lsb=None, burn_corrobor
     elif tier in {"3A", "3B"}:
         strict = nonce_lsb is not None and (0 <= nonce_lsb <= 9 or 19 <= nonce_lsb <= 29)
         fingerprints.update(pubkey_exposed_at_rest=True, non_patoshi_nonce_byte=nonce_lsb is not None and not strict,
-                            nonce_unverified=nonce_lsb is None, single_owner=single and not strict)
+                            nonce_unverified=nonce_lsb is None, in_band_patoshi=strict, single_owner=single and not strict)
         origin = f" #{height:,}" if height is not None else ""
         if strict:
             description = (f"Patoshi-listed block{origin} (nonce byte {nonce_lsb} inside Lerner's bands) "
@@ -428,18 +436,18 @@ async def scan_new_blocks(session, blocks, watch_map, *, after_height=None, max_
         for hit in raw_hits:
             witness = nonce = None
             burn_corroborated = False
-            if hit["tier"] == "6A":
-                witness = await fetch_tx_witness_info(session, hit["txid"], hit["address"])
-                if not witness or not (witness.get("has_control_block") or corroborated_key_path(witness)):
-                    gap = True
-            elif hit["tier"] in {"3A", "3B"}:
-                nonce = await fetch_origin_nonce_lsb(session, hit.get("origin_height"), cache)
-                if nonce is None:
-                    gap = True
-            elif hit["tier"] == "0A" or (hit["tier"] == "0B" and hit.get("proof_burn")):
-                burn_corroborated = await confirm_btc_tx_spend(session, hit["txid"], hit["address"])
-                if not burn_corroborated:
-                    gap = True
+            try:
+                if hit["tier"] == "6A":
+                    witness = await fetch_tx_witness_info(session, hit["txid"], hit["address"],
+                                                          expected_block_hash=hit["block_hash"])
+                elif hit["tier"] in {"3A", "3B"}:
+                    nonce = await fetch_origin_nonce_lsb(session, hit.get("origin_height"), cache)
+                elif hit["tier"] == "0A" or (hit["tier"] == "0B" and hit.get("proof_burn")):
+                    burn_corroborated = await confirm_btc_tx_spend(session, hit["txid"], hit["address"],
+                                                                   expected_block_hash=hit["block_hash"])
+            except FETCH_ERRORS:
+                # A scanned hit remains neutral when enrichment is unavailable.
+                pass
             hits.append(classify_wakeup(hit, witness_info=witness, nonce_lsb=nonce,
                                         burn_corroborated=burn_corroborated))
         if not gap:

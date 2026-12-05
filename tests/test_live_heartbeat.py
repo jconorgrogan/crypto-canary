@@ -54,6 +54,7 @@ class MockChains:
         self.tip = TIP
         self.eth_tip = ETH_TIP
         self.eth_secondary = None
+        self.eth_history = {}
         self.rpc_calls = []
         self.price = 43800.25
 
@@ -81,20 +82,27 @@ class MockChains:
                      tx_count=3000, size=1_600_000, extras=dict(medianFee=6.5))
                 for height in range(start, start - 10, -1)
             ])
-        if url in (ETH_RPC, "https://eth.drpc.org"):
+        if url in (ETH_RPC, "https://eth.drpc.org", "https://eth.meowrpc.com"):
             payload = kwargs["json"]
             self.rpc_calls.append(payload)
             if isinstance(payload, dict):
-                assert payload["method"] == "eth_getBlockByNumber" and payload["params"] == ["finalized", False]
-                return response_context({"result": {"number": hex(self.eth_tip), "hash": "0x" + digest(self.eth_tip)}})
+                if payload["method"] == "eth_getBalance":
+                    address, tag = payload["params"]
+                    return response_context({"result": hex(self.eth_history[int(tag, 16)][address][1])})
+                assert payload["method"] == "eth_getBlockByNumber"
+                tag = payload["params"][0]
+                height = self.eth_tip if tag == "finalized" else int(tag, 16)
+                return response_context({"result": {"number": hex(height), "hash": "0x" + digest(height)}})
             rows = []
             for call in payload:
                 address, tag = call["params"]
-                assert tag == hex(self.eth_tip) and address in self.eth
+                assert int(tag, 16) == self.eth_tip and address in self.eth
                 values = self.eth if url == ETH_RPC or self.eth_secondary is None else self.eth_secondary
                 nonce, balance = values[address]
                 value = nonce if call["method"] == "eth_getTransactionCount" else balance
                 rows.append(dict(jsonrpc="2.0", id=call["id"], result=hex(value)))
+            if url == ETH_RPC:
+                self.eth_history.setdefault(self.eth_tip, self.eth.copy())
             return response_context(list(reversed(rows)))
         if url == BALANCE_URL:
             addresses = kwargs["params"]["active"].split("|")
@@ -229,7 +237,7 @@ class SweepTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(same_hour["hourly"][-1]["new_activations"], 2)
         self.assertEqual(same_hour["activated_moves"], second["activated_moves"])
         self.assertEqual(same_hour["recent_verified_moves"], initial["recent_verified_moves"])
-        self.assertEqual(len(self.chains.rpc_calls), 8)
+        self.assertEqual(len(self.chains.rpc_calls), 9)
         self.assertEqual(read_heartbeat(self.heartbeat.read_bytes(), self.watches), same_hour)
 
         expired = await self.sweep(START + timedelta(hours=26))
@@ -482,11 +490,10 @@ class SweepTests(unittest.IsolatedAsyncioTestCase):
             unavailable = await self.sweep(START + timedelta(hours=2))
         self.assertEqual(unavailable["activated_moves"], [])
         self.chains.eth_secondary = None
-        self.chains.eth_tip += 1
         agreed = await self.sweep(START + timedelta(hours=3))
         self.assertEqual([m["address"] for m in agreed["activated_moves"]], [address])
 
-    async def test_safe_tag_fallback_only_for_unsupported_finalized(self):
+    async def test_finalized_tag_fails_over_without_using_safe(self):
         client = PublicChainClient(MagicMock())
         client.request = AsyncMock(side_effect=[
             {"error": {"code": -32602, "message": "unsupported block tag"}},
@@ -498,7 +505,8 @@ class SweepTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((tip, stats[address]), (100, {"nonce": 1, "balance_wei": 2}))
         calls = [call.kwargs["json"] for call in client.request.await_args_list]
         self.assertEqual(calls[0]["params"], ["finalized", False])
-        self.assertEqual(calls[1]["params"], ["safe", False])
+        self.assertEqual(calls[1]["params"], ["finalized", False])
+        self.assertNotEqual(client.request.await_args_list[0].args[1], client.request.await_args_list[1].args[1])
         self.assertTrue(all(call["params"] == [address, "0x64"] for call in calls[2]))
         client.request.reset_mock(side_effect=True)
         client.request.side_effect = TimeoutError
@@ -512,17 +520,45 @@ class SweepTests(unittest.IsolatedAsyncioTestCase):
         watch = {"address": "0x" + "a" * 40, "chain": "ETH", "tier": "ETH-1"}
         before, current = {"nonce": 0, "balance_wei": 100}, {"nonce": 1, "balance_wei": 50}
         client.eth_block_hash = "0x" + "a" * 64
-        client.previous_eth_tip = 99
-        client._ethereum_at_block = AsyncMock(return_value=(98, client.eth_block_hash, {watch["address"]: current}))
+        client._ethereum_at_block = AsyncMock(return_value=(98, client.eth_block_hash, {}))
         self.assertFalse(await client.confirm_eth_change(watch, before, current, 100, "publicnode"))
         self.assertEqual([call.args[0] for call in client._ethereum_at_block.await_args_list],
                          ["https://eth.drpc.org", "https://eth.meowrpc.com"])
-        client._ethereum_at_block.return_value = (100, "0x" + "b" * 64, {watch["address"]: current})
+        client._ethereum_at_block.return_value = (101, "0x" + "b" * 64, {})
+        canonical = {"result": {"number": "0x64", "hash": client.eth_block_hash}}
+        wrong = {"result": {"number": "0x64", "hash": "0x" + "b" * 64}}
+        exact = [{"id": 0, "result": "0x1"}, {"id": 1, "result": "0x32"}]
+        client.request = AsyncMock(return_value=wrong)
         self.assertFalse(await client.confirm_eth_change(watch, before, current, 100, "publicnode"))
-        client._ethereum_at_block.return_value = (100, client.eth_block_hash, {watch["address"]: current})
+        client.request.side_effect = [canonical, exact]
         self.assertTrue(await client.confirm_eth_change(watch, before, current, 100, "publicnode"))
-        client._ethereum_at_block.side_effect = TimeoutError
+        self.assertTrue(all(call["params"] == [watch["address"], client.eth_block_hash]
+                            for call in client.request.await_args.kwargs["json"]))
+        mismatch = [{"id": 0, "result": "0x1"}, {"id": 1, "result": "0x64"}]
+        client.request.side_effect = [canonical, mismatch] * 2
         self.assertFalse(await client.confirm_eth_change(watch, before, current, 100, "publicnode"))
+        rejected = [{"id": 0, "error": {"code": -32602}}, {"id": 1, "error": {"code": -32602}}]
+        client.request.side_effect = [canonical, rejected, exact]
+        self.assertTrue(await client.confirm_eth_change(watch, before, current, 100, "publicnode"))
+        self.assertTrue(all(call["params"] == [watch["address"], "0x64"]
+                            for call in client.request.await_args.kwargs["json"]))
+
+    async def test_beacon_baseline_must_be_independently_corroborated(self):
+        contract = "0x00000000219ab540356cbb839cbe05303d7705fa"
+        client = PublicChainClient(MagicMock())
+        watch = dict(address=contract, tier="ETH-1")
+        before, current = dict(nonce=0, balance_wei=110), dict(nonce=0, balance_wei=100)
+        digest = "0x" + "a" * 64
+        client._ethereum_at_block = AsyncMock(return_value=(101, digest, {}))
+        canonical = {"result": {"number": "0x64", "hash": digest}}
+        exact = [{"id": 0, "result": "0x0"}, {"id": 1, "result": "0x64"}]
+        client.request = AsyncMock(side_effect=[canonical, exact, {"result": "0x64"}] * 2)
+        self.assertFalse(await client.confirm_eth_change(watch, before, current, 100, "publicnode",
+                                                        block_hash=digest, previous_eth_tip=99))
+        client.request.side_effect = [canonical, exact, {"result": "0x6e"}]
+        self.assertTrue(await client.confirm_eth_change(watch, before, current, 100, "publicnode",
+                                                       block_hash=digest, previous_eth_tip=99))
+        self.assertEqual(client.request.await_args.kwargs["json"]["params"], [contract, "0x63"])
 
     async def test_historical_btc_spend_cannot_be_reattached(self):
         watch = next(w for w in self.watches if w["address"] == GENESIS)
@@ -542,6 +578,21 @@ class SweepTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(state["activated_moves"]), 1)
         self.assertIn("not evidence of a key break", state["activated_moves"][0]["note"])
         self.assertNotIn(b"[ACTIVATED]", build_atom_feed(state))
+        self.assertEqual(state["hourly"][-1]["new_activations"], 0)
+
+    def test_low_btc_wakeup_excluded_from_atom_and_expires_at_block_time(self):
+        from backend.live_heartbeat import is_alert_eligible_move
+        watch = next(w for w in self.watches if w["tier"] == "6B")
+        tx = dict(txid=LIVE_TXID, status=dict(confirmed=True, block_height=TIP,
+                  block_hash=digest(TIP), block_time=int(START.timestamp())),
+                  vin=[dict(prevout=dict(scriptpubkey_address=watch["address"], value=100))])
+        move = dict(btc_move(watch, tx), id="routine", observed_at_utc=iso(START + timedelta(hours=1)))
+        wake = dict(txid=LIVE_TXID, address=watch["address"], concern="low")
+        state = dict(build_fallback_heartbeat(), activated_moves=[move], recent_wakeups=[wake])
+        self.assertFalse(is_alert_eligible_move(move, {(LIVE_TXID, watch["address"]): wake}))
+        self.assertNotIn(b"[ACTIVATED]", build_atom_feed(state))
+        self.assertEqual(rolling_moves([move], START + timedelta(hours=23)), [move])
+        self.assertEqual(rolling_moves([move], START + timedelta(hours=24, seconds=1)), [])
 
     async def test_vault_activations_require_corroborated_key_path(self):
         watch = next(w for w in self.watches if w["tier"] == "6A")

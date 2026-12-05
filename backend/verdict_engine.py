@@ -99,7 +99,7 @@ def _classify(event):
         reason = ("Funds linked to a reported key loss moved. The review found no matching custody record."
                   if tier == "1A" else "The recorded transaction features raised the rule score.")
         return "HIGH", p, reason, tags
-    if p >= 0.05:
+    if p >= 0.05 or (tier in {"3A", "3B"} and _yes(f.get("in_band_patoshi"))):
         return "WATCH", p, "The available evidence does not identify who moved the funds.", tags
     return "OWNER", p, "Spend pattern is consistent with owner activity.", tags
 

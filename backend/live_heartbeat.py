@@ -116,6 +116,85 @@ def validate_atom_feed(data):
     return root
 
 
+def move_key(move):
+    return move.get("txid"), move.get("address")
+
+
+def is_alert_eligible_move(move, wakeup_by_key=None):
+    if move["tier"] == "ETH-2":
+        return False
+    if move["chain"] != "BTC":
+        return True
+    if (not move.get("txid") or move.get("block_height") is None
+            or (move["tier"] == "6A" and "Taproot script-path spend" in move.get("note", ""))):
+        return False
+    return (wakeup_by_key or {}).get(move_key(move), {}).get("concern") != "low"
+
+
+def canonical_moves(moves, blocks):
+    """Discard BTC activations inconsistent with the current block window."""
+    hashes = {block["height"]: block["hash"] for block in blocks if block["hash"]}
+    return [move for move in moves if move["chain"] != "BTC" or (
+        move.get("block_height") not in hashes
+        or move.get("block_url") == f"https://mempool.space/block/{hashes[move['block_height']]}")]
+
+
+def discard_unclassified_moves(moves, previous_wakeups, retained_wakeups):
+    # Do not turn a known routine movement into an alert when its display
+    # classification is evicted to make room for more important wakeups.
+    retained = {move_key(wake) for wake in retained_wakeups}
+    dropped = {move_key(wake) for wake in previous_wakeups if wake["concern"] == "low"} - retained
+    return [move for move in moves if move["chain"] != "BTC" or move_key(move) not in dropped]
+
+
+def fit_heartbeat_budget(payload, max_bytes=300_000):
+    """Prioritize alert details over routine traffic and keep counters coherent."""
+    state = dict(payload)
+    recent = list(state["recent_wakeups"])
+    moves = list(state["activated_moves"])
+    state.update(recent_wakeups=recent, activated_moves=moves)
+
+    def update_counts():
+        state.update(wakeups_24h=len(recent),
+                     flagged_wakeups_24h=sum(wake["concern"] in FLAGGED for wake in recent),
+                     new_activations_24h=len(moves))
+        wakeup_by_key = {move_key(wake): wake for wake in recent}
+        counts = Counter(timestamp(move["observed_at_utc"]).replace(minute=0, second=0, microsecond=0)
+                         for move in moves if is_alert_eligible_move(move, wakeup_by_key))
+        state["hourly"] = [dict(hour, new_activations=counts[timestamp(hour["hour_utc"])])
+                           for hour in state["hourly"]]
+
+    def size():
+        return len(json.dumps(state, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")) + 1
+
+    update_counts()
+    while size() >= max_bytes:
+        routine = min((wake for wake in recent if wake["concern"] == "low"),
+                      key=lambda wake: timestamp(wake["block_time_utc"]), default=None)
+        if routine is not None:
+            recent.remove(routine)
+            moves[:] = discard_unclassified_moves(moves, [routine], recent)
+        else:
+            controller = min((move for move in moves if move["tier"] == "ETH-2"),
+                             key=lambda move: timestamp(move["observed_at_utc"]), default=None)
+            if controller is not None:
+                moves.remove(controller)
+            elif moves:
+                # An extreme activation burst can also exhaust the budget.
+                moves.remove(min(moves, key=lambda move: timestamp(move["observed_at_utc"])))
+            elif recent:
+                # If protected records alone exceed the transport budget, retain
+                # the most severe and newest records. Critical events are also
+                # persisted separately by the heartbeat callback.
+                priority = {"review": 0, "high": 1, "critical": 2}
+                recent.remove(min(recent, key=lambda wake: (
+                    priority[wake["concern"]], timestamp(wake["block_time_utc"]))))
+            else:
+                break  # The fixed heartbeat metadata cannot be trimmed.
+        update_counts()
+    return state
+
+
 def build_atom_feed(heartbeat):
     """Build an Atom 1.0 feed from a validated public heartbeat."""
     ET.register_namespace("", ATOM_NS)
@@ -157,10 +236,8 @@ def build_atom_feed(heartbeat):
         if wakeup["concern"] in FLAGGED:
             entry("wakeup:" + wakeup["id"], wakeup["classification"], wakeup["block_time_utc"],
                   wakeup["tx_url"], wakeup["description"])
-    eligible = [move for move in heartbeat["activated_moves"]
-                if move["tier"] != "ETH-2" and (move["chain"] != "BTC" or (move.get("txid")
-                    and move.get("block_height") is not None
-                    and not (move["tier"] == "6A" and "Taproot script-path spend" in move.get("note", ""))))]
+    wakeup_by_key = {move_key(wake): wake for wake in heartbeat.get("recent_wakeups", [])}
+    eligible = [move for move in heartbeat["activated_moves"] if is_alert_eligible_move(move, wakeup_by_key)]
     for move in eligible:
         move_entry(move, True)
     check = heartbeat["hourly"][-1] if heartbeat["hourly"] else {}
@@ -337,6 +414,7 @@ def read_heartbeat(data, watches, full_watches=None):
             if allowed[address]["chain"] == "ETH":
                 fields = {"nonce", "balance_wei"}
                 legacy = fields
+                fields = fields | {"eth_block"}
             if not isinstance(state, dict) or state.keys() not in (fields, legacy):
                 raise ValueError("Invalid heartbeat watch counters")
             for field, value in state.items():
@@ -345,6 +423,8 @@ def read_heartbeat(data, watches, full_watches=None):
                         raise ValueError("Invalid Bitcoin balance")
                 else:
                     integer(value)
+            if "eth_block" in state and state["eth_block"] > payload["eth_tip_block"]:
+                raise ValueError("Ethereum observation above finalized tip")
             if "total_sent_sats" in state and state["total_received_sats"] != state["balance_sats"] + state["total_sent_sats"]:
                 raise ValueError("Inconsistent Bitcoin balance counters")
     return payload
@@ -380,7 +460,8 @@ def validate_wakeups(payload, full_watches):
         if cursor > payload["btc_tip_height"]:
             raise ValueError("Scan cursor above tip")
     if (payload["block_scan_watches"] != len(full_watches) or not isinstance(recent, list)
-            or len(recent) > 200 or payload["wakeups_24h"] != len(recent)):
+            or payload["wakeups_24h"] != len(recent)
+            or (len(recent) > 200 and any(not isinstance(wake, dict) or wake.get("concern") == "low" for wake in recent))):
         raise ValueError("Invalid wakeup counters")
     seen = set()
     sort_keys = []
@@ -570,6 +651,7 @@ class LiveHeartbeat:
 
         async def publish(state, new):
             # Update only after the same publication gate used by Pages passes.
+            state = fit_heartbeat_budget(state)
             read_heartbeat(encode(state), self._watches, self._full_watches)
             self._live = state
             if len(state["blocks"]) == BLOCK_LIMIT:
@@ -591,7 +673,10 @@ class LiveHeartbeat:
             recent = merge_wakeups([], state["recent_wakeups"], now)
             state.update(recent_wakeups=recent, wakeups_24h=len(recent),
                          flagged_wakeups_24h=sum(wake["concern"] in FLAGGED for wake in recent))
-            state["activated_moves"] = rolling_moves(state["activated_moves"], now)
+            state["activated_moves"] = canonical_moves(
+                rolling_moves(state["activated_moves"], now), state["blocks"])
+            state["activated_moves"] = discard_unclassified_moves(
+                state["activated_moves"], latest["recent_wakeups"] + scanned["recent_wakeups"] + new, recent)
             state["new_activations_24h"] = len(state["activated_moves"])
             await publish(state, new)
 
@@ -659,6 +744,10 @@ class LiveHeartbeat:
                     recent = merge_wakeups([], state["recent_wakeups"], now)
                     state.update(recent_wakeups=recent, wakeups_24h=len(recent),
                                  flagged_wakeups_24h=sum(wake["concern"] in FLAGGED for wake in recent))
+                    state["activated_moves"] = canonical_moves(
+                        rolling_moves(state["activated_moves"], now), state["blocks"])
+                    state["activated_moves"] = discard_unclassified_moves(
+                        state["activated_moves"], swept["recent_wakeups"], recent)
                     await publish(state, [])
                 except asyncio.CancelledError:
                     raise

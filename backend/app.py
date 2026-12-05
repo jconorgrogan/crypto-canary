@@ -7,6 +7,7 @@ import json
 import os
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -347,6 +348,22 @@ def create_app(settings=None):
                                           new_activations_24h=heartbeat["new_activations_24h"]))
             for wakeup in new_wakeups:
                 application.state.hub.publish("wakeup", wakeup)
+                if wakeup.get("concern") != "critical" or wakeup.get("verdict") != "BREAK":
+                    continue
+                state = application.state
+                created = datetime.fromisoformat(wakeup["block_time_utc"]).timestamp()
+                score = wakeup["rule_score"]
+                saved = verdict_engine.sign_event(dict(
+                    wakeup, created_at=utc_iso(created), created_at_ts=created,
+                    is_simulated=False, btc_amount=wakeup["amount_btc"],
+                    p_break=score, p_owner=round(1 - score, 4),
+                    reason_short=wakeup["description"], fingerprint_tags=wakeup["tags"],
+                    verdict_locked=False, alarm_only=False,
+                ), state.keys)
+                if state.db.save_event_once(saved):
+                    visible = _public_event(saved, state.keys)
+                    state.hub.publish("event", visible)
+                    state.push.dispatch(visible)
 
         rotation = asyncio.create_task(rotate_metrics())
         await application.state.live_heartbeat.start(on_update=heartbeat_update)

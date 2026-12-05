@@ -214,6 +214,15 @@ class Database:
         with self.connect() as connection:
             self._insert_event(connection, event)
 
+    def save_event_once(self, event):
+        """Atomically claim an event ID before dispatching notifications."""
+        with self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if connection.execute("SELECT 1 FROM events WHERE id = ?", (event["id"],)).fetchone():
+                return False
+            self._insert_event(connection, event)
+            return True
+
     def seed_if_empty(self, build_events):
         with self.connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -226,7 +235,7 @@ class Database:
             return connection.execute("""
                 SELECT count(*) FROM events
                 WHERE is_simulated = 0 AND json_extract(payload_json, '$.verdict') = 'BREAK'
-                AND CAST(json_extract(payload_json, '$.tier') AS TEXT) IN ('6', '6A', '6B')
+                AND CAST(json_extract(payload_json, '$.tier') AS TEXT) IN ('0', '0A', '0B', '6', '6A', '6B')
             """).fetchone()[0]
 
     def recent_events(self, limit):
