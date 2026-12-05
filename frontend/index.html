@@ -154,13 +154,14 @@
         <section id="recent-pulse-panel" class="panel pulse-panel" aria-labelledby="pulse-title">
           <div class="panel-head">
             <h2 id="pulse-title">Recent Activity</h2>
-            <div id="pulse-modes" class="segments" role="group" aria-label="Tracker time range">
-              <button type="button" data-mode="hours" aria-pressed="true">Block-by-Block</button>
-              <button type="button" data-mode="hourly" aria-pressed="false">24h Hourly</button>
-              <button type="button" data-mode="days_30" aria-pressed="false">30d Weekly</button>
-              <button type="button" data-mode="days_90" aria-pressed="false">90d Weekly</button>
+            <div id="pulse-modes" class="segments" role="group" aria-label="Recent activity view">
+              <button type="button" data-mode="hours" aria-pressed="true">Last 15 Blocks</button>
+              <button type="button" data-mode="hourly" aria-pressed="false">24h Sweeps</button>
+              <button type="button" data-mode="days_30" aria-pressed="false">30d Exposure</button>
+              <button type="button" data-mode="days_90" aria-pressed="false">90d Exposure</button>
             </div>
           </div>
+          <p id="pulse-subtitle" class="pulse-subtitle">Latest 15 Bitcoin blocks. Bar height shows transactions per block; green = 0 watched activations, red = activation detected.</p>
           <div id="pulse-readout" class="pulse-readout">
             <dl id="pulse-summary" class="pulse-summary"></dl>
             <button id="pulse-refresh" type="button" class="button" hidden>Refresh</button>

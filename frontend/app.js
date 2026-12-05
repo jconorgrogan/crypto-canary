@@ -1762,8 +1762,7 @@ async function loadExposure() {
 
 const pulseDay = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
 const pulseYear = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
-const pulseTime = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "2-digit", month: "short",
-  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+const pulseTime = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const pulseWhole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0, signDisplay: "exceptZero" });
 const pulsePp = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" });
 let pulseLoading = false;
@@ -1941,13 +1940,17 @@ function pulseWithUnit(value, formatter, unit) {
   return Number.isFinite(number(value)) ? format(value, formatter) + " " + unit : missing;
 }
 
+function pulseUtcTime(time) {
+  return pulseDay.format(time) + ", " + pulseTime.format(time) + " UTC";
+}
+
 function pulseBlockDetail(block) {
   const height = "Block #" + format(block.height);
   const time = timestamp(block.timestamp);
-  const utcTime = Number.isFinite(time) ? pulseTime.format(time) + " UTC" : block.time_utc ?? missing;
+  const utcTime = Number.isFinite(time) ? pulseUtcTime(time) : block.time_utc ?? missing;
   return [height, activityAge(block.timestamp) + " · " + utcTime,
     "Transactions " + format(block.tx_count), "Size " + pulseWithUnit(block.size_mb, hundredths, "MB"),
-    "Median fee " + pulseWithUnit(block.median_fee_sat_vb, hundredths, "sat/vB"),
+    ...(block.median_fee_sat_vb == null ? [] : ["Median fee " + pulseWithUnit(block.median_fee_sat_vb, hundredths, "sat/vB")]),
     "Watch activations " + format(block.activations) + (block.checked ? "" : " reported · Hourly check pending")];
 }
 
@@ -1959,9 +1962,9 @@ function pulseWeeklySummary(windowData, weeks, selected) {
   return [
     pulseStat(selected ? "Selected week" : "Window", pulseRange(
       selected?.start ?? weeks[0].start, selected?.end ?? weeks.at(-1).end)),
-    pulseStat("Change in exposed BTC", pulseWithUnit(exposed, pulseWhole, "BTC")),
-    pulseStat("Change in share with no recorded exposure", pulseWithUnit(secure, pulsePp, "percentage points")),
-    pulseStat("Intervals with an increase", format(rising) + " / " + format(count))
+    pulseStat(selected ? "Weekly exposed change" : "Net exposed change", pulseWithUnit(exposed, pulseWhole, "BTC")),
+    pulseStat("Hidden-at-rest change", pulseWithUnit(secure, pulsePp, "percentage points")),
+    pulseStat("Weeks rising", format(rising) + " / " + format(count))
   ];
 }
 
@@ -1976,14 +1979,26 @@ function pulseBlockSummary(windowData, blocks) {
   ];
 }
 
-function pulseHourlySummary(entry) {
+function pulseSweepResult(entry) {
+  return entry.checked ? format(entry.new_activations) + " activations" : "No sweep recorded";
+}
+
+function pulseHourlySummary(entry, coverage) {
   return [
-    pulseStat("Hour UTC", dateLabel(entry.hour_utc)),
-    pulseStat("Watches checked", format(entry.watches_checked)),
-    pulseStat("New activations", format(entry.new_activations)),
-    pulseStat("BTC tip", "#" + format(entry.btc_tip))
+    pulseStat("Selected hour", pulseUtcTime(entry.hour)),
+    pulseStat("Sweep result", badge(pulseSweepResult(entry),
+      entry.checked ? (entry.new_activations > 0 ? "break" : "clear") : "")),
+    pulseStat("Watches checked", entry.checked ? format(entry.watches_checked) + " / " + format(entry.watches_total) : missing),
+    pulseStat("24h coverage", coverage + " / 24 hours checked · next :17 UTC")
   ];
 }
+
+const pulseSubtitles = {
+  hours: "Latest 15 Bitcoin blocks. Bar height shows transactions per block; green = 0 watched activations, red = activation detected.",
+  hourly: "Automated hourly check of 135 public BTC and ETH watches (runs at :17 UTC). Green = 0 activations; red = activation detected; grey = no sweep recorded yet.",
+  days_30: "Weekly net change in Bitcoin supply with an exposed public key (last 4 snapshots).",
+  days_90: "Weekly net change in Bitcoin supply with an exposed public key (last 11 snapshots)."
+};
 
 function renderPulseStatus() {
   const status = byId("pulse-status");
@@ -2018,23 +2033,28 @@ function renderPulse() {
   const summary = byId("pulse-summary");
   const detail = byId("pulse-detail");
   const legend = byId("pulse-legend");
+  byId("pulse-subtitle").textContent = pulseSubtitles[mode];
   if (!container.clientWidth) return;
+  container.classList.toggle("pulse-timeline", hourly);
   byId("pulse-refresh").hidden = weekly;
   const windowData = hours ? liveBlockWindow() : state.pulse?.[mode] ?? {};
   const rows = hours ? windowData.blocks : hourly ? state.heartbeat.hourly : windowData.points;
   const records = Array.isArray(rows) ? rows : [];
   const currentHour = Math.floor(Date.now() / 3600000) * 3600000;
   const firstHour = currentHour - 23 * 3600000;
+  const hourlyRecords = new Map(hourly ? records.map((entry) => [timestamp(entry.hour_utc), entry]) : []);
   const items = hours
     ? records.filter((entry) => Number.isFinite(number(entry?.height))).sort((a, b) => a.height - b.height).slice(-15)
-    : hourly ? records.filter((entry) => timestamp(entry.hour_utc) >= firstHour && timestamp(entry.hour_utc) <= currentHour)
-      .sort((a, b) => timestamp(a.hour_utc) - timestamp(b.hour_utc)).slice(-24)
+    : hourly ? Array.from({ length: 24 }, (_, index) => {
+      const hour = firstHour + index * 3600000;
+      const entry = hourlyRecords.get(hour);
+      return { ...entry, hour, checked: !!entry };
+    })
     : records.filter((entry) => Number.isFinite(number(entry?.delta_exposed_btc)))
       .map((entry) => ({ ...entry, start: timestamp(entry.from_date), end: timestamp(entry.to_date) }))
       .filter((entry) => Number.isFinite(entry.end)).sort((a, b) => a.end - b.end);
-  legend.hidden = hours || (weekly && !items.length);
-  legend.textContent = hourly ? "Hourly checks accumulate automatically via GitHub Actions"
-    : "Weekly change in exposed BTC";
+  legend.hidden = !hourly;
+  legend.textContent = hourly ? "Green: checked, 0 activations · Red: movement detected · Grey: before monitor start or pending" : "";
   detail.hidden = !hours || !items.length;
   if (!items.length) {
     summary.replaceChildren();
@@ -2046,28 +2066,40 @@ function renderPulse() {
 
   const focusedIndex = container.contains(document.activeElement)
     ? Number(document.activeElement.getAttribute("data-pulse-index")) : -1;
-  const slotCount = hourly ? 24 : items.length;
-  const minWidth = slotCount * (weekly ? 53 : 18) + (weekly ? 54 : 28);
+  const slotCount = items.length;
+  const coverage = hourly ? items.filter((entry) => entry.checked).length : 0;
+  const latestChecked = hourly ? items.findLastIndex((entry) => entry.checked) : -1;
+  const chartHeight = hourly ? 120 : 176;
+  const minWidth = slotCount * (weekly ? 53 : 18) + (weekly ? 54 : hours ? 54 : 28);
   const width = Math.max(container.clientWidth, minWidth);
-  const left = weekly ? 42 : 14;
+  const left = weekly ? 42 : hours ? 40 : 14;
   const right = width - (weekly ? 12 : 14);
   const top = 22;
   const bottom = 137;
   const slot = (right - left) / slotCount;
-  const values = items.map((entry) => number(hours ? entry.tx_count
-    : hourly ? entry.watches_checked : entry.delta_exposed_btc));
-  const max = Math.max(0, ...values.filter(Number.isFinite)) || 1;
+  const values = hourly ? [] : items.map((entry) => number(hours ? entry.tx_count : entry.delta_exposed_btc));
+  const dataMax = Math.max(0, ...values.filter(Number.isFinite)) || 1;
+  const max = hours ? Math.max(2, Math.ceil(dataMax / 1000) * 1000) : dataMax;
   const min = weekly ? Math.min(0, ...values) : 0;
   const y = (value) => bottom - (bottom - top) * (value - min) / (max - min);
   const baseline = y(0);
-  const chart = svg("svg", { viewBox: "0 0 " + width + " 176", role: "group",
+  const chart = svg("svg", { viewBox: "0 0 " + width + " " + chartHeight, role: "group",
     "aria-label": hours ? "Recent Bitcoin blocks, oldest first. Bar height represents transaction count when available."
-      : hourly ? "Hourly public watch checks, oldest first. Red bars mark hours with activations."
+      : hourly ? "24 hourly sweep statuses, oldest first. Green means checked with no activations; red means activations; grey means no sweep recorded."
       : "Weekly net change in exposed Bitcoin. Focus a bar to inspect its week." });
   chart.style.minWidth = minWidth + "px";
-  for (let step = 0; step <= 4; step++) {
-    const gridY = top + (bottom - top) * step / 4;
-    chart.append(svg("line", { class: "pulse-grid", x1: left, x2: right, y1: gridY, y2: gridY }));
+  if (!hourly) {
+    const steps = hours ? 2 : 4;
+    for (let step = 0; step <= steps; step++) {
+      const gridY = top + (bottom - top) * step / steps;
+      chart.append(svg("line", { class: "pulse-grid", x1: left, x2: right, y1: gridY, y2: gridY }));
+      if (hours) {
+        const value = max * (1 - step / steps);
+        const label = value >= 1000 ? format(value / 1000, decimal) + "k" : format(value);
+        chart.append(svg("text", { class: "pulse-axis", x: left - 5, y: gridY + 3, "text-anchor": "end" },
+          label + (step === 0 ? " txs" : "")));
+      }
+    }
   }
   const zeroLine = svg("line", { class: "pulse-zero", x1: left, x2: right, y1: baseline, y2: baseline });
   if (weekly) chart.append(svg("text", { class: "pulse-axis", x: left - 6, y: baseline + 3, "text-anchor": "end" }, "0 BTC"));
@@ -2079,7 +2111,9 @@ function renderPulse() {
   function showSelection() {
     if (container.firstChild !== chart) return;
     const selectedBlock = hours ? items.findIndex((entry) => entry.height === state.pulseBlockHeight) : -1;
-    const next = hover >= 0 ? hover : focus >= 0 ? focus : selectedBlock;
+    const fallback = hourly ? (latestChecked >= 0 ? latestChecked : items.length - 1)
+      : hours && selectedBlock < 0 ? items.length - 1 : selectedBlock;
+    const next = hover >= 0 ? hover : focus >= 0 ? focus : fallback;
     if (next === active) return;
     targets[active]?.classList.remove("is-active");
     targets[next]?.classList.add("is-active");
@@ -2090,7 +2124,7 @@ function renderPulse() {
       const link = explorerLink("BTC", "block", block.hash ?? block.height, title);
       detail.replaceChildren(append(el("span"), link ?? title), ...fields.map((part) => el("span", "", part)));
     } else if (hourly) {
-      summary.replaceChildren(...pulseHourlySummary(items[active] ?? items.at(-1)));
+      summary.replaceChildren(...pulseHourlySummary(items[active], coverage));
     } else {
       summary.replaceChildren(...pulseWeeklySummary(windowData, items, items[active]));
     }
@@ -2098,35 +2132,37 @@ function renderPulse() {
 
   const tickEvery = weekly ? 1 : Math.ceil(55 / slot);
   if (hourly) {
-    for (let index = 23; index >= 0; index -= tickEvery) {
-      const hour = new Date(firstHour + index * 3600000).toISOString().slice(11, 16);
+    items.forEach((entry, index) => {
+      const utcHour = new Date(entry.hour).getUTCHours();
+      if (index !== 23 && utcHour % 4 !== 0) return;
       const center = left + slot * (index + .5);
-      chart.append(svg("text", { class: "pulse-axis", x: Math.min(width - 25, Math.max(25, center)),
-        y: 169, "text-anchor": "middle" }, hour));
-    }
+      chart.append(svg("text", { class: "pulse-axis", x: Math.min(width - 14, Math.max(17, center)),
+        y: index === 23 && utcHour % 4 === 1 ? 114 : 101, "text-anchor": "middle" }, index === 23 ? "Now" : pulseTime.format(entry.hour)));
+    });
   }
   items.forEach((entry, index) => {
     const value = values[index];
     const label = hours ? "#" + format(entry.height)
-      : hourly ? new Date(entry.hour_utc).toISOString().slice(11, 16) : pulseDay.format(entry.end);
-    const position = Number.isFinite(value) ? y(value) : baseline - 42;
+      : hourly ? pulseTime.format(entry.hour) : pulseDay.format(entry.end);
+    const position = Number.isFinite(value) ? y(value) : baseline;
     const isBelow = value < 0;
-    const height = Math.max(1, Math.abs(baseline - position));
-    const slotIndex = hourly ? (timestamp(entry.hour_utc) - firstHour) / 3600000 : index;
+    const height = hourly ? 56 : Math.max(1, Math.abs(baseline - position));
+    const slotIndex = index;
     const center = left + slot * (slotIndex + .5);
-    const barWidth = Math.min(weekly ? 64 : 35, slot * (weekly ? .58 : .65));
-    const fill = hours ? (entry.activations > 0 ? "var(--red-bar)" : "var(--strong)")
-      : hourly ? (entry.new_activations > 0 ? "var(--red-bar)" : "var(--green)")
+    const barWidth = hourly ? slot - 4 : Math.min(weekly ? 64 : 35, slot * (weekly ? .58 : .65));
+    const fill = hours ? (entry.activations > 0 ? "var(--red-bar)" : "var(--green)")
+      : hourly ? (!entry.checked ? "var(--shade)" : entry.new_activations > 0 ? "var(--red-bar)" : "var(--green)")
       : isBelow ? "var(--green)" : value > 30000 ? "var(--red-bar)" : value > 0 ? "var(--amber-bar)" : "var(--strong)";
     const description = hours ? pulseBlockDetail(entry).join(" · ")
-      : hourly ? [dateLabel(entry.hour_utc), format(value) + " watches checked",
-        format(entry.new_activations) + " new activations", "BTC tip #" + format(entry.btc_tip)].join(" · ")
+      : hourly ? [pulseUtcTime(entry.hour), pulseSweepResult(entry),
+        ...(entry.checked ? [format(entry.watches_checked) + " / " + format(entry.watches_total) + " watches checked"] : [])].join(" · ")
       : [pulseRange(entry.start, entry.end), pulseWithUnit(value, pulseWhole, "BTC"),
         "Change in share with no recorded exposure " + pulseWithUnit(entry.delta_secure_pp, pulsePp, "percentage points")].join(" · ");
     const target = svg("g", { class: "pulse-target", role: "img", tabindex: 0, "data-pulse-index": index, "aria-label": description });
-    const barTop = isBelow ? baseline : Math.min(position, baseline - 1);
-    target.append(svg("rect", { class: "pulse-slot", x: left + slot * slotIndex + 1, y: 2, width: slot - 2, height: 172 }),
-      svg("rect", { class: "pulse-bar", x: center - barWidth / 2, y: barTop, width: barWidth, height, rx: 1, fill }));
+    const barTop = hourly ? 22 : isBelow ? baseline : Math.min(position, baseline - 1);
+    target.append(svg("rect", { class: "pulse-slot", x: left + slot * slotIndex + 1, y: 2, width: slot - 2, height: hourly ? 84 : chartHeight - 4 }),
+      svg("rect", { class: "pulse-bar", x: center - barWidth / 2, y: barTop, width: barWidth, height, rx: hourly ? 3 : 1, fill,
+        ...(hourly && !entry.checked ? { stroke: "var(--line)" } : {}) }));
     if (weekly) target.append(svg("text", { class: "pulse-value", x: center, y: position + (isBelow ? 13 : -6), "text-anchor": "middle" },
       compactDelta.format(value).replace(/K$/, "k")));
     if (!hourly && (items.length - 1 - index) % tickEvery === 0) {
