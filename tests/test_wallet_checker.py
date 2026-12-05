@@ -65,10 +65,13 @@ class WalletCheckerTests(unittest.TestCase):
 
     def mock_provider(self, data, status=200):
         self.transport.side_effect = None
-        self.transport.return_value = SimpleNamespace(
+        response = SimpleNamespace(
             status=status, json=AsyncMock(return_value=data),
             release=Mock(), wait_for_close=AsyncMock(),
         )
+        response.__aenter__ = AsyncMock(return_value=response)
+        response.__aexit__ = AsyncMock(return_value=False)
+        self.transport.return_value = response
 
     def assert_assessment(self, result, status, risk, exposed, script_type):
         self.assertEqual(

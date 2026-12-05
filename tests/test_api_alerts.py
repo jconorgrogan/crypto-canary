@@ -53,6 +53,13 @@ class MockResponse:
     async def wait_for_close(self):
         pass
 
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        self.release()
+        return False
+
 
 class APIIntegrationTests(unittest.TestCase):
     @classmethod

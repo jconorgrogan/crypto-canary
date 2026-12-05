@@ -1413,8 +1413,8 @@ function renderHistory() {
   const peak = security && checkpoints.find((entry) => entry.block_height === drivers.peak_block);
   const compact = width < 510;
   const left = 43;
-  const endLabelSpace = state.historyMode === "mechanisms" ? 124 : 148;
-  const right = compact ? width - 16 : width - endLabelSpace - (security ? 65 : 0);
+  const endLabelSpace = state.historyMode === "mechanisms" ? 132 : 172;
+  const right = compact ? width - 16 : width - endLabelSpace;
   const top = 27;
   const bottom = 210;
   const x = (entry) => left + (right - left) * (entry.date - first.date) / (last.date - first.date || 1);
@@ -1507,9 +1507,9 @@ function renderHistory() {
     const color = reversed ? "reversal" : key;
     chart.append(svg("circle", { class: "endpoint " + color, cx: right, cy: endY, r: 3.2 }));
     if (compact) continue;
-    const change = reversed ? " (" + (value - peak.secure_pct).toFixed(2) + " pp)" : "";
-    const text = svg("text", { class: "end-label " + color, x: right + 7, y: labelY + 4 }, value.toFixed(1) + "% " + name);
-    if (change) text.append(svg("tspan", {}, change));
+    const change = reversed ? "(" + (value - peak.secure_pct).toFixed(2) + " pp)" : "";
+    const text = svg("text", { class: "end-label " + color, x: right + 7, y: labelY + (change ? -1 : 4) }, value.toFixed(1) + "% " + name);
+    if (change) text.append(svg("tspan", { x: right + 7, dy: 13 }, change));
     chart.append(text);
   }
   if (peak) {
