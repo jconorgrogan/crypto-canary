@@ -54,29 +54,40 @@
     <div id="overview" class="view" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
       <section id="confidence-panel" class="panel" aria-labelledby="confidence-label">
         <div class="confidence-level">
-          <span class="confidence-kicker">STATUS</span>
+          <span class="confidence-kicker">LIVE STATUS</span>
           <h2 id="confidence-label" aria-live="polite">Checking…</h2>
           <p id="confidence-summary">Checking recorded events…</p>
+          <aside class="hero-telemetry" aria-label="Scanner activity">
+            <div><a id="live-latest-block" target="_blank" rel="noopener noreferrer">Block pending</a> <span id="live-block-detail"></span></div>
+            <div><span id="live-activations-count">–</span> flagged · <span id="live-wakeups-count">–</span> moved (24h)</div>
+            <div id="live-watch-coverage" title="Watched Bitcoin and Ethereum addresses">Loading coverage…</div>
+            <div class="live-refresh-controls">
+              <span id="live-freshness">Awaiting update</span>
+              <button id="live-refresh" type="button" class="button">Refresh</button>
+            </div>
+          </aside>
+          <details class="confidence-rules">
+            <summary>How alerts work</summary>
+            <ul class="confidence-gates" aria-label="What sets the level">
+              <li>Flagged burn, vault, or puzzle events <strong id="gate-proof">–</strong></li>
+              <li>Comparison ratio (example) <strong id="gate-control">–</strong></li>
+              <li>Flagged loss, early-mining, and Ethereum events <strong id="gate-lost">–</strong></li>
+            </ul>
+            <dl id="confidence-rules-list"></dl>
+            <p id="rules-unavailable">Loading alert rules…</p>
+          </details>
         </div>
-        <aside class="hero-telemetry" aria-label="Scanner activity">
-          <div><a id="live-latest-block" target="_blank" rel="noopener noreferrer">Block pending</a> <span id="live-block-detail"></span></div>
-          <div><span id="live-activations-count">–</span> flagged · <span id="live-wakeups-count">–</span> moved (24h)</div>
-          <div id="live-watch-coverage" title="Watched Bitcoin and Ethereum addresses">Loading coverage…</div>
-          <div class="live-refresh-controls">
-            <span id="live-freshness">Awaiting update</span>
-            <button id="live-refresh" type="button" class="button">Refresh</button>
-          </div>
-        </aside>
-        <details class="confidence-rules">
-          <summary>How alerts work</summary>
-          <ul class="confidence-gates" aria-label="What sets the level">
-            <li>Flagged burn, vault, or puzzle events <strong id="gate-proof">–</strong></li>
-            <li>Comparison ratio (example) <strong id="gate-control">–</strong></li>
-            <li>Flagged loss, early-mining, and Ethereum events <strong id="gate-lost">–</strong></li>
-          </ul>
-          <dl id="confidence-rules-list"></dl>
-          <p id="rules-unavailable">Loading alert rules…</p>
-        </details>
+        <section class="synthesis-exposure" aria-labelledby="synthesis-title">
+          <header class="synthesis-head">
+            <h2 id="synthesis-title" class="confidence-kicker">EXPOSED BITCOIN</h2>
+            <strong id="synthesis-exposed-total" class="mono"></strong>
+          </header>
+          <div id="supply-map" class="supply-map"><p class="empty">Loading supply…</p></div>
+          <footer class="synthesis-foot">
+            <span id="exposure-snapshot" hidden></span>
+            <a href="#exposure-panel">Full breakdown ↓</a>
+          </footer>
+        </section>
       </section>
 
       <section id="live-activity-strip" class="panel" aria-labelledby="live-wakeup-title">
@@ -100,41 +111,50 @@
         </div>
       </section>
 
-      <section id="recent-pulse-panel" class="panel pulse-panel" aria-labelledby="pulse-title">
+      <section id="exposure-panel" tabindex="-1" class="panel exposure-card" aria-labelledby="heatmap-title">
         <div class="panel-head">
-          <h2 id="pulse-title">Recent Activity</h2>
-          <div id="pulse-modes" class="segments" role="group" aria-label="Recent activity view">
-            <button type="button" data-mode="hours" aria-pressed="true">Last 15 Blocks</button>
-            <button type="button" data-mode="hourly" aria-pressed="false">24h Sweeps</button>
-            <button type="button" data-mode="days_30" aria-pressed="false">30d Exposure</button>
-            <button type="button" data-mode="days_90" aria-pressed="false">90d Exposure</button>
+          <h2 id="heatmap-title">Exposure Breakdown</h2>
+          <div id="heatmap-modes" class="segments" role="group" aria-label="Exposure breakdown view">
+            <button type="button" data-mode="wealth" aria-controls="heatmap-table" aria-pressed="true">Balance Tiers</button>
+            <button type="button" data-mode="script" aria-controls="heatmap-table" aria-pressed="false">Script Types</button>
+            <button type="button" id="history-disclosure-summary" data-mode="history" aria-controls="history-panel-body" aria-pressed="false">2009-2026 History</button>
           </div>
         </div>
-        <p id="pulse-subtitle" class="pulse-subtitle">Transactions per block · green = 0 alerts</p>
-        <div id="pulse-readout" class="pulse-readout">
-          <dl id="pulse-summary" class="pulse-summary"></dl>
-          <button id="pulse-refresh" type="button" class="button" hidden>Refresh</button>
-          <p id="pulse-detail" class="pulse-detail mono" role="status" hidden></p>
-          <p id="pulse-status" class="pulse-status" role="status" hidden></p>
+        <div id="heatmap-table" class="table-wrap" role="region" aria-labelledby="heatmap-title" tabindex="0">
+          <p class="empty">Loading exposure breakdown…</p>
         </div>
-        <div class="pulse-chart-wrap">
-          <div id="pulse-chart" class="chart"></div>
+        <div id="history-panel-body" hidden>
+          <section id="history-panel" class="flagship" tabindex="-1" aria-labelledby="supply-history-title">
+            <header id="history-disclosure" class="flagship-head">
+              <h3 id="supply-history-title" tabindex="-1">Bitcoin Supply by Public-Key Exposure</h3>
+              <p id="peak-summary">Loading supply snapshots…</p>
+            </header>
+            <div class="history-toolbar">
+              <div id="history-modes" class="segments" role="group" aria-label="Supply history view">
+                <button type="button" data-mode="security" aria-pressed="true">Key visibility</button>
+                <button type="button" data-mode="mechanisms" aria-pressed="false">How keys became visible</button>
+                <button type="button" data-mode="zoom" aria-pressed="false">2025-2026</button>
+              </div>
+              <button id="copy-citation" class="button" type="button" aria-live="polite" disabled>Copy citation</button>
+            </div>
+            <div class="flagship-body">
+              <div class="history-column">
+                <div class="chart-caption"><h3>Share of circulating BTC</h3><span id="checkpoint-count" class="mono"></span></div>
+                <dl id="history-readout" class="history-readout" aria-label="Selected snapshot" hidden></dl>
+                <div id="supply-history" class="chart supply-history"><p class="empty">Loading supply history…</p></div>
+                <div id="history-legend" class="exposure-legend"></div>
+                <footer class="history-foot"><span>Point at a date or use the arrow keys. Click or press Enter to keep it selected.</span><p id="history-summary"></p></footer>
+              </div>
+              <section class="drivers-column" aria-labelledby="drivers-title">
+                <h3 id="drivers-title">Change in Exposed BTC Since Jul 2023</h3>
+                <p id="drivers-net">Loading changes in exposed balances…</p>
+                <div id="peak-drivers"></div>
+                <p id="drivers-reuse" class="driver-takeaway"></p>
+              </section>
+            </div>
+          </section>
         </div>
-        <p id="pulse-legend" class="pulse-legend" hidden></p>
-      </section>
-
-      <section id="exposure-panel" class="panel exposure-card" aria-labelledby="heatmap-title">
-        <div class="panel-head">
-          <h2 id="heatmap-title">Exposed Bitcoin</h2>
-          <div id="heatmap-modes" class="segments" role="group" aria-label="Heatmap grouping">
-            <button type="button" data-mode="wealth" aria-pressed="true">Balance Tiers</button>
-            <button type="button" data-mode="script" aria-pressed="false">Script Types</button>
-          </div>
-        </div>
-        <div id="supply-map" class="supply-map"><p class="empty">Loading supply…</p></div>
-        <div id="heatmap-table" class="table-wrap"></div>
         <footer class="exposure-foot">
-          <p id="exposure-snapshot" hidden></p>
           <details class="methodology exposure-methodology">
             <summary>How exposure is counted</summary>
             <p>Reuse can leave a public key visible after a spend. Pay-to-public-key (P2PK) and Taproot outputs include a public key when funded.</p>
@@ -214,37 +234,27 @@
           <p class="compute-caveat">Quantum runtimes are projections. Illustrative cost per key divides lifetime hardware and operating costs by keys solved.</p>
         </details>
       </section>
-      <section id="history-panel" class="panel flagship" aria-labelledby="supply-history-title">
-        <details id="history-disclosure" class="panel-disclosure">
-          <summary id="history-disclosure-summary">2009-2026 Supply History · Peak 69.36% (Jul 2023) → 64.10% now</summary>
-        <header class="flagship-head">
-          <h2 id="supply-history-title" tabindex="-1">Bitcoin Supply by Public-Key Exposure</h2>
-          <p id="peak-summary">Loading supply snapshots…</p>
-        </header>
-        <div class="history-toolbar">
-          <div id="history-modes" class="segments" role="group" aria-label="Supply history view">
-            <button type="button" data-mode="security" aria-pressed="true">Key visibility</button>
-            <button type="button" data-mode="mechanisms" aria-pressed="false">How keys became visible</button>
-            <button type="button" data-mode="zoom" aria-pressed="false">2025-2026</button>
+      <section id="recent-pulse-panel" class="panel pulse-panel" aria-labelledby="pulse-title">
+        <div class="panel-head">
+          <h2 id="pulse-title">Network &amp; Monitor Activity</h2>
+          <div id="pulse-modes" class="segments" role="group" aria-label="Network and monitor activity view">
+            <button type="button" data-mode="hours" aria-pressed="true">Last 15 Blocks</button>
+            <button type="button" data-mode="hourly" aria-pressed="false">24h Sweeps</button>
+            <button type="button" data-mode="days_30" aria-pressed="false">30d Exposure</button>
+            <button type="button" data-mode="days_90" aria-pressed="false">90d Exposure</button>
           </div>
-          <button id="copy-citation" class="button" type="button" aria-live="polite" disabled>Copy citation</button>
         </div>
-        <div class="flagship-body">
-          <div class="history-column">
-            <div class="chart-caption"><h3>Share of circulating BTC</h3><span id="checkpoint-count" class="mono"></span></div>
-            <dl id="history-readout" class="history-readout" aria-label="Selected snapshot" hidden></dl>
-            <div id="supply-history" class="chart supply-history"><p class="empty">Loading supply history…</p></div>
-            <div id="history-legend" class="exposure-legend"></div>
-            <footer class="history-foot"><span>Point at a date or use the arrow keys. Click or press Enter to keep it selected.</span><p id="history-summary"></p></footer>
-          </div>
-          <section class="drivers-column" aria-labelledby="drivers-title">
-            <h3 id="drivers-title">Change in Exposed BTC Since Jul 2023</h3>
-            <p id="drivers-net">Loading changes in exposed balances…</p>
-            <div id="peak-drivers"></div>
-            <p id="drivers-reuse" class="driver-takeaway"></p>
-          </section>
+        <p id="pulse-subtitle" class="pulse-subtitle">Transactions per block · green = 0 alerts</p>
+        <div id="pulse-readout" class="pulse-readout">
+          <dl id="pulse-summary" class="pulse-summary"></dl>
+          <button id="pulse-refresh" type="button" class="button" hidden>Refresh</button>
+          <p id="pulse-detail" class="pulse-detail mono" role="status" hidden></p>
+          <p id="pulse-status" class="pulse-status" role="status" hidden></p>
         </div>
-        </details>
+        <div class="pulse-chart-wrap">
+          <div id="pulse-chart" class="chart"></div>
+        </div>
+        <p id="pulse-legend" class="pulse-legend" hidden></p>
       </section>
 
       <form id="overview-wallet-form" class="quick-wallet panel" autocomplete="off">
@@ -408,7 +418,7 @@
     </div>
   </main>
   <footer class="site-footer">
-    <p><a class="source-link" href="/metrics">Site stats</a> · Cookieless aggregate pageview counts only; checked addresses are never logged.</p>
+    <p><strong>Created by <a class="source-link" href="https://x.com/jconorgrogan" target="_blank" rel="noopener noreferrer">@jconorgrogan</a></strong> · <a class="source-link" href="/metrics">Site stats</a> · Cookieless aggregate pageview counts only; checked addresses are never logged.</p>
     <div class="tipjar-card">
       <div class="tipjar-copy">
         <div class="tipjar-heading">
@@ -432,6 +442,7 @@
         </div>
       </div>
     </div>
+    <span>Created by <a class="source-link" href="https://x.com/jconorgrogan" target="_blank" rel="noopener noreferrer">@jconorgrogan on X</a></span> ·
     <span>Open source (MIT)</span> ·
     <a class="source-link" href="/feed.xml">Atom RSS feed</a> ·
     <a class="source-link" href="/api/live-heartbeat">Live JSON</a> ·

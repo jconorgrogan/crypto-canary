@@ -552,17 +552,15 @@ function renderConfidenceVerdict() {
     summary = "Awaiting verified block scans.";
   } else if (count > 0) {
     const wallets = new Set(wakeups.map((wake) => wake.address)).size;
-    summary = wakeups.length === count
+    const complete = wakeups.length === count;
+    const routine = complete && wakeups.every((wake) => ["OWNER", "CUSTODY"].includes(wake.verdict));
+    summary = complete
       ? format(wallets) + " old Bitcoin " + (wallets === 1 ? "wallet moved" : "wallets moved")
-      : format(count) + " old Bitcoin wallet moves";
-    summary += " in the last 24h. ";
-    if (wakeups.length === count && wakeups.every((wake) => ["OWNER", "CUSTODY"].includes(wake.verdict))) {
-      summary += (count === 1 ? "It looks" : "All look") + " like routine owner or vault activity. ";
-    }
-    summary += "0 break alerts.";
+      : "The scanner recorded " + format(count) + " old Bitcoin wallet moves";
+    summary += " in the last 24h, with " + (routine ? "signs of routine owner or vault activity and " : "") + "0 break alerts.";
   } else {
-    summary = "0 break alerts across " + format(heartbeat.block_scan_watches ?? heartbeat.btc_watches)
-      + " Bitcoin and " + format(heartbeat.eth_watches) + " Ethereum watches. No watched old wallets moved in the last 24h.";
+    summary = "The scanner recorded 0 break alerts across " + format(heartbeat.block_scan_watches ?? heartbeat.btc_watches)
+      + " Bitcoin and " + format(heartbeat.eth_watches) + " Ethereum watches in the last 24h.";
   }
   byId("confidence-summary").textContent = summary;
 }
@@ -1189,8 +1187,6 @@ function renderSecurityMetric(summary) {
   const peakMonth = monthYear.format(Date.parse(peak.peak_date ?? snapshotDrivers.peak_date));
   const latestDate = Date.parse(state.exposure?.snapshot_utc);
   if (Number.isFinite(latestDate)) {
-    byId("history-disclosure-summary").textContent = "2009-" + new Date(latestDate).getUTCFullYear()
-      + " Supply History · Peak " + percent(peak.peak_secure_pct) + " (" + peakMonth + ") → " + percent(summary.secure_pct) + " now";
     byId("peak-summary").textContent = "Among the snapshots shown, the share of BTC with no recorded key exposure was highest in "
       + peakMonth + " at " + percent(peak.peak_secure_pct) + ". By " + monthYear.format(latestDate)
       + " it was " + percent(summary.secure_pct) + ", a change of " + format(change, hundredths) + " percentage points.";
@@ -1225,6 +1221,8 @@ function renderExposureMethodology(exposure) {
 
 function renderSupply(exposure) {
   const summary = exposure.global_summary;
+  byId("synthesis-exposed-total").textContent = percent(summary.exposed_pct) + " exposed · "
+    + format(summary.exposed_btc, compactBtc) + " BTC";
   const bar = el("div", "supply-bar");
   bar.setAttribute("aria-hidden", "true");
   const legend = el("div", "supply-legend");
@@ -1545,9 +1543,16 @@ function renderEconomicRiskChart() {
 }
 
 function renderHeatmap() {
+  const historyMode = state.heatmapMode === "history";
+  const container = byId("heatmap-table");
+  container.hidden = historyMode;
+  byId("history-panel-body").hidden = !historyMode;
+  if (historyMode) {
+    renderHistory();
+    return;
+  }
   const exposure = state.exposure;
   if (!exposure) return;
-  const container = byId("heatmap-table");
   const wealth = state.heatmapMode === "wealth";
   const columns = wealth ? ["Balance (BTC)", "Exposed %", "Unexposed %", "Exposed BTC", "Exposed / funded", "Share of exposed"]
     : ["Output type", "Key visibility", "Exposed BTC", "Share of supply", "Exposed (>=1 BTC)"];
@@ -1628,15 +1633,10 @@ for (const control of document.querySelectorAll("[data-copy-address]")) {
 const historyDate = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
 const historyMonth = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", year: "2-digit" });
 
-byId("history-disclosure").addEventListener("toggle", () => {
-  if (byId("history-disclosure").open) renderHistory();
-});
-
 function renderHistory() {
-  if (!state.exposure) return;
+  if (!state.exposure || state.heatmapMode !== "history") return;
   const container = byId("supply-history");
-  const panelWidth = byId("history-panel").clientWidth;
-  const chartWidth = container.clientWidth || (panelWidth ? panelWidth * (window.innerWidth > 900 ? .58 : 1) : 0);
+  const chartWidth = container.clientWidth;
   if (!chartWidth) return;
   const readout = byId("history-readout");
   const legend = byId("history-legend");
@@ -1871,7 +1871,6 @@ async function loadExposure() {
   renderSupply(exposure);
   renderEconomicRisk();
   renderHeatmap();
-  renderHistory();
   renderHistorySummary(summary);
   renderSecurityMetric(summary);
 }
@@ -3347,7 +3346,14 @@ function bindModes(group, render) {
   });
 }
 
+function isHistoryTarget(target) {
+  return target?.closest("#history-panel-body, #history-disclosure-summary");
+}
+
 bindModes(byId("heatmap-modes"), (mode) => {
+  if (mode !== "history" && isHistoryTarget(byId(location.hash.slice(1)))) {
+    history.replaceState(null, "", "#exposure-panel");
+  }
   state.heatmapMode = mode;
   renderHeatmap();
 });
@@ -3415,6 +3421,9 @@ function routeHash() {
   const name = panel?.id ?? "overview";
   switchTab(name, false);
   if (panel && target !== panel) {
+    if (isHistoryTarget(target)) {
+      byId("history-disclosure-summary").click();
+    }
     const disclosure = target.closest("details");
     if (disclosure) disclosure.open = true;
     target.focus({ preventScroll: true });
@@ -3473,6 +3482,7 @@ if (window.ResizeObserver) {
   for (const container of renderers.keys()) resize.observe(container);
 } else {
   window.addEventListener("resize", updateTopbarOffset);
+  window.addEventListener("resize", renderHistory);
   window.addEventListener("resize", renderPulse);
   window.addEventListener("resize", renderEconomicRiskChart);
 }
@@ -3674,5 +3684,6 @@ loadExposure().catch(() => {
   byId("peak-summary").textContent = "Supply history unavailable.";
   byId("economic-risk-status").textContent = "Economic risk estimates unavailable.";
   byId("supply-map").replaceChildren(el("p", "empty", "Global Bitcoin exposure unavailable"));
+  byId("heatmap-table").replaceChildren(el("p", "empty", "Exposure breakdown unavailable"));
   byId("supply-history").replaceChildren(el("p", "empty", "Supply history unavailable"));
 });

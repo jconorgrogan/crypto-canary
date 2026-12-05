@@ -62,7 +62,9 @@ class Element {
   setAttribute(key, value) { this.attributes[key] = String(value); }
   getAttribute(key) { return this.attributes[key]; }
   addEventListener(name, fn) { this.listeners[name] = fn; }
+  closest() { return null; }
   querySelectorAll() { return []; }
+  get cells() { return this.children; }
   get lastElementChild() { return this.children.at(-1); }
 }
 
@@ -80,7 +82,7 @@ function client(staticMode = true) {
   get("wakeup-filters").querySelectorAll = () => filters;
   const context = vm.createContext({
     window: { __CANARY_STATIC__: staticMode, addEventListener() {} },
-    document: { getElementById: get, createElement: (tag) => new Element(tag), querySelectorAll: () => [],
+    document: { getElementById: get, createElement: (tag) => new Element(tag), createElementNS: (_, tag) => new Element(tag), querySelectorAll: () => [],
       querySelector: () => new Element(), documentElement: new Element(), addEventListener() {} },
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
     AbortController, URL, console, fetch: async () => { throw new Error("No network in tests"); }
@@ -91,6 +93,71 @@ function client(staticMode = true) {
   const run = (code) => vm.runInContext(code, context);
   return { get, context, run, filters };
 }
+
+test("the hero reports the same snapshot as its three supply segments", () => {
+  const { get, context, run } = client();
+  context.snapshot = { snapshot_block: 978177, global_summary: {
+    exposed_pct: 35.9, exposed_btc: 7222124.85, secure_pct: 64.1, secure_btc: 12897131.4,
+    exposed_reuse_pct: 26.3, exposed_reuse_btc: 5290032.47, exposed_structural_pct: 9.6, exposed_structural_btc: 1932092.38
+  } };
+  run("renderSupply(snapshot)");
+  assert.equal(get("synthesis-exposed-total").textContent, "35.90% exposed · 7.22M BTC");
+  assert.equal(get("exposure-snapshot").textContent, "Snapshot #978,177");
+  const [bar, legend] = get("supply-map").children;
+  assert.deepEqual(bar.children.map((segment) => segment.style.flexGrow), [64.1, 26.3, 9.6]);
+  assert.deepEqual(legend.children.map((column) => column.children.map((item) => item.textContent)), [
+    ["Hidden at rest", "64.10%", "12.90M BTC"], ["Reused address", "26.30%", "5.29M BTC"],
+    ["Visible when funded", "9.60%", "1.93M BTC"]
+  ]);
+});
+
+test("history links reveal the chart before scrolling and both table modes restore their columns", () => {
+  const { get, context, run } = client();
+  context.location = { hash: "" };
+  context.history = { replaceState: (_, __, hash) => { context.location.hash = hash; } };
+  context.exposure = JSON.parse(fs.readFileSync(path.join(__dirname, "../docs/api/exposure.json"), "utf8"));
+  const group = get("heatmap-modes");
+  const controls = ["wealth", "script", "history"].map((mode) => {
+    const button = mode === "history" ? get("history-disclosure-summary") : new Element("button");
+    button.dataset.mode = mode;
+    button.setAttribute("aria-pressed", String(mode === "wealth"));
+    button.click = () => group.listeners.click({ target: { closest: () => button } });
+    return button;
+  });
+  group.querySelectorAll = () => controls;
+  get("supply-history").clientWidth = 350;
+  const table = get("heatmap-table");
+  const historyBody = get("history-panel-body");
+  const headerCells = () => table.children[0].children[0].children[0].children.length;
+  run("state.exposure = exposure; renderHeatmap()");
+  assert.equal(headerCells(), 6);
+  for (const id of ["history-panel", "supply-history-title"]) {
+    const target = get(id);
+    target.closest = (selector) => {
+      if (selector.includes("history-panel-body")) return historyBody;
+      if (selector.includes("tabpanel")) return get("overview");
+      return null;
+    };
+    target.focus = () => assert.equal(historyBody.hidden, false);
+    let scrolled = false;
+    target.scrollIntoView = () => {
+      assert.equal(get("supply-history").children[0].tagName, "SVG");
+      scrolled = true;
+    };
+    context.location.hash = "#" + id;
+    run("routeHash()");
+    assert.equal(scrolled, true);
+    assert.equal(table.hidden, true);
+    assert.equal(controls[2].getAttribute("aria-pressed"), "true");
+    controls[1].click();
+    assert.equal(context.location.hash, "#exposure-panel");
+    assert.equal(historyBody.hidden, true);
+    assert.equal(table.hidden, false);
+    assert.equal(headerCells(), 5);
+    controls[0].click();
+    assert.equal(headerCells(), 6);
+  }
+});
 
 test("wakeups render newest five, filter, expand, display evidence literally, and deduplicate sweeps", () => {
   const { get, context, run, filters } = client();
