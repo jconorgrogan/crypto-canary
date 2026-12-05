@@ -20,7 +20,7 @@ from backend.wallet_checker import validate_address
 from public_fixtures import public_settings
 from scripts.live_canary_sweep import (
     BALANCE_URL, BLOCKSTREAM, BLOCKS_URL, ETH_RPC, MEMPOOL, PRICES_URL, PublicChainClient, build_atom_feed, encode, iso,
-    activated, load_public_watches, rolling_hourly,
+    activated, detect_moves, load_public_watches, rolling_hourly,
     rolling_moves, run_sweep,
 )
 
@@ -30,6 +30,7 @@ TIP = 978792
 ETH_TIP = 26559599
 HISTORICAL_TXID = "a" * 64
 LIVE_TXID = "b" * 64
+GENESIS = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
 
 
 def digest(height):
@@ -316,11 +317,9 @@ class SweepTests(unittest.IsolatedAsyncioTestCase):
         self.chains.btc[btc] = (0, 75_000_000)
         self.chains.eth[eth] = (0, 750_000_000_000_000_000)
         result = await self.sweep(START + timedelta(hours=1))
-        self.assertEqual(result["new_activations_24h"], 2)
-        btc_move = next(move for move in result["activated_moves"] if move["chain"] == "BTC")
-        eth_move = next(move for move in result["activated_moves"] if move["chain"] == "ETH")
-        self.assertNotIn("txid", btc_move)
-        self.assertIsNone(btc_move["block_height"])
+        self.assertEqual(result["new_activations_24h"], 1)
+        self.assertEqual([move["chain"] for move in result["activated_moves"]], ["ETH"])
+        eth_move = result["activated_moves"][0]
         self.assertEqual(eth_move["delta_eth"], 0.25)
 
     async def test_legacy_heartbeat_migrates_without_false_activations(self):
@@ -362,6 +361,106 @@ class SweepTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(activated(watch, legacy, {"spent_txo_count": 3, "balance_sats": 100}))
         self.assertTrue(activated(watch, {"total_sent_sats": 500, "balance_sats": 100},
                                   {"total_sent_sats": 501, "balance_sats": 100}))
+        self.assertFalse(activated(watch, {"total_sent_sats": 500, "balance_sats": 100},
+                                   {"total_sent_sats": 500, "balance_sats": 99}))
+        self.assertTrue(activated(watch, dict(legacy, total_sent_sats=500),
+                                  dict(legacy, total_sent_sats=500, spent_txo_count=3)))
+
+    async def test_genesis_donation_rbf_or_shard_lag_is_not_a_spend(self):
+        watch = next(w for w in self.watches if w["address"] == GENESIS)
+        before = {GENESIS: dict(balance_sats=10775107019, total_received_sats=10775107019,
+                                total_sent_sats=0, n_tx=67708)}
+        current = {GENESIS: dict(balance_sats=10775085340, total_received_sats=10775085340,
+                                 total_sent_sats=0, n_tx=67707)}
+        client = MagicMock(spec=PublicChainClient)
+        self.assertFalse(activated(watch, before[GENESIS], current[GENESIS]))
+        self.assertEqual(await detect_moves(client, [watch], before, current, [], TIP, ETH_TIP, START), [])
+        client.outgoing.assert_not_awaited()
+        client.btc_address_spent.assert_not_awaited()
+
+    async def test_unmatched_btc_spend_independent_provider_veto_and_confirmation(self):
+        watch = next(w for w in self.watches if w["address"] == GENESIS)
+        before = {GENESIS: dict(balance_sats=1000, total_sent_sats=0)}
+        current = {GENESIS: dict(balance_sats=900, total_sent_sats=100)}
+        client = MagicMock(spec=PublicChainClient)
+        client.outgoing.return_value = []
+        for spent in ((0, 0), (1, 0), (1, 100), None):
+            with self.subTest(spent=spent):
+                client.btc_address_spent.reset_mock()
+                client.btc_address_spent.return_value = spent
+                moves = await detect_moves(client, [watch], before, current, [], TIP, ETH_TIP, START)
+                self.assertEqual(len(moves), int(spent in ((1, 100), None)))
+                if moves:
+                    self.assertIsNone(moves[0].get("txid"))
+                client.btc_address_spent.assert_awaited_once_with(GENESIS)
+        before[GENESIS]["total_sent_sats"] = 50
+        client.btc_address_spent.return_value = (1, 50)
+        self.assertEqual(await detect_moves(client, [watch], before, current, [], TIP, ETH_TIP, START), [])
+
+    async def test_legacy_unmatched_balance_drop_requires_independent_confirmation(self):
+        watch = next(w for w in self.watches if w["address"] == GENESIS)
+        before = {GENESIS: dict(balance_sats=1000, spent_txo_count=0)}
+        current = {GENESIS: dict(balance_sats=900, total_sent_sats=100)}
+        client = MagicMock(spec=PublicChainClient)
+        client.outgoing.return_value = []
+        for spent in (None, (0, 0), (1, 100)):
+            with self.subTest(spent=spent):
+                client.btc_address_spent.return_value = spent
+                moves = await detect_moves(client, [watch], before, current, [], TIP, ETH_TIP, START)
+                self.assertEqual(len(moves), int(spent == (1, 100)))
+        legacy_client = MagicMock(spec=["outgoing"])
+        legacy_client.outgoing = AsyncMock(return_value=[])
+        self.assertEqual(await detect_moves(legacy_client, [watch], before, current, [], TIP, ETH_TIP, START), [])
+
+    async def test_genesis_zero_spend_clears_only_unmatched_btc_moves(self):
+        watch = next(w for w in self.watches if w["address"] == GENESIS)
+        stats = {GENESIS: dict(balance_sats=1000, total_sent_sats=0)}
+        phantom = dict(watch, id="phantom", observed_at_utc=iso(START), block_height=None)
+        matched = dict(phantom, id="matched", txid=LIVE_TXID, block_height=TIP)
+        other = dict(phantom, id="other", address="other")
+        eth = dict(other, id="eth", chain="ETH")
+        client = MagicMock(spec=PublicChainClient)
+        moves = await detect_moves(client, [watch], stats, stats, [phantom, matched, other, eth],
+                                   TIP, ETH_TIP, START)
+        self.assertEqual(moves, [matched, other, eth])
+        client.outgoing.assert_not_awaited()
+
+    async def test_shard_rebound_preserves_btc_sent_and_eth_nonce_high_water_marks(self):
+        btc = next(w for w in self.watches if w["address"] == GENESIS)["address"]
+        eth = next(w for w in self.watches if w["chain"] == "ETH")["address"]
+        self.chains.btc[btc] = (3, 100_000_000)
+        self.chains.eth[eth] = (3, 10**18)
+        initial = await self.sweep(START, initialize=True)
+        self.chains.btc[btc] = (2, 90_000_000)
+        self.chains.eth[eth] = (2, 10**18)
+        lagged = await self.sweep(START + timedelta(hours=1))
+        self.assertEqual(lagged["new_activations_24h"], 0)
+        self.assertEqual(lagged["watch_state"][btc], initial["watch_state"][btc])
+        self.assertEqual(lagged["watch_state"][eth]["nonce"], 3)
+        self.chains.btc[btc] = (3, 100_000_000)
+        self.chains.eth[eth] = (3, 10**18)
+        rebounded = await self.sweep(START + timedelta(hours=2))
+        self.assertEqual(rebounded["new_activations_24h"], 0)
+        self.chains.btc[btc] = (4, 50_000_000)
+        self.chains.tx(btc, LIVE_TXID, TIP + 1, confirmed=False)
+        spent = await self.sweep(START + timedelta(hours=3))
+        self.assertEqual(spent["new_activations_24h"], 1)
+        self.assertEqual(spent["activated_moves"][0]["txid"], LIVE_TXID)
+        self.assertEqual(spent["watch_state"][btc]["total_sent_sats"], 200_000_000)
+
+    async def test_btc_address_spent_sums_chain_and_mempool_and_falls_back(self):
+        row = dict(chain_stats=dict(spent_txo_count=2, spent_txo_sum=100),
+                   mempool_stats=dict(spent_txo_count=1, spent_txo_sum=50))
+        session = MagicMock()
+        client = PublicChainClient(session)
+        session.request.return_value = response_context(row)
+        self.assertEqual(await client.btc_address_spent(GENESIS), (3, 150))
+        self.assertEqual(session.request.call_args.args, ("GET", f"{MEMPOOL}/api/address/{GENESIS}"))
+        session.request.side_effect = [response_context({}, 404), response_context(row)]
+        self.assertEqual(await client.btc_address_spent(GENESIS), (3, 150))
+        self.assertEqual(session.request.call_args.args, ("GET", f"{BLOCKSTREAM}/address/{GENESIS}"))
+        session.request.side_effect = [response_context({}), response_context({})]
+        self.assertIsNone(await client.btc_address_spent(GENESIS))
 
     async def test_retry_after_429_and_503(self):
         session = MagicMock()

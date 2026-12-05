@@ -192,6 +192,17 @@ class PublicChainClient:
                 )
         return totals
 
+    async def btc_address_spent(self, address):
+        for url in (f"{MEMPOOL}/api/address/{address}", f"{BLOCKSTREAM}/address/{address}"):
+            try:
+                row = await asyncio.wait_for(self.request("GET", url), timeout=12)
+                stats = [row[key] for key in ("chain_stats", "mempool_stats")]
+                return tuple(sum(count(stat[key]) for stat in stats)
+                             for key in ("spent_txo_count", "spent_txo_sum"))
+            except FETCH_ERRORS:
+                continue
+        return None
+
     async def ethereum(self, addresses):
         calls = [dict(jsonrpc="2.0", id=0, method="eth_blockNumber", params=[])]
         for address in addresses:
@@ -286,10 +297,31 @@ def btc_move(watch, tx):
 def activated(watch, before, current):
     if watch["chain"] == "BTC":
         # Legacy output counts and satoshi totals are not comparable.
-        return (current["balance_sats"] < before["balance_sats"]
-                or any(key in before and key in current and current[key] > before[key]
-                       for key in ("total_sent_sats", "spent_txo_count")))
+        if any(key in before and key in current and current[key] > before[key]
+               for key in ("total_sent_sats", "spent_txo_count")):
+            return True
+        # Incoming mempool transactions can disappear without an outgoing spend.
+        return (not ("total_sent_sats" in before and "total_sent_sats" in current)
+                and current["balance_sats"] < before["balance_sats"])
     return current["nonce"] > before["nonce"] or current["balance_wei"] < before["balance_wei"]
+
+
+def monotonic_watch_state(watches, before, current):
+    latest = dict(current)
+    for watch in watches:
+        address = watch["address"]
+        if address not in before or address not in current:
+            continue
+        old, new = before[address], current[address]
+        if watch["chain"] == "BTC":
+            if ("total_sent_sats" in old and "total_sent_sats" in new
+                    and new["total_sent_sats"] < old["total_sent_sats"]):
+                # Retain a coherent observation, not a fabricated received total.
+                # The heartbeat requires received == balance + sent.
+                latest[address] = dict(old)
+        else:
+            latest[address] = dict(new, nonce=max(old["nonce"], new["nonce"]))
+    return latest
 
 
 def observations(watches, stats):
@@ -350,7 +382,9 @@ async def verified_moves(client, watches, stats):
 
 
 async def detect_moves(client, watches, before, current, previous_moves, btc_tip, eth_tip, now):
-    moves = {move["id"]: move for move in previous_moves}
+    moves = {move["id"]: move for move in previous_moves
+             if not (move["chain"] == "BTC" and move.get("txid") is None
+                     and current.get(move["address"], {}).get("total_sent_sats") == 0)}
     changed = [watch for watch in watches if activated(watch, before[watch["address"]], current[watch["address"]])]
     pending = {}
     for move in previous_moves:
@@ -379,7 +413,7 @@ async def detect_moves(client, watches, before, current, previous_moves, btc_tip
         if watch["chain"] == "BTC":
             transactions = spends.get(address, [])
             tx = next((candidate for candidate in transactions if (address, candidate["txid"]) not in known), None)
-            sent_increased = ("total_sent_sats" in before[address]
+            sent_increased = ("total_sent_sats" in before[address] and "total_sent_sats" in current[address]
                               and current[address]["total_sent_sats"] > before[address]["total_sent_sats"])
             if address in spends and tx is None and sent_increased:
                 # The address index can catch up after the block tip was polled.
@@ -388,6 +422,17 @@ async def detect_moves(client, watches, before, current, previous_moves, btc_tip
             if watch["tier"] == "6A" and tx is not None and "Taproot script-path spend" in tx.get("note", ""):
                 # Expected BIP-341 script-path vault rotation; recorded in confirmed wakeups as low concern, not a break alert.
                 continue
+            if tx is None:
+                address_spent = getattr(client, "btc_address_spent", None)
+                spent = await address_spent(address) if callable(address_spent) else None
+                if spent is not None:
+                    spent_count, spent_sum = spent
+                    if spent_count == 0 or ("total_sent_sats" in before[address]
+                                            and spent_sum <= before[address]["total_sent_sats"]):
+                        continue
+                elif not sent_increased:
+                    # A legacy balance drop needs independent evidence of spending.
+                    continue
             detail = tx or dict(
                 address_url=f"{MEMPOOL}/address/{address}", block_height=None,
                 note="Bitcoin counters changed. An outgoing transaction could not yet be matched.",
@@ -551,14 +596,16 @@ async def sweep_addresses(client, bundle_dir, watches, previous, *, init_baselin
         moves, verified = [], await verified_moves(client, btc, stats)
     else:
         same_baseline = previous["baseline_at_utc"] == baseline["baseline_at_utc"]
+        before = previous.get("watch_state", baseline["watches"]) if same_baseline else baseline["watches"]
         # The scan cursor is independent of the last address sweep tip.
         prior_tip = next((entry["btc_tip"] for entry in reversed(previous["hourly"])
                           if entry["btc_checked"]), baseline["btc_tip_height"]) if same_baseline else baseline["btc_tip_height"]
         moves = await detect_moves(
-            client, checked, previous.get("watch_state", baseline["watches"]) if same_baseline else baseline["watches"],
+            client, checked, before,
             latest, rolling_moves(previous["activated_moves"], now) if same_baseline else [],
             prior_tip, eth_tip, now,
         )
+        latest = monotonic_watch_state(checked, before, latest)
         verified = previous["recent_verified_moves"] if same_baseline else []
     return make_heartbeat(previous, blocks, eth_tip, latest, baseline["baseline_at_utc"],
                           moves, verified, now, btc_ok=btc_ok, eth_ok=eth_ok), baseline
