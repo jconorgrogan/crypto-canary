@@ -20,6 +20,10 @@ from backend.app import ACCESS_MODE, _confidence_assessment, versioned_asset_url
 from backend.config import BUNDLE_DATA, Settings, load_or_create_keys
 from backend.db import Database, utc_iso
 from backend.exposure_analytics import load_exposure as build_exposure_report
+from backend.live_heartbeat import (
+    FEED_PATH, HEARTBEAT_PATH, build_atom_feed, build_fallback_heartbeat, embed_heartbeat_seed,
+    load_public_watches, read_heartbeat, validate_atom_feed,
+)
 from backend.recent_pulse import RecentPulse
 from backend.registry_loader import PRIVATE_ARCHIVE, PRIVATE_NOTE, RegistryStore
 from backend.seed_events import build_seed_events
@@ -107,7 +111,7 @@ def public_summary(registry, exposure, db, keys, notable_count):
 
 def write_frontend(output, status, events):
     frontend = ROOT / "frontend"
-    html = (frontend / "index.html").read_text(encoding="utf-8")
+    html = embed_heartbeat_seed((frontend / "index.html").read_text(encoding="utf-8"))
     for name in ("styles.css", "app.js", "og-card.png", "favicon.svg"):
         shutil.copyfile(frontend / name, output / name)
     for name in ("styles.css", "app.js"):
@@ -115,6 +119,9 @@ def write_frontend(output, status, events):
     html = html.replace('<script src="./app.js', '<script>window.__CANARY_STATIC__ = true;</script>\n'
                         '  <script src="./app.js')
     html = html.replace('href="/static/favicon.svg"', 'href="./favicon.svg"')
+
+    html = html.replace('href="/feed.xml"', 'href="./feed.xml"')
+    html = html.replace('href="/api/live-heartbeat"', 'href="./api/live-heartbeat.json"')
 
     pages_url = "https://jconorgrogan.github.io/crypto-canary/"
     live_url = "https://crypto-canary.onrender.com/"
@@ -222,6 +229,25 @@ def build():
                 routes[f"tiers/{name}"] = (WITHHELD if name == "4B" else registry.get_tier_records(name, limit=100))
         for route, payload in routes.items():
             write_json(api_dir / (route + ".json"), payload)
+        heartbeat = api_dir / HEARTBEAT_PATH.name
+        if HEARTBEAT_PATH.is_file():
+            existing = HEARTBEAT_PATH.read_bytes()
+            payload = read_heartbeat(existing, load_public_watches(BUNDLE_DATA))
+            if json.loads(existing) == payload:
+                heartbeat.write_bytes(existing)
+            else:
+                write_json(heartbeat, payload)
+        else:
+            payload = build_fallback_heartbeat()
+            write_json(heartbeat, payload)
+        feed = build_atom_feed(payload)
+        if FEED_PATH.is_file():
+            existing_feed = FEED_PATH.read_bytes()
+            validate_atom_feed(existing_feed)
+            # Keep the hourly feed byte-for-byte when it describes this heartbeat.
+            if existing_feed == feed:
+                feed = existing_feed
+        (output / "feed.xml").write_bytes(feed)
         size = validate_output(output)
         docs = ROOT / "docs"
         previous = work / "previous"

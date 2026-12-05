@@ -1,0 +1,383 @@
+"""Public watch allowlist, offline heartbeat, and cached Pages refresh."""
+
+import asyncio
+import json
+import re
+import xml.etree.ElementTree as ET
+from collections import Counter
+from datetime import UTC, datetime
+from itertools import chain
+from math import isfinite
+from pathlib import Path
+from time import monotonic
+
+import aiohttp
+
+from backend.canary_db import _eth_exposed_rows, _eth_rows
+from backend.recent_pulse import AUDIT_BLOCKS, BLOCK_LIMIT, _block
+from backend.wallet_checker import validate_address
+
+ROOT = Path(__file__).resolve().parents[1]
+HEARTBEAT_PATH = ROOT / "docs" / "api" / "live-heartbeat.json"
+HEARTBEAT_URL = "https://jconorgrogan.github.io/crypto-canary/api/live-heartbeat.json"
+FEED_PATH = ROOT / "docs" / "feed.xml"
+PAGES_URL = "https://jconorgrogan.github.io/crypto-canary/"
+ATOM_NS = "http://www.w3.org/2005/Atom"
+HEARTBEAT_LIMIT = 150_000
+BTC_WATCH_FILES = {
+    "tier0_physics_burns.json": ({"0A", "0B"}, 19),
+    "tier1_confirmed_lost.json": ({"1A", "1B", "1C"}, 24),
+    "tier2_satoshi_canonical.json": ({"2A"}, 3),
+    "tier6_math_canaries.json": ({"6A", "6B"}, 81),
+}
+WATCH_TOTALS = {"BTC": 127, "ETH": 8}
+PUBLIC_ADDRESS = re.compile(r"(?<![\w])(?:0x[0-9a-f]{40}|bc1[02-9ac-hj-np-z]{38,58}|"
+                            r"[13][1-9A-HJ-NP-Za-km-z]{25,34})(?![\w])", re.IGNORECASE)
+PRIVATE_MARKER = re.compile(r"\b4B\b|tier4_stealth_ladder|PRIVATE KEY", re.IGNORECASE)
+HASH = re.compile(r"[0-9a-f]{64}")
+HOUR_FIELDS = {"hour_utc", "checked_at_utc", "btc_tip", "eth_tip", "watches_total",
+               "watches_checked", "btc_checked", "eth_checked", "new_activations"}
+BLOCK_FIELDS = {"height", "hash", "block_url", "timestamp", "time_utc", "tx_count",
+                "size_mb", "median_fee_sat_vb", "activations"}
+MOVE_FIELDS = {"address", "chain", "tier", "label", "address_url", "block_height", "note"}
+
+
+def load_public_watches(bundle_dir):
+    """Read only the four BTC watch files and the two public ETH cohorts."""
+    bundle_dir = Path(bundle_dir)
+    watches = []
+    for filename, (tiers, expected_count) in BTC_WATCH_FILES.items():
+        records = json.loads((bundle_dir / "registry" / filename).read_bytes())["records"]
+        rows = []
+        for record in records:
+            tier = record["subtier"]
+            if tier not in tiers or str(record["tier"]) != tier[0]:
+                raise ValueError("Unexpected tier in the public BTC watch registry")
+            # A details address can be an alias for a P2PK outpoint. Query only
+            # records whose canonical locator is itself an on-chain address.
+            try:
+                address, network, _ = validate_address(record["address_or_locator"])
+            except ValueError:
+                continue
+            if network == "BTC":
+                rows.append(dict(address=address, chain=network, tier=tier, label=record["label"]))
+        if len(rows) != expected_count:
+            raise ValueError(f"Unexpected queryable address count in {filename}")
+        watches.extend(rows)
+
+    eth = _eth_rows(bundle_dir / "Lost Eth.csv", bundle_dir / "lost_eth_live_audit_2026-12-04.json")
+    for row in chain((row for row in eth if row[3] == "ETH-1"), _eth_exposed_rows()):
+        address, _, network, tier, _, _, label, *_ = row
+        normalized, validated_chain, _ = validate_address(address)
+        if network != "ETH" or validated_chain != network or tier not in {"ETH-1", "ETH-2"}:
+            raise ValueError("Invalid public ETH watch")
+        watches.append(dict(address=normalized, chain=network, tier=tier, label=label))
+
+    counts = Counter(watch["tier"] for watch in watches)
+    expected = {"6A": 4, "6B": 77, "ETH-1": 2, "ETH-2": 6}
+    if (any(counts[tier] != count for tier, count in expected.items())
+            or Counter(watch["chain"] for watch in watches) != WATCH_TOTALS
+            or len({watch["address"] for watch in watches}) != len(watches)):
+        raise ValueError("Unexpected public watch coverage")
+    for watch in watches:
+        watch["label"] = watch["label"].replace(chr(0x2014), "-")
+    return watches
+
+
+def build_fallback_heartbeat():
+    blocks = []
+    for height, observed in AUDIT_BLOCKS:
+        block = _block(height, int(datetime.fromisoformat(observed).timestamp()))
+        blocks.append(dict(block, hash=None, block_url=f"https://mempool.space/block/{height}", activations=0))
+    return dict(
+        schema_version=1, source="audit_snapshot", generated_utc=AUDIT_BLOCKS[-1][1],
+        baseline_at_utc=None, btc_tip_height=blocks[-1]["height"], eth_tip_block=None,
+        watches_total=sum(WATCH_TOTALS.values()), btc_watches=WATCH_TOTALS["BTC"], eth_watches=WATCH_TOTALS["ETH"],
+        hourly=[], blocks=blocks, new_activations_24h=0, activated_moves=[], recent_verified_moves=[],
+        btc_usd_live=None, btc_usd_source="coinbase",
+    )
+
+
+def validate_atom_feed(data):
+    root = ET.fromstring(data)
+    if root.tag != f"{{{ATOM_NS}}}feed":
+        raise ValueError("Invalid Atom feed")
+    nodes = list(root.iter())
+    for value in strings([node.attrib for node in nodes] + [node.text or "" for node in nodes]
+                         + [node.tail or "" for node in nodes]):
+        if PRIVATE_MARKER.search(value) or chr(0x2014) in value:
+            raise ValueError("Forbidden feed content")
+    return root
+
+
+def build_atom_feed(heartbeat):
+    """Build an Atom 1.0 feed from a validated public heartbeat."""
+    ET.register_namespace("", ATOM_NS)
+    def child(parent, tag, text=None, **attrs):
+        node = ET.SubElement(parent, f"{{{ATOM_NS}}}{tag}", attrs)
+        if text is not None:
+            node.text = str(text).replace(chr(0x2014), "-")
+        return node
+
+    updated = heartbeat["generated_utc"]
+    feed = ET.Element(f"{{{ATOM_NS}}}feed")
+    child(feed, "title", "Crypto Canary | Live Key-Compromise Watch")
+    child(feed, "id", PAGES_URL + "feed.xml")
+    child(feed, "updated", updated)
+    child(feed, "link", rel="self", href=PAGES_URL + "feed.xml")
+    child(feed, "link", rel="alternate", href=PAGES_URL)
+    child(child(feed, "author"), "name", "Crypto Canary")
+
+    def entry(identity, title, when, url, summary):
+        item = child(feed, "entry")
+        child(item, "id", "urn:crypto-canary:" + identity)
+        child(item, "title", title)
+        child(item, "updated", when)
+        child(item, "link", rel="alternate", href=url)
+        child(item, "summary", summary)
+
+    def move_entry(move, activated):
+        chain = move["chain"]
+        amount = move.get("amount_btc" if chain == "BTC" else "delta_eth")
+        quantity = f"{amount:.8f}".rstrip("0").rstrip(".") + " " + chain if amount is not None else "Amount unknown"
+        title = f"{'[ACTIVATED]' if activated else '[VERIFIED]'} {move['tier']} {chain}: {quantity} moved"
+        when = (move.get("observed_at_utc") if activated else move.get("block_time_utc")) or updated
+        identity = ("activation:" + move["id"] if activated
+                    else f"verified:{chain}:{move['address']}:{move.get('txid') or when}")
+        entry(identity, title, when, move.get("tx_url") or move["address_url"],
+              f"{move['label']}. {move['note']} Movement alone does not establish key compromise.")
+
+    for move in heartbeat["activated_moves"]:
+        move_entry(move, True)
+    check = heartbeat["hourly"][-1] if heartbeat["hourly"] else {}
+    checked = check.get("watches_checked", 0)
+    tip = check.get("btc_tip", heartbeat["btc_tip_height"])
+    entry("heartbeat:" + updated,
+          f"Canary sweep: {heartbeat['new_activations_24h']} new activations across {checked} watches (BTC #{tip})",
+          updated, PAGES_URL + "#live-activity-strip",
+          "Latest hourly public watch status." if check else "Archived snapshot; awaiting the first verified hourly check.")
+    for move in heartbeat["recent_verified_moves"]:
+        move_entry(move, False)
+    ET.indent(feed, space="  ")
+    data = ET.tostring(feed, encoding="utf-8", xml_declaration=True) + b"\n"
+    validate_atom_feed(data)
+    return data
+
+
+def embed_heartbeat_seed(html):
+    seed = json.dumps(build_fallback_heartbeat(), separators=(",", ":")).replace("<", "\\u003c")
+    return html.replace('id="live-heartbeat-seed">{}</script>', f'id="live-heartbeat-seed">{seed}</script>')
+
+
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        yield from value
+        for child in value.values():
+            yield from strings(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from strings(child)
+
+
+def read_heartbeat(data, watches):
+    """Validate the serialized public artifact before preserving or serving it."""
+    if len(data) >= HEARTBEAT_LIMIT:
+        raise ValueError("Heartbeat exceeds size limit")
+    raw = data.decode("utf-8")
+    payload = json.loads(raw, parse_constant=_invalid_constant)
+    # Accept older published snapshots while Pages and the backend roll forward.
+    if isinstance(payload, dict):
+        payload.setdefault("btc_usd_live", None)
+        payload.setdefault("btc_usd_source", "mempool.space")
+    required = build_fallback_heartbeat()
+    if (not isinstance(payload, dict) or required.keys() - payload.keys()
+            or payload.keys() - (required.keys() | {"watch_state"})
+            or payload["schema_version"] != 1 or payload["source"] not in {"audit_snapshot", "live_sweep"}
+            or (payload["watches_total"], payload["btc_watches"], payload["eth_watches"]) != (135, 127, 8)
+            or any(not isinstance(payload[key], list) or len(payload[key]) > limit
+                   for key, limit in (("hourly", 24), ("blocks", BLOCK_LIMIT), ("recent_verified_moves", 6)))
+            or not payload["blocks"] or not isinstance(payload["activated_moves"], list)
+            or payload["new_activations_24h"] != len(payload["activated_moves"])):
+        raise ValueError("Invalid heartbeat schema")
+    price = payload["btc_usd_live"]
+    if (payload["btc_usd_source"] not in {"mempool.space", "coinbase"}
+            or (price is not None and (type(price) not in {int, float} or not isfinite(price) or price <= 0))):
+        raise ValueError("Invalid BTC/USD price")
+    heartbeat_time(payload)
+    if payload["source"] == "live_sweep":
+        timestamp(payload["baseline_at_utc"])
+        if len(payload["blocks"]) != BLOCK_LIMIT or not payload["hourly"] or "watch_state" not in payload:
+            raise ValueError("Incomplete live heartbeat")
+        integer(payload["eth_tip_block"])
+    for entry in payload["hourly"]:
+        if not isinstance(entry, dict) or entry.keys() != HOUR_FIELDS:
+            raise ValueError("Invalid heartbeat hour")
+        timestamp(entry["hour_utc"])
+        timestamp(entry["checked_at_utc"])
+        for key in HOUR_FIELDS - {"hour_utc", "checked_at_utc"}:
+            integer(entry[key])
+    for block in payload["blocks"]:
+        if not isinstance(block, dict) or block.keys() != BLOCK_FIELDS:
+            raise ValueError("Invalid heartbeat block")
+        for key in ("height", "timestamp", "activations"):
+            integer(block[key])
+        if block["tx_count"] is not None:
+            integer(block["tx_count"])
+        for key in ("size_mb", "median_fee_sat_vb"):
+            if block[key] is not None and (type(block[key]) not in {int, float} or not isfinite(block[key])):
+                raise ValueError("Invalid block metric")
+        digest = block["hash"]
+        if digest is not None and (not isinstance(digest, str) or not HASH.fullmatch(digest)):
+            raise ValueError("Invalid block hash")
+        if block["block_url"] != f"https://mempool.space/block/{digest or block['height']}":
+            raise ValueError("Invalid block link")
+        if not isinstance(block["time_utc"], str):
+            raise ValueError("Invalid block time")
+    if payload["btc_tip_height"] != payload["blocks"][-1]["height"]:
+        raise ValueError("Invalid heartbeat tip")
+    if chr(92) + "u2014" in raw.lower():
+        raise ValueError("Forbidden heartbeat content")
+    allowed = {watch["address"]: watch for watch in watches}
+    for value in strings(payload):
+        if PRIVATE_MARKER.search(value) or chr(0x2014) in value:
+            raise ValueError("Forbidden heartbeat content")
+        for match in PUBLIC_ADDRESS.finditer(value):
+            try:
+                address, _, _ = validate_address(match.group())
+            except ValueError:
+                continue
+            if address not in allowed:
+                raise ValueError("Address outside the public heartbeat allowlist")
+    for move in payload["activated_moves"] + payload["recent_verified_moves"]:
+        if not isinstance(move, dict) or move.get("address") not in allowed:
+            raise ValueError("Invalid heartbeat watch")
+        watch = allowed[move["address"]]
+        if any(move.get(field) != watch[field] for field in ("tier", "chain", "label")):
+            raise ValueError("Invalid heartbeat watch tier")
+        origin = "https://mempool.space" if watch["chain"] == "BTC" else "https://etherscan.io"
+        if (move.get("address_url") != f"{origin}/address/{watch['address']}"
+                or not isinstance(move.get("note"), str)):
+            raise ValueError("Invalid heartbeat move")
+        fields = MOVE_FIELDS.copy()
+        if move in payload["activated_moves"]:
+            fields.update({"id", "observed_at_utc"})
+            timestamp(move["observed_at_utc"])
+            if move["id"] != f"{watch['chain']}:{watch['address']}:{move['observed_at_utc']}":
+                raise ValueError("Invalid activation identity")
+        height = move.get("block_height")
+        if height is not None:
+            integer(height)
+        if move.get("txid") is not None:
+            fields.update({"txid", "tx_url", "amount_btc", "block_url", "block_time_utc"})
+            if not isinstance(move["txid"], str) or not HASH.fullmatch(move["txid"]):
+                raise ValueError("Invalid transaction hash")
+            if move.get("tx_url") != f"{origin}/tx/{move['txid']}":
+                raise ValueError("Invalid transaction link")
+            amount = move["amount_btc"]
+            if type(amount) not in {float, int} or not isfinite(amount) or amount < 0:
+                raise ValueError("Invalid transaction amount")
+            if height is not None:
+                timestamp(move["block_time_utc"])
+                prefix = origin + "/block/"
+                link = move["block_url"]
+                if not isinstance(link, str) or not link.startswith(prefix) or not HASH.fullmatch(link[len(prefix):]):
+                    raise ValueError("Invalid transaction block link")
+            elif move["block_url"] is not None or move["block_time_utc"] is not None:
+                raise ValueError("Invalid unconfirmed transaction")
+        elif watch["chain"] == "ETH":
+            fields.update({"block_url", "delta_eth", "nonce"})
+            if height is None or move["block_url"] != f"{origin}/block/{height}":
+                raise ValueError("Invalid Ethereum block link")
+            integer(move["nonce"])
+            if type(move["delta_eth"]) not in {int, float} or not isfinite(move["delta_eth"]):
+                raise ValueError("Invalid Ethereum balance delta")
+        if move.keys() != fields:
+            raise ValueError("Invalid move fields")
+    if "watch_state" in payload:
+        if not isinstance(payload["watch_state"], dict) or payload["watch_state"].keys() != allowed.keys():
+            raise ValueError("Invalid heartbeat watch state")
+        for address, state in payload["watch_state"].items():
+            fields = {"balance_sats", "total_received_sats", "total_sent_sats", "n_tx"}
+            legacy = {"spent_txo_count", "funded_txo_count", "confirmed_spent_txo_count", "balance_sats"}
+            if allowed[address]["chain"] == "ETH":
+                fields = {"nonce", "balance_wei"}
+                legacy = fields
+            if not isinstance(state, dict) or state.keys() not in (fields, legacy):
+                raise ValueError("Invalid heartbeat watch counters")
+            for field, value in state.items():
+                if field == "balance_sats" and state.keys() == legacy:
+                    if type(value) is not int:
+                        raise ValueError("Invalid Bitcoin balance")
+                else:
+                    integer(value)
+            if "total_sent_sats" in state and state["total_received_sats"] != state["balance_sats"] + state["total_sent_sats"]:
+                raise ValueError("Inconsistent Bitcoin balance counters")
+    return payload
+
+
+def _invalid_constant(value):
+    raise ValueError(f"Invalid JSON constant {value}")
+
+
+def timestamp(text):
+    value = datetime.fromisoformat(text)
+    if value.tzinfo is None:
+        raise ValueError("Heartbeat datetime must include a timezone")
+    return value.astimezone(UTC)
+
+
+def heartbeat_time(payload):
+    return timestamp(payload["generated_utc"])
+
+
+def integer(value):
+    if type(value) is not int or value < 0:
+        raise ValueError("Invalid heartbeat counter")
+
+
+class LiveHeartbeat:
+    def __init__(self, path, live_approved):
+        self.path = path
+        self.live_approved = live_approved
+        self._lock = asyncio.Lock()
+        self._remote = None
+        self._refresh_at = 0
+        self._watches = load_public_watches(ROOT / "bundle_data")
+
+    async def _fetch_remote(self):
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=3), cookie_jar=aiohttp.DummyCookieJar(),
+            skip_auto_headers={"User-Agent"},
+        ) as session:
+            async with session.get(HEARTBEAT_URL, allow_redirects=False) as response:
+                if response.status != 200:
+                    return None
+                data = bytearray()
+                async for chunk in response.content.iter_chunked(16384):
+                    data.extend(chunk)
+                    if len(data) >= HEARTBEAT_LIMIT:
+                        return None
+                return read_heartbeat(data, self._watches)
+
+    async def report(self):
+        try:
+            local = read_heartbeat(self.path.read_bytes(), self._watches)
+        except (OSError, ValueError, TypeError, LookupError, OverflowError):
+            local = build_fallback_heartbeat()
+        if self.live_approved:
+            async with self._lock:
+                if monotonic() >= self._refresh_at:
+                    try:
+                        remote = await self._fetch_remote()
+                        if remote is not None and (self._remote is None
+                                                   or heartbeat_time(remote) >= heartbeat_time(self._remote)):
+                            self._remote = remote
+                    except (aiohttp.ClientError, OSError, ValueError, TypeError, LookupError, OverflowError):
+                        pass
+                    finally:
+                        self._refresh_at = monotonic() + 300
+        if self._remote is not None and heartbeat_time(self._remote) > heartbeat_time(local):
+            return self._remote
+        return local

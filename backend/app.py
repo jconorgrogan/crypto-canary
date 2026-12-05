@@ -21,6 +21,7 @@ from backend import verdict_engine, wallet_checker
 from backend.config import Settings, load_or_create_keys
 from backend.db import Database, DeviceAlreadyRegistered, utc_iso
 from backend.exposure_analytics import load_exposure
+from backend.live_heartbeat import HEARTBEAT_PATH, LiveHeartbeat, build_atom_feed, embed_heartbeat_seed
 from backend.push_service import PushService, SSEHub, notification_url, sanitize_topic
 from backend.recent_pulse import RecentPulse
 from backend.registry_loader import PRIVATE_NOTE, RegistryStore
@@ -288,7 +289,7 @@ def create_app(settings=None):
         for name in ("styles.css", "app.js"):
             url = f"/static/{name}"
             html = html.replace(url, versioned_asset_url(url, FRONTEND / name))
-        application.state.index_html = html
+        application.state.index_html = embed_heartbeat_seed(html)
         db = Database(config.db_path)
         keys = load_or_create_keys(config.keys_path)
         db.initialize(lambda event: _normalize_legacy_event(event, keys))
@@ -301,6 +302,9 @@ def create_app(settings=None):
         application.state.exposure = exposure
         application.state.recent_pulse = RecentPulse(
             exposure["history"], db, live_approved=os.getenv("CANARY_RECENT_PULSE_LIVE_APPROVED") == "1",
+        )
+        application.state.live_heartbeat = LiveHeartbeat(
+            HEARTBEAT_PATH, live_approved=os.getenv("CANARY_RECENT_PULSE_LIVE_APPROVED") == "1",
         )
         application.state.hub = SSEHub()
         application.state.push = PushService(db, keys, config.vapid_subject)
@@ -387,6 +391,17 @@ def create_app(settings=None):
     @application.get("/api/recent-pulse")
     async def recent_pulse(request: Request, live: bool = True):
         return await request.app.state.recent_pulse.report(live)
+
+    @application.get("/api/live-heartbeat")
+    async def live_heartbeat(request: Request, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        return await request.app.state.live_heartbeat.report()
+
+    @application.get("/feed.xml")
+    async def atom_feed(request: Request):
+        heartbeat = await request.app.state.live_heartbeat.report()
+        return Response(build_atom_feed(heartbeat), media_type="application/atom+xml; charset=utf-8",
+                        headers={"Cache-Control": "no-store"})
 
     @application.post("/api/wallet-check")
     async def wallet_check(request: Request, response: Response):

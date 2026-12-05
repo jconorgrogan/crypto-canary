@@ -15,6 +15,8 @@ RUN pip install --no-cache-dir --no-compile -r requirements.txt
 COPY backend/ backend/
 COPY frontend/ frontend/
 COPY bundle_data/ bundle_data/
+# The Atom endpoint is generated from the latest validated heartbeat at runtime.
+COPY docs/api/live-heartbeat.json docs/api/live-heartbeat.json
 RUN test -z "$(find bundle_data -name tier4_stealth_ladder.jsonl.gz -print -quit)"
 
 EXPOSE 8787

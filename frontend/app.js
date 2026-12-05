@@ -62,6 +62,7 @@ const NOTABLE_FIELDS = ["address", "tier", "subtier", "label", "script_type", "e
 const staticRoutes = new Set(["status", "exposure", "control-index", "puzzles", "events", "oracle/pubkey"]);
 const staticFiles = new Map();
 const publicFetchOptions = { credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", cache: "no-store" };
+const livePriceUrl = "https://mempool.space/api/v1/prices";
 const liveBlocksUrl = "https://mempool.space/api/v1/blocks";
 let notableRecords;
 
@@ -78,10 +79,15 @@ const state = {
   exposure: null,
   economicRiskMode: "all",
   economicRiskPinnedCost: null,
+  economicRiskPriceMode: "auto",
+  liveBtcUsd: null,
   heatmapMode: "wealth",
   historyMode: "security",
-  pulseMode: "days_30",
+  pulseMode: "hours",
   pulse: null,
+  heartbeat: JSON.parse(byId("live-heartbeat-seed").textContent),
+  liveBlocks: null,
+  pulseBlockHeight: null,
   pinnedBlock: null,
   indexedCount: null,
   filter: "all",
@@ -261,7 +267,7 @@ async function staticLookup(params) {
     note: "Search by address, address prefix, or label." };
 }
 
-async function staticLiveBlocks() {
+async function fetchLiveBlocks() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3500);
   const options = { ...publicFetchOptions, signal: controller.signal };
@@ -277,15 +283,42 @@ async function staticLiveBlocks() {
     const blocks = [];
     for (let height = tip - 14; height <= tip; height++) {
       const row = heights.get(height);
-      if (!row || ![height, row.timestamp, row.tx_count, row.size].every(Number.isSafeInteger)) return null;
+      if (!row || ![height, row.timestamp, row.tx_count, row.size].every(Number.isSafeInteger)
+        || !/^[a-f0-9]{64}$/.test(row.id)) return null;
       const fee = row.extras?.medianFee;
-      blocks.push({ height, timestamp: row.timestamp, tx_count: row.tx_count, size_mb: row.size / 1e6,
-        median_fee_sat_vb: Number.isFinite(fee) ? fee : null, canary_breaks: 0 });
+      blocks.push({ height, hash: row.id, timestamp: row.timestamp, tx_count: row.tx_count, size_mb: row.size / 1e6,
+        median_fee_sat_vb: Number.isFinite(fee) ? fee : null });
     }
-    return {
-      window_label: "Last ~2.5 hours (15 blocks)", source: "mempool.space", live: true, blocks,
-      total_txs: blocks.reduce((total, block) => total + block.tx_count, 0), tip_height: tip, canary_breaks: 0
-    };
+    return blocks;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function validBtcPrice(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+async function fetchLiveHeartbeat() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    return await fetchJson(staticMode ? "./api/live-heartbeat.json" : "/api/live-heartbeat", {
+      credentials: "same-origin", cache: "no-store", redirect: "error", signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function fetchLiveBtcUsd() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3500);
+  try {
+    const data = await fetchJson(livePriceUrl, { ...publicFetchOptions, signal: controller.signal });
+    return validBtcPrice(data?.USD) ? data.USD : null;
   } catch {
     return null;
   } finally {
@@ -323,13 +356,10 @@ async function staticApi(path, method, body) {
   const params = new URLSearchParams(query);
   if (method === "GET") {
     if (staticRoutes.has(route)) return staticFile(route);
+    if (route === "live-heartbeat") return fetchJson("./api/live-heartbeat.json", { cache: "no-store" });
     if (/^tiers\/[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(route)) return staticTiers(route, params);
     if (route === "lookup") return staticLookup(params);
-    if (route === "recent-pulse") {
-      if (params.get("live") === "0") return staticFile(route);
-      const [snapshot, hours] = await Promise.all([staticFile(route), staticLiveBlocks()]);
-      return hours ? { ...snapshot, hours } : snapshot;
-    }
+    if (route === "recent-pulse") return staticFile(route);
   }
   if (method === "POST") {
     if (route === "simulate") return simulateStaticEvent(body?.scenario);
@@ -531,15 +561,51 @@ function renderEvents() {
   const records = [...state.events.values()].sort((a, b) => eventTime(b.event) - eventTime(a.event));
   renderFlaggedCanaryDetail();
   for (const { event } of records.slice(50)) state.events.delete(String(event.id));
-  byId("feed-rows").replaceChildren(...(records.length
-    ? records.slice(0, 50).map(renderEvent)
+  const activations = liveActivations().map((move) => ({ event: {
+    ...move, created_at: move.observed_at_utc, btc_amount: move.amount_btc,
+    eth_amount: move.delta_eth, heartbeat_move: true
+  } }));
+  const reviews = [...activations, ...records.slice(0, 50)].sort((a, b) => eventTime(b.event) - eventTime(a.event));
+  byId("feed-rows").replaceChildren(...(reviews.length
+    ? reviews.map(renderEvent)
     : [emptyRow(7, "No reviewed events to show")]));
+}
+
+function explorerLink(chain, resource, value, text) {
+  const origin = chain === "ETH" ? "https://etherscan.io" : "https://mempool.space";
+  const hash = chain === "ETH" ? /^0x[0-9a-f]{64}$/i : /^[0-9a-f]{64}$/i;
+  const address = chain === "ETH" ? /^0x[0-9a-f]{40}$/i
+    : /^(?:bc1[02-9ac-hj-np-z]{38,58}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/;
+  const prefix = origin + "/" + resource + "/";
+  const candidate = String(value ?? "");
+  const id = candidate.startsWith(prefix) ? candidate.slice(prefix.length) : candidate;
+  const valid = resource === "tx" ? hash.test(id) : resource === "address" ? address.test(id)
+    : /^[1-9][0-9]*$/.test(id) || hash.test(id);
+  if (!valid) return null;
+  const link = el("a", "explorer-link", text + " ↗");
+  link.href = prefix + id;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+function eventExplorerLinks(event) {
+  if (event.is_simulated || event.simulated || !canShowRecord(event) || event.redacted) return {};
+  const chain = event.chain ?? "BTC";
+  const height = number(event.block_height);
+  return {
+    block: Number.isSafeInteger(height) && height > 0
+      ? explorerLink(chain, "block", (event.heartbeat_move && event.block_url) || height, "#" + format(height)) : null,
+    tx: explorerLink(chain, "tx", event.txid, "View tx") ?? explorerLink(chain, "tx", event.tx_url, "View tx"),
+    address: explorerLink(chain, "address", event.address, "Address")
+  };
 }
 
 function renderEvent({ event, raw }) {
   const row = el("tr");
   const time = el("time", "mono", event.observed_period ?? dateLabel(event.created_at ?? event.created_at_ts));
   const block = event.block_height == null ? (event.is_simulated ? "Simulated" : "Block unknown") : "#" + (format(event.block_height) === missing ? String(event.block_height) : format(event.block_height));
+  const links = eventExplorerLinks(event);
   const resolved = hasVerdict(event);
   const verdict = append(el("td"), resolved
     ? badge(verdictLabel(event.verdict), tone(event.severity === "CODE_BLACK" ? "CODE_BLACK" : event.verdict))
@@ -549,13 +615,15 @@ function renderEvent({ event, raw }) {
   const tags = resolved && Array.isArray(event.fingerprint_tags) ? event.fingerprint_tags : [];
   if (tags.length) details.append(append(el("div", "tags"), ...tags.map((tag) => numeralText(el("span", "tag"), evidenceLabels[tag] ?? tag))));
   if (event.label) details.append(numeralText(el("span", "subline"), event.label));
+  if (event.heartbeat_move && event.note) details.append(el("span", "subline", event.note));
+  if (links.tx || links.address) details.append(append(el("div", "explorer-links"), ...[links.tx, links.address].filter(Boolean)));
   if (event.is_simulated || event.simulated) details.append(badge("Simulation"));
   if (!details.textContent) details.textContent = missing;
   const proof = append(el("td"), resolved && raw?.oracle
     ? button("Check signature", () => inspectProof(raw), "text-button")
     : missing);
   row.append(
-    append(el("td"), time, el("span", "subline mono", block)),
+    append(el("td"), time, append(el("span", "subline mono"), links.block ?? block)),
     el("td", "mono", event.tier ?? missing),
     el("td", "num", eventAmount(event)),
     verdict,
@@ -1082,7 +1150,39 @@ function exposureRiskCell(value) {
   return append(el("td", "num"), append(el("span", "risk-value"), track, percent(value)));
 }
 
+function economicRiskPrice() {
+  const snapshot = state.exposure?.economic_risk?.btc_usd_reference ?? 49342.39;
+  const direct = validBtcPrice(state.liveBtcUsd);
+  const live = direct ? state.liveBtcUsd
+    : validBtcPrice(state.heartbeat?.btc_usd_live) ? state.heartbeat.btc_usd_live : null;
+  const preference = state.economicRiskPriceMode;
+  const mode = preference === "auto" || preference === "live" ? (live == null ? "snapshot" : "live") : preference;
+  const activeBtcUsd = mode === "live" ? live : mode === "snapshot" ? snapshot : Number(mode);
+  const priceLabel = mode === "live" ? (direct ? "live price" : "last hourly price")
+    : mode === "snapshot" ? "snapshot price" : "scenario price";
+  return { snapshot, live, direct, mode, activeBtcUsd, priceLabel };
+}
+
+function renderEconomicRiskPriceModes() {
+  const { snapshot, live, direct, mode, activeBtcUsd, priceLabel } = economicRiskPrice();
+  const shortPrice = (value) => format(value, compactRiskCost).replace(/K$/, "k");
+  for (const button of byId("economic-risk-price-modes").querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+    if (button.dataset.mode === "live") {
+      button.disabled = live == null;
+      button.textContent = live == null ? "Live" : `Live (${shortPrice(live)})`;
+      button.title = live == null ? "Live BTC/USD unavailable"
+        : direct ? "Live BTC/USD via mempool.space" : "Last hourly BTC/USD via mempool.space";
+    } else if (button.dataset.mode === "snapshot") {
+      button.textContent = `Snapshot (${shortPrice(snapshot)})`;
+    }
+  }
+  byId("economic-risk-price").textContent = format(activeBtcUsd, usd);
+  byId("economic-risk-price-label").textContent = priceLabel;
+}
+
 function renderEconomicRisk() {
+  renderEconomicRiskPriceModes();
   if (!state.exposure) return;
   const risk = state.exposure.economic_risk;
   const status = byId("economic-risk-status");
@@ -1091,6 +1191,7 @@ function renderEconomicRisk() {
     return;
   }
   const mode = state.economicRiskMode;
+  const { activeBtcUsd } = economicRiskPrice();
   const columns = ["Assumed cost per key", "Minimum balance", "Addresses meeting cutoff", "BTC above cutoff", "Share of circulating BTC", "Share of all exposed BTC"];
   const rows = risk.thresholds.map((row) => {
     const addresses = row[mode + "_addresses"];
@@ -1102,7 +1203,7 @@ function renderEconomicRisk() {
     track.setAttribute("aria-hidden", "true");
     const amount = append(el("span", "economic-risk-amount"), track, format(row[mode + "_btc"], hundredths));
     return append(el("tr", row.min_btc === 50 ? "economic-risk-cliff" : ""),
-      el("td", "num", format(row.max_cost_usd, wholeDollars)), el("td", "mono", row.min_btc === 0 ? "All funded exposed addresses" : row.label),
+      el("td", "num", format(row.min_btc * activeBtcUsd, wholeDollars)), el("td", "mono", row.min_btc === 0 ? "All funded exposed addresses" : row.label),
       el("td", "num", count), append(el("td", "num"), amount),
       el("td", "num", percent(row[mode + "_supply_pct"])), el("td", "num", percent(share)));
   });
@@ -1111,7 +1212,6 @@ function renderEconomicRisk() {
   container.replaceChildren(dataTable("economic-risk-table", coverage + " by assumed cost", columns, rows));
   container.hidden = false;
   status.hidden = true;
-  byId("economic-risk-price").textContent = format(risk.btc_usd_reference, wholeDollars);
   renderEconomicRiskChart();
   const cliffIndex = risk.thresholds.findIndex((row) => row.min_btc === 50);
   if (cliffIndex > 0 && risk.p2pk_50btc_cliff) {
@@ -1119,7 +1219,7 @@ function renderEconomicRisk() {
     const added = cliff.all_btc - risk.thresholds[cliffIndex - 1].all_btc;
     const note = byId("economic-risk-note");
     note.textContent = "Addresses holding 50 to under 100 BTC add " + format(added, compactBtc)
-      + " BTC to the upper-bound total. The source gives the selected output type counts only for balances of at least 1 BTC.";
+      + " BTC (" + format(added * activeBtcUsd, compactRiskUsd) + ") to the upper-bound total. The source gives the selected output type counts only for balances of at least 1 BTC.";
     note.hidden = false;
   }
 }
@@ -1138,17 +1238,19 @@ function renderEconomicRiskChart() {
   const right = width - 58;
   const top = 28;
   const bottom = 226;
-  const price = risk.btc_usd_reference;
+  const { activeBtcUsd: price, priceLabel } = economicRiskPrice();
+  const scaleCost = (point) => point.min_btc * price;
   const last = curve.length - 1;
-  const lowCost = curve[last].cost_usd;
-  const highCost = Math.max(10_000_000_000, curve[0].cost_usd);
+  const lowCost = scaleCost(curve[last]);
+  const scale = price / risk.btc_usd_reference;
+  const highCost = Math.max(10_000_000_000 * scale, scaleCost(curve[0]));
   const highLog = Math.log10(highCost);
   const logSpan = highLog - Math.log10(lowCost);
   const maxBtc = Math.max(8_000_000, Math.ceil(curve[last].all_btc / 2_000_000) * 2_000_000);
   const x = (cost) => left + (right - left) * (highLog - Math.log10(cost)) / logSpan;
   const y = (btc) => bottom - (bottom - top) * btc / maxBtc;
   const costLabel = (cost) => format(cost, compactRiskCost).replace(/K$/, "k");
-  const positions = curve.map((point) => x(point.cost_usd));
+  const positions = curve.map((point) => x(scaleCost(point)));
   const singleKeyMode = state.economicRiskMode === "single_key";
   visual.classList.toggle("is-single-key", singleKeyMode);
   const chart = svg("svg", { viewBox: `0 0 ${width} ${height}`, role: "group",
@@ -1156,13 +1258,16 @@ function renderEconomicRiskChart() {
     "aria-describedby": "economic-risk-caption" });
 
   chart.append(svg("text", { class: "risk-axis-title", x: left, y: 16 }, "BTC above cutoff"),
-    svg("text", { class: "risk-axis-title", x: right, y: 16, "text-anchor": "end" }, "Value at snapshot price"));
+    svg("text", { class: "risk-axis-title", x: right, y: 16, "text-anchor": "end" }, "Value at " + priceLabel));
   for (let value = 0; value <= maxBtc; value += maxBtc / 4) {
     const axisY = y(value);
     chart.append(svg("line", { class: value === 0 ? "baseline" : "gridline", x1: left, x2: right, y1: axisY, y2: axisY }),
       svg("text", { x: left - 8, y: axisY + 3, "text-anchor": "end" }, value ? value / 1_000_000 + "M" : "0"));
   }
-  for (const value of [0, 100_000_000_000, 200_000_000_000, 300_000_000_000, 350_000_000_000]) {
+  const desiredStep = maxBtc * price / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(desiredStep));
+  const usdStep = [1, 2, 2.5, 5, 10].map((n) => n * magnitude).find((n) => n >= desiredStep);
+  for (let value = 0; value <= maxBtc * price; value += usdStep) {
     const axisY = y(value / price);
     if (axisY < top) continue;
     chart.append(svg("line", { class: "baseline", x1: right, x2: right + 4, y1: axisY, y2: axisY }),
@@ -1173,7 +1278,7 @@ function renderEconomicRiskChart() {
   }
 
   let previousLabelX = -Infinity;
-  for (const cost of [10_000_000_000, 1_000_000_000, 100_000_000, 10_000_000, 1_000_000, 100_000, lowCost]) {
+  for (const cost of [10_000_000_000, 1_000_000_000, 100_000_000, 10_000_000, 1_000_000, 100_000].map((cost) => cost * scale).concat(lowCost)) {
     if (cost < lowCost) continue;
     const axisX = x(cost);
     chart.append(svg("line", { class: "gridline", x1: axisX, x2: axisX, y1: top, y2: bottom }),
@@ -1206,7 +1311,7 @@ function renderEconomicRiskChart() {
   const singleDot = svg("circle", { class: "risk-dot risk-single-key", r: 3 });
   chart.append(crosshair, allDot, singleDot);
   if (cliff && cliffIndex >= 0) {
-    const delta = `+${format(cliff.cliff_delta_btc, compactBtc)} BTC / +${costLabel(cliff.cliff_delta_usd)}`;
+    const delta = `+${format(cliff.cliff_delta_btc, compactBtc)} BTC / +${costLabel(cliff.cliff_delta_btc * price)}`;
     const compact = cliffX - left < 240;
     const badgeWidth = compact ? 116 : 219;
     const badgeHeight = compact ? 33 : 23;
@@ -1237,13 +1342,13 @@ function renderEconomicRiskChart() {
     if (selected === index) return;
     selected = index;
     const point = curve[index];
-    const cost = `${costLabel(point.cost_usd)} (${format(point.min_btc, decimal)} BTC)`;
-    const amount = (key) => `${format(point[key + "_btc"], compactBtc)} BTC · ${format(point[key + "_usd"], compactRiskUsd)} (${percent(point[key + "_supply_pct"])} of BTC)`;
+    const cost = `${costLabel(scaleCost(point))} (${format(point.min_btc, decimal)} BTC)`;
+    const amount = (key) => `${format(point[key + "_btc"], hundredths)} BTC · ${format(point[key + "_btc"] * price, compactRiskUsd)} (${percent(point[key + "_supply_pct"])} of BTC)`;
     costCell.textContent = cost;
     allCell.textContent = amount("all");
     singleCell.textContent = amount("single_key");
     addressCell.textContent = `${format(point.all_addresses)} all · ${format(point.single_key_addresses)} single-key`;
-    costCell.title = format(point.cost_usd, usd) + " per key";
+    costCell.title = format(scaleCost(point), usd) + " per key";
     target.setAttribute("aria-valuenow", index + 1);
     target.setAttribute("aria-valuetext", `${cost}. All exposed ${allCell.textContent}. Single-key only ${singleCell.textContent}. Addresses ${addressCell.textContent}.`);
     crosshair.setAttribute("x1", positions[index]);
@@ -1268,10 +1373,11 @@ function renderEconomicRiskChart() {
   for (const { control, index } of presets) {
     control.disabled = index < 0;
     control.onclick = () => select(index, true);
-    if (index >= 0 && control.dataset.minBtc) {
+    if (index >= 0) {
       const point = curve[index];
-      const cost = point.min_btc === 1 ? Math.round(point.cost_usd / 1000) * 1000 : point.cost_usd;
-      control.textContent = `${costLabel(cost)} (${point.min_btc} BTC)`;
+      const cost = scaleCost(point);
+      const formatted = costLabel(cost);
+      control.textContent = control.dataset.minBtc ? `${point.min_btc} BTC (${formatted})` : formatted;
     }
   }
   pin.onclick = () => select(selected, state.economicRiskPinnedCost == null);
@@ -1633,6 +1739,163 @@ const pulseWhole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0, si
 const pulsePp = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" });
 let pulseLoading = false;
 let pulseError = "";
+let heartbeatRequest = null;
+const liveRefreshMs = 60000;
+let liveRefreshTimer = null;
+let liveFreshnessTimer = null;
+let lastLiveRefresh = null;
+let lastLiveSuccess = null;
+let liveRefreshFailed = false;
+
+function renderLiveFreshness() {
+  const freshness = byId("live-freshness");
+  const seconds = lastLiveSuccess == null ? null : Math.max(0, Math.floor((Date.now() - lastLiveSuccess) / 1000));
+  const age = seconds == null ? "awaiting update" : "updated " + (seconds < 60 ? seconds + "s" : Math.floor(seconds / 60) + "m") + " ago";
+  freshness.textContent = "Auto-refresh 60s · " + age + (liveRefreshFailed ? " · retrying" : "");
+}
+
+function scheduleLiveRefresh() {
+  clearTimeout(liveRefreshTimer);
+  clearInterval(liveFreshnessTimer);
+  if (document.hidden) return;
+  renderLiveFreshness();
+  liveFreshnessTimer = setInterval(renderLiveFreshness, 10000);
+  const elapsed = lastLiveRefresh == null ? liveRefreshMs : Date.now() - lastLiveRefresh;
+  if (elapsed >= liveRefreshMs) refreshLiveActivity();
+  else liveRefreshTimer = setTimeout(refreshLiveActivity, liveRefreshMs - elapsed);
+}
+document.addEventListener("visibilitychange", scheduleLiveRefresh);
+
+function activityAge(value) {
+  const elapsed = Date.now() - timestamp(value);
+  if (!Number.isFinite(elapsed) || elapsed < 0) return dateLabel(value);
+  const minutes = Math.floor(elapsed / 60000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return minutes + "m ago";
+  if (minutes < 1440) return Math.floor(minutes / 60) + "h ago";
+  return Math.floor(minutes / 1440) + "d ago";
+}
+
+function liveActivations() {
+  const now = Date.now();
+  return (state.heartbeat.activated_moves ?? []).filter((move) => {
+    const time = timestamp(move.observed_at_utc);
+    return time >= now - 86400000 && time <= now && canShowRecord(move);
+  });
+}
+
+function liveBlockWindow() {
+  const archived = state.heartbeat.blocks ?? state.pulse?.hours?.blocks ?? [];
+  const live = state.liveBlocks && state.liveBlocks.at(-1).height >= (archived.at(-1)?.height ?? 0);
+  const counts = new Map();
+  for (const move of liveActivations()) {
+    if (move.chain === "BTC" && move.block_height != null) {
+      counts.set(move.block_height, (counts.get(move.block_height) ?? 0) + 1);
+    }
+  }
+  return {
+    source: live ? "Live via mempool.space"
+      : state.heartbeat.source === "live_sweep" ? "Archived hourly check" : "Archived Bitcoin audit",
+    blocks: (live ? state.liveBlocks : archived).map((block) => ({
+      ...block, activations: counts.get(block.height) ?? 0,
+      checked: state.heartbeat.source === "live_sweep" && block.height <= state.heartbeat.btc_tip_height
+    }))
+  };
+}
+
+function liveMoveRow(move, verified) {
+  const links = eventExplorerLinks({ ...move, heartbeat_move: true });
+  const row = el("li");
+  const time = move.block_time_utc ?? move.observed_at_utc;
+  const amount = move.chain === "ETH"
+    ? (number(move.delta_eth) === 0 ? "Balance unchanged"
+      : (number(move.delta_eth) < 0 ? "Balance rose " : "Balance fell ") + format(Math.abs(move.delta_eth), decimal) + " ETH")
+    : pulseWithUnit(move.amount_btc, decimal, "BTC");
+  if (verified && links.block) links.block.textContent = "Block " + links.block.textContent;
+  const added = [links.block, links.tx, links.address].filter(Boolean);
+  row.append(el("strong", "", move.label), el("span", "mono", "Tier " + move.tier));
+  if (amount !== missing) row.append(el("span", "mono", amount));
+  if (time) row.append(el("time", "live-detail", dateLabel(time)));
+  if (added.length) row.append(append(el("span", "explorer-links"), ...added));
+  if (!verified && move.note) row.append(el("span", "live-detail", move.note));
+  return row;
+}
+
+function renderLiveActivity() {
+  const heartbeat = state.heartbeat;
+  const moves = liveActivations();
+  const check = heartbeat.hourly?.at(-1);
+  byId("live-activity-strip").dataset.activated = String(moves.length > 0);
+  byId("live-activations-count").textContent = format(moves.length);
+  byId("live-activations-detail").textContent = check
+    ? format(check.watches_checked) + " BTC/ETH watches checked · " + activityAge(check.checked_at_utc)
+    : "Awaiting the first verified hourly check";
+  byId("live-activations-detail").title = check ? dateLabel(check.checked_at_utc) : "";
+  byId("live-watch-coverage").textContent = format(heartbeat.watches_total ?? 135) + " watches";
+  byId("live-coverage-detail").textContent = format(heartbeat.btc_watches ?? 127) + " BTC + "
+    + format(heartbeat.eth_watches ?? 8) + " ETH";
+  const windowData = liveBlockWindow();
+  const block = windowData.blocks.at(-1);
+  if (block) {
+    const latest = byId("live-latest-block");
+    const link = explorerLink("BTC", "block", block.hash ?? block.height, "#" + format(block.height));
+    if (link) {
+      latest.href = link.href;
+      latest.textContent = link.textContent;
+    }
+    latest.title = dateLabel(block.timestamp);
+    byId("live-block-detail").textContent = [
+      activityAge(block.timestamp), block.tx_count == null ? "" : format(block.tx_count) + " txs", windowData.source
+    ].filter(Boolean).join(" · ");
+  }
+  byId("live-moved-coins").hidden = !moves.length;
+  byId("live-activated-moves").replaceChildren(...moves.map((move) => liveMoveRow(move, false)));
+  const recent = (heartbeat.recent_verified_moves ?? []).filter(canShowRecord);
+  byId("live-verified-moves").replaceChildren(...(recent.length
+    ? recent.map((move) => liveMoveRow(move, true)) : [el("li", "", "No verified spends in this snapshot.")]));
+  if (moves.length && recent.length) byId("live-recent-spends").open = true;
+}
+
+function refreshLiveActivity() {
+  if (heartbeatRequest) return heartbeatRequest;
+  if (document.hidden) return;
+  lastLiveRefresh = Date.now();
+  byId("live-refresh").disabled = true;
+  byId("pulse-refresh").disabled = true;
+  const heartbeat = fetchLiveHeartbeat().then((payload) => {
+    if (!Array.isArray(payload.blocks) || !Array.isArray(payload.hourly)) throw new Error("Invalid heartbeat");
+    state.heartbeat = payload;
+    if (!validBtcPrice(state.liveBtcUsd)) renderEconomicRisk();
+    renderLiveActivity();
+    renderPulse();
+    renderEvents();
+    return true;
+  });
+  const blocks = fetchLiveBlocks().then((rows) => {
+    if (!rows) return false;
+    state.liveBlocks = rows;
+    renderLiveActivity();
+    renderPulse();
+    return true;
+  });
+  const price = fetchLiveBtcUsd().then((value) => {
+    state.liveBtcUsd = value;
+    renderEconomicRisk();
+    return value != null;
+  });
+  heartbeatRequest = Promise.allSettled([heartbeat, blocks, price]).then((results) => {
+    const successes = results.filter((result) => result.status === "fulfilled" && result.value).length;
+    if (successes > 0) lastLiveSuccess = Date.now();
+    liveRefreshFailed = successes < results.length;
+    renderLiveFreshness();
+  }).finally(() => {
+    heartbeatRequest = null;
+    byId("live-refresh").disabled = false;
+    byId("pulse-refresh").disabled = false;
+    scheduleLiveRefresh();
+  });
+  return heartbeatRequest;
+}
 
 function pulseRange(start, end) {
   if (!Number.isFinite(end)) return format(start, pulseYear);
@@ -1649,18 +1912,14 @@ function pulseWithUnit(value, formatter, unit) {
   return Number.isFinite(number(value)) ? format(value, formatter) + " " + unit : missing;
 }
 
-function pulseTrips(value) {
-  return pulseWithUnit(value, whole, number(value) === 1 ? "recorded Tier 6 break alert" : "recorded Tier 6 break alerts");
-}
-
-function pulseBlockDetail(block, canaryChecked) {
-  const height = "#" + format(block.height);
+function pulseBlockDetail(block) {
+  const height = "Block #" + format(block.height);
   const time = timestamp(block.timestamp);
   const utcTime = Number.isFinite(time) ? pulseTime.format(time) + " UTC" : block.time_utc ?? missing;
-  const details = [height, utcTime, format(block.tx_count) + " transactions", "Size " + pulseWithUnit(block.size_mb, hundredths, "MB"),
-    "Median fee " + pulseWithUnit(block.median_fee_sat_vb, hundredths, "sat/vB")];
-  details.push(canaryChecked ? pulseTrips(block.canary_breaks) : "Canary activity unchecked");
-  return details;
+  return [height, activityAge(block.timestamp) + " · " + utcTime,
+    "Transactions " + format(block.tx_count), "Size " + pulseWithUnit(block.size_mb, hundredths, "MB"),
+    "Median fee " + pulseWithUnit(block.median_fee_sat_vb, hundredths, "sat/vB"),
+    "Watch activations " + format(block.activations) + (block.checked ? "" : " reported · Hourly check pending")];
 }
 
 function pulseWeeklySummary(windowData, weeks, selected) {
@@ -1677,37 +1936,44 @@ function pulseWeeklySummary(windowData, weeks, selected) {
   ];
 }
 
-function pulseBlockSummary(windowData, blocks, totalBreaks) {
-  const live = windowData.source === "mempool.space";
-  const verified = windowData.source === "audit_snapshot";
-  const sourceLabel = live ? "Live via mempool.space" : verified ? "Blocks from the Dec 4 audit" : "Source unavailable";
+function pulseBlockSummary(windowData, blocks) {
+  const count = blocks.every((block) => block.tx_count != null)
+    ? blocks.reduce((total, block) => total + block.tx_count, 0) : null;
   return [
-    pulseStat("Source", badge(sourceLabel, live ? "clear" : "")),
-    pulseStat("Latest block shown", "#" + format(windowData.tip_height ?? blocks.at(-1).height)),
-    pulseStat("Transactions in these blocks", format(windowData.total_txs)),
-    pulseStat("Canary activity", live && !staticMode ? pulseTrips(totalBreaks) : "Unchecked for these blocks")
+    pulseStat("Source", badge(windowData.source, windowData.source.startsWith("Live") ? "clear" : "")),
+    pulseStat("Latest block shown", "#" + format(blocks.at(-1).height)),
+    pulseStat("Transactions in these blocks", format(count)),
+    pulseStat("Watched activations", format(blocks.reduce((total, block) => total + block.activations, 0)))
+  ];
+}
+
+function pulseHourlySummary(entry) {
+  return [
+    pulseStat("Hour UTC", dateLabel(entry.hour_utc)),
+    pulseStat("Watches checked", format(entry.watches_checked)),
+    pulseStat("New activations", format(entry.new_activations)),
+    pulseStat("BTC tip", "#" + format(entry.btc_tip))
   ];
 }
 
 function renderPulseStatus() {
   const status = byId("pulse-status");
-  byId("pulse-refresh").setAttribute("aria-disabled", String(pulseLoading));
-  status.textContent = pulseLoading ? (state.pulse ? "Refreshing block activity…" : "Loading recent activity…")
-    : pulseError || (!byId("pulse-chart").firstChild ? "No activity available for this window." : "");
+  const hourly = state.pulseMode === "hourly";
+  const weekly = state.pulseMode.startsWith("days_");
+  status.textContent = byId("pulse-chart").firstChild ? ""
+    : hourly ? "No verified hourly checks in the last 24 hours."
+    : weekly && pulseLoading ? "Loading weekly exposure…"
+    : weekly && pulseError ? pulseError : "No activity available for this window.";
   status.hidden = !status.textContent;
 }
 
-async function loadPulse(live = false) {
-  if (live) await pulseSnapshotRequest;
-  if (pulseLoading) return;
+async function loadPulse() {
   pulseLoading = true;
-  pulseError = "";
-  renderPulseStatus();
   try {
-    state.pulse = await api("/api/recent-pulse?live=" + (live ? "1" : "0"));
+    state.pulse = await api("/api/recent-pulse?live=0");
     renderPulse();
   } catch {
-    pulseError = state.pulse ? "Refresh unavailable. Showing previously loaded activity." : "Recent activity unavailable.";
+    pulseError = "Weekly exposure unavailable.";
   } finally {
     pulseLoading = false;
     renderPulseStatus();
@@ -1717,21 +1983,29 @@ async function loadPulse(live = false) {
 function renderPulse() {
   const mode = state.pulseMode;
   const hours = mode === "hours";
+  const hourly = mode === "hourly";
+  const weekly = !hours && !hourly;
   const container = byId("pulse-chart");
   const summary = byId("pulse-summary");
   const detail = byId("pulse-detail");
   const legend = byId("pulse-legend");
   if (!container.clientWidth) return;
-  byId("pulse-refresh").hidden = !hours;
-  const windowData = state.pulse?.[mode] ?? {};
-  const rows = hours ? windowData.blocks : windowData.points;
+  byId("pulse-refresh").hidden = weekly;
+  const windowData = hours ? liveBlockWindow() : state.pulse?.[mode] ?? {};
+  const rows = hours ? windowData.blocks : hourly ? state.heartbeat.hourly : windowData.points;
   const records = Array.isArray(rows) ? rows : [];
+  const currentHour = Math.floor(Date.now() / 3600000) * 3600000;
+  const firstHour = currentHour - 23 * 3600000;
   const items = hours
     ? records.filter((entry) => Number.isFinite(number(entry?.height))).sort((a, b) => a.height - b.height).slice(-15)
+    : hourly ? records.filter((entry) => timestamp(entry.hour_utc) >= firstHour && timestamp(entry.hour_utc) <= currentHour)
+      .sort((a, b) => timestamp(a.hour_utc) - timestamp(b.hour_utc)).slice(-24)
     : records.filter((entry) => Number.isFinite(number(entry?.delta_exposed_btc)))
       .map((entry) => ({ ...entry, start: timestamp(entry.from_date), end: timestamp(entry.to_date) }))
       .filter((entry) => Number.isFinite(entry.end)).sort((a, b) => a.end - b.end);
-  legend.hidden = hours || !items.length;
+  legend.hidden = hours || (weekly && !items.length);
+  legend.textContent = hourly ? "Hourly checks accumulate automatically via GitHub Actions"
+    : "Weekly change in exposed BTC";
   detail.hidden = !hours || !items.length;
   if (!items.length) {
     summary.replaceChildren();
@@ -1743,21 +2017,23 @@ function renderPulse() {
 
   const focusedIndex = container.contains(document.activeElement)
     ? Number(document.activeElement.getAttribute("data-pulse-index")) : -1;
-  const minWidth = items.length * (hours ? 18 : 53) + (hours ? 28 : 54);
+  const slotCount = hourly ? 24 : items.length;
+  const minWidth = slotCount * (weekly ? 53 : 18) + (weekly ? 54 : 28);
   const width = Math.max(container.clientWidth, minWidth);
-  const left = hours ? 14 : 42;
-  const right = width - (hours ? 14 : 12);
+  const left = weekly ? 42 : 14;
+  const right = width - (weekly ? 12 : 14);
   const top = 22;
   const bottom = 137;
-  const slot = (right - left) / items.length;
-  const values = items.map((entry) => hours ? number(entry.tx_count) : number(entry.delta_exposed_btc));
+  const slot = (right - left) / slotCount;
+  const values = items.map((entry) => number(hours ? entry.tx_count
+    : hourly ? entry.watches_checked : entry.delta_exposed_btc));
   const max = Math.max(0, ...values.filter(Number.isFinite)) || 1;
-  const min = hours ? 0 : Math.min(0, ...values);
+  const min = weekly ? Math.min(0, ...values) : 0;
   const y = (value) => bottom - (bottom - top) * (value - min) / (max - min);
   const baseline = y(0);
-  const totalBreaks = windowData.canary_breaks;
   const chart = svg("svg", { viewBox: "0 0 " + width + " 176", role: "group",
     "aria-label": hours ? "Recent Bitcoin blocks, oldest first. Bar height represents transaction count when available."
+      : hourly ? "Hourly public watch checks, oldest first. Red bars mark hours with activations."
       : "Weekly net change in exposed Bitcoin. Focus a bar to inspect its week." });
   chart.style.minWidth = minWidth + "px";
   for (let step = 0; step <= 4; step++) {
@@ -1765,62 +2041,91 @@ function renderPulse() {
     chart.append(svg("line", { class: "pulse-grid", x1: left, x2: right, y1: gridY, y2: gridY }));
   }
   const zeroLine = svg("line", { class: "pulse-zero", x1: left, x2: right, y1: baseline, y2: baseline });
-  if (!hours) chart.append(svg("text", { class: "pulse-axis", x: left - 6, y: baseline + 3, "text-anchor": "end" }, "0 BTC"));
+  if (weekly) chart.append(svg("text", { class: "pulse-axis", x: left - 6, y: baseline + 3, "text-anchor": "end" }, "0 BTC"));
 
   let hover = -1;
   let focus = -1;
-  let active = -1;
+  let active = null;
   const targets = [];
   function showSelection() {
     if (container.firstChild !== chart) return;
-    const next = hover >= 0 ? hover : focus;
+    const selectedBlock = hours ? items.findIndex((entry) => entry.height === state.pulseBlockHeight) : -1;
+    const next = hover >= 0 ? hover : focus >= 0 ? focus : selectedBlock;
+    if (next === active) return;
     targets[active]?.classList.remove("is-active");
     targets[next]?.classList.add("is-active");
     active = next;
     if (hours) {
-      detail.replaceChildren(...pulseBlockDetail(items[active] ?? items.at(-1), !staticMode && windowData.live)
-        .map((part) => el("span", "", part)));
+      const block = items[active] ?? items.at(-1);
+      const [title, ...fields] = pulseBlockDetail(block);
+      const link = explorerLink("BTC", "block", block.hash ?? block.height, title);
+      detail.replaceChildren(append(el("span"), link ?? title), ...fields.map((part) => el("span", "", part)));
+    } else if (hourly) {
+      summary.replaceChildren(...pulseHourlySummary(items[active] ?? items.at(-1)));
     } else {
       summary.replaceChildren(...pulseWeeklySummary(windowData, items, items[active]));
     }
   }
 
-  const tickEvery = hours ? Math.ceil(55 / slot) : 1;
+  const tickEvery = weekly ? 1 : Math.ceil(55 / slot);
+  if (hourly) {
+    for (let index = 23; index >= 0; index -= tickEvery) {
+      const hour = new Date(firstHour + index * 3600000).toISOString().slice(11, 16);
+      const center = left + slot * (index + .5);
+      chart.append(svg("text", { class: "pulse-axis", x: Math.min(width - 25, Math.max(25, center)),
+        y: 169, "text-anchor": "middle" }, hour));
+    }
+  }
   items.forEach((entry, index) => {
     const value = values[index];
-    const label = hours ? "#" + format(entry.height) : pulseDay.format(entry.end);
+    const label = hours ? "#" + format(entry.height)
+      : hourly ? new Date(entry.hour_utc).toISOString().slice(11, 16) : pulseDay.format(entry.end);
     const position = Number.isFinite(value) ? y(value) : baseline - 42;
     const isBelow = value < 0;
     const height = Math.max(1, Math.abs(baseline - position));
-    const center = left + slot * (index + .5);
-    const barWidth = Math.min(hours ? 35 : 64, slot * (hours ? .65 : .58));
-    const fill = hours ? (number(entry.canary_breaks) > 0 ? "var(--red-bar)" : "var(--strong)")
+    const slotIndex = hourly ? (timestamp(entry.hour_utc) - firstHour) / 3600000 : index;
+    const center = left + slot * (slotIndex + .5);
+    const barWidth = Math.min(weekly ? 64 : 35, slot * (weekly ? .58 : .65));
+    const fill = hours ? (entry.activations > 0 ? "var(--red-bar)" : "var(--strong)")
+      : hourly ? (entry.new_activations > 0 ? "var(--red-bar)" : "var(--green)")
       : isBelow ? "var(--green)" : value > 30000 ? "var(--red-bar)" : value > 0 ? "var(--amber-bar)" : "var(--strong)";
-    const description = hours ? pulseBlockDetail(entry, !staticMode && windowData.live).join(" · ")
+    const description = hours ? pulseBlockDetail(entry).join(" · ")
+      : hourly ? [dateLabel(entry.hour_utc), format(value) + " watches checked",
+        format(entry.new_activations) + " new activations", "BTC tip #" + format(entry.btc_tip)].join(" · ")
       : [pulseRange(entry.start, entry.end), pulseWithUnit(value, pulseWhole, "BTC"),
         "Change in share with no recorded exposure " + pulseWithUnit(entry.delta_secure_pp, pulsePp, "percentage points")].join(" · ");
     const target = svg("g", { class: "pulse-target", role: "img", tabindex: 0, "data-pulse-index": index, "aria-label": description });
     const barTop = isBelow ? baseline : Math.min(position, baseline - 1);
-    target.append(svg("rect", { class: "pulse-slot", x: left + slot * index + 1, y: 2, width: slot - 2, height: 172 }),
+    target.append(svg("rect", { class: "pulse-slot", x: left + slot * slotIndex + 1, y: 2, width: slot - 2, height: 172 }),
       svg("rect", { class: "pulse-bar", x: center - barWidth / 2, y: barTop, width: barWidth, height, rx: 1, fill }));
-    if (!hours) target.append(svg("text", { class: "pulse-value", x: center, y: position + (isBelow ? 13 : -6), "text-anchor": "middle" },
+    if (weekly) target.append(svg("text", { class: "pulse-value", x: center, y: position + (isBelow ? 13 : -6), "text-anchor": "middle" },
       compactDelta.format(value).replace(/K$/, "k")));
-    if ((items.length - 1 - index) % tickEvery === 0) {
+    if (!hourly && (items.length - 1 - index) % tickEvery === 0) {
       target.append(svg("text", { class: "pulse-axis", x: Math.min(width - 25, Math.max(25, center)), y: 169, "text-anchor": "middle" }, label));
     }
-    target.addEventListener("pointerenter", () => { hover = index; showSelection(); });
+    target.addEventListener("pointerenter", () => {
+      if (hours) state.pulseBlockHeight = entry.height;
+      hover = index;
+      showSelection();
+    });
     target.addEventListener("pointerleave", () => { hover = -1; showSelection(); });
-    target.addEventListener("focus", () => { hover = -1; focus = index; showSelection(); });
+    target.addEventListener("focus", () => {
+      if (hours) state.pulseBlockHeight = entry.height;
+      hover = -1;
+      focus = index;
+      showSelection();
+    });
     target.addEventListener("blur", () => { focus = -1; showSelection(); });
+    target.addEventListener("click", () => target.focus({ preventScroll: true }));
     targets.push(target);
     chart.append(target);
   });
-  if (!hours) {
+  if (weekly) {
     zeroLine.setAttribute("pointer-events", "none");
     chart.append(zeroLine);
   }
   container.replaceChildren(chart);
-  if (hours) summary.replaceChildren(...pulseBlockSummary(windowData, items, totalBreaks));
+  if (hours) summary.replaceChildren(...pulseBlockSummary(windowData, items));
   showSelection();
   targets[focusedIndex]?.focus({ preventScroll: true });
   renderPulseStatus();
@@ -2672,22 +2977,25 @@ bindModes(byId("economic-risk-modes"), (mode) => {
   renderEconomicRisk();
 });
 
+byId("economic-risk-price-modes").addEventListener("click", (event) => {
+  const control = event.target.closest("button[data-mode]");
+  if (!control || control.disabled) return;
+  state.economicRiskPriceMode = control.dataset.mode;
+  renderEconomicRisk();
+});
+
 bindModes(byId("history-modes"), (mode) => {
   state.historyMode = mode;
   renderHistory();
 });
 
-let requestedLivePulse = false;
 bindModes(byId("pulse-modes"), (mode) => {
   state.pulseMode = mode;
   byId("pulse-chart").scrollLeft = 0;
   renderPulse();
-  if (mode === "hours" && !requestedLivePulse) {
-    requestedLivePulse = true;
-    loadPulse(true);
-  }
 });
-byId("pulse-refresh").addEventListener("click", () => loadPulse(true));
+byId("pulse-refresh").addEventListener("click", refreshLiveActivity);
+byId("live-refresh").addEventListener("click", refreshLiveActivity);
 
 const viewTabs = Array.from(byId("view-tabs").querySelectorAll('[role="tab"]'));
 
@@ -2937,6 +3245,8 @@ function refreshEvents() {
 }
 
 routeHash();
+renderLiveActivity();
+scheduleLiveRefresh();
 connectStream();
 refreshEvents();
 loadStatus();
@@ -2964,7 +3274,7 @@ loadControl().catch(() => {
   byId("control-chart").replaceChildren(el("p", "empty", "Control index unavailable"));
 });
 loadPuzzles().catch(() => byId("puzzle-rows").replaceChildren(emptyRow(5, "Bitcoin puzzles could not be loaded")));
-const pulseSnapshotRequest = loadPulse();
+loadPulse();
 loadExposure().catch(() => {
   showSupplyUnavailable();
   byId("peak-summary").textContent = "Supply history unavailable.";

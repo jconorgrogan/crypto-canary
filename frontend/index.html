@@ -7,6 +7,7 @@
   <title>Crypto Canary | Bitcoin &amp; Ethereum Key-Compromise Monitor</title>
   <link rel="stylesheet" referrerpolicy="no-referrer" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap">
   <meta name="description" content="Explore public-key exposure and review activity at watched Bitcoin and Ethereum addresses.">
+  <link rel="alternate" type="application/atom+xml" title="Crypto Canary Activations" href="/feed.xml">
   <link rel="canonical" href="https://crypto-canary.onrender.com/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Crypto Canary | Bitcoin &amp; Ethereum Key-Compromise Monitor">
@@ -21,6 +22,7 @@
   <meta name="twitter:image:alt" content="Bitcoin public-key exposure snapshots from 2010 to 2026 and changes since July 2023">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/styles.css">
+  <script type="application/json" id="live-heartbeat-seed">{}</script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -74,6 +76,42 @@
         <p id="confidence-summary" class="confidence-summary">Checking recorded events…</p>
       </section>
 
+      <section id="live-activity-strip" class="panel live-activity" aria-label="Live canary activation monitor">
+        <div class="live-summary">
+          <div>
+            <span class="live-label">New activations (24h)</span>
+            <strong id="live-activations-count" aria-live="polite">0</strong>
+            <span id="live-activations-detail" class="live-detail">Awaiting the first verified hourly check</span>
+          </div>
+          <div>
+            <span class="live-label">Latest Bitcoin block</span>
+            <a id="live-latest-block" href="https://mempool.space/block/978792" target="_blank" rel="noopener noreferrer">#978,792 ↗</a>
+            <span id="live-block-detail" class="live-detail">Dec 4, 2026 · archived audit</span>
+          </div>
+          <div class="live-coverage">
+            <div>
+              <span class="live-label">Hourly watch status</span>
+              <strong id="live-watch-coverage">135 watches</strong>
+              <span id="live-coverage-detail" class="live-detail">127 BTC + 8 ETH</span>
+            </div>
+            <div class="live-refresh-controls">
+              <button id="live-refresh" type="button" class="button">Refresh</button>
+              <span id="live-freshness" class="live-detail">Auto-refresh 60s · awaiting update</span>
+            </div>
+          </div>
+        </div>
+        <div id="live-moved-coins" class="live-moved-coins" hidden>
+          <h2>Newly moved watches</h2>
+          <ul id="live-activated-moves" class="live-move-list"></ul>
+        </div>
+        <details id="live-recent-spends" class="live-recent-spends">
+          <summary>Recent verified spends from watched addresses (with tx links)</summary>
+          <ul id="live-verified-moves" class="live-move-list">
+            <li>No verified spends in this snapshot.</li>
+          </ul>
+        </details>
+      </section>
+
       <dl class="metrics panel" aria-label="Monitor metrics">
         <div><dt>BTC with no recorded key exposure</dt><dd id="metric-btc-security" class="metric-value">–</dd><dd id="metric-btc-exposed" class="metric-detail">Loading supply snapshot…</dd></div>
         <div><dt>BTC with a public key visible on-chain</dt><dd id="metric-exposed-total" class="metric-value">–</dd><dd id="metric-exposed-split" class="metric-detail">Loading supply snapshot…</dd></div>
@@ -117,21 +155,22 @@
           <div class="panel-head">
             <h2 id="pulse-title">Recent Activity</h2>
             <div id="pulse-modes" class="segments" role="group" aria-label="Tracker time range">
-              <button type="button" data-mode="days_30" aria-pressed="true">30d</button>
-              <button type="button" data-mode="days_90" aria-pressed="false">90d</button>
-              <button type="button" data-mode="hours" aria-pressed="false">15 Blocks</button>
+              <button type="button" data-mode="hours" aria-pressed="true">Block-by-Block</button>
+              <button type="button" data-mode="hourly" aria-pressed="false">24h Hourly</button>
+              <button type="button" data-mode="days_30" aria-pressed="false">30d Weekly</button>
+              <button type="button" data-mode="days_90" aria-pressed="false">90d Weekly</button>
             </div>
           </div>
           <div id="pulse-readout" class="pulse-readout">
             <dl id="pulse-summary" class="pulse-summary"></dl>
             <button id="pulse-refresh" type="button" class="button" hidden>Refresh</button>
             <p id="pulse-detail" class="pulse-detail mono" role="status" hidden></p>
-            <p id="pulse-status" class="pulse-status" role="status">Loading recent activity…</p>
+            <p id="pulse-status" class="pulse-status" role="status" hidden></p>
           </div>
           <div class="pulse-chart-wrap">
             <div id="pulse-chart" class="chart"></div>
           </div>
-          <p id="pulse-legend" class="pulse-legend" hidden>Weekly change in exposed BTC</p>
+          <p id="pulse-legend" class="pulse-legend" hidden></p>
         </section>
 
         <section id="overview-control-dial-panel" class="panel dial-panel" aria-labelledby="dial-title">
@@ -168,11 +207,20 @@
         <div class="panel-head">
           <div>
             <h2 id="economic-risk-title"><a class="panel-permalink" href="#economic-risk-panel">Exposed Bitcoin above each assumed cost per key</a></h2>
-            <p class="subtitle">At the snapshot price of <span id="economic-risk-price">$49,342</span> per BTC, the chart adds balances worth at least the selected cost. Some spending rules require several signatures.</p>
+            <p class="subtitle">At the <span id="economic-risk-price-label">snapshot price</span> of <span id="economic-risk-price">$49,342.39</span> per BTC, the chart adds balances worth at least the selected cost. Some spending rules require several signatures.</p>
           </div>
           <div id="economic-risk-modes" class="segments" role="group" aria-label="Economic risk coverage">
             <button type="button" data-mode="all" aria-pressed="true" aria-controls="economic-risk-chart economic-risk-table">All Exposed (upper bound: 1 key/addr)</button>
             <button type="button" data-mode="single_key" aria-pressed="false" aria-controls="economic-risk-chart economic-risk-table">Single-Key Only</button>
+          </div>
+        </div>
+        <div class="economic-risk-price-bar">
+          <span class="muted">BTC/USD scenario</span>
+          <div id="economic-risk-price-modes" class="segments" role="group" aria-label="Bitcoin price scenario">
+            <button type="button" data-mode="live" aria-pressed="false" disabled>Live</button>
+            <button type="button" data-mode="snapshot" aria-pressed="true">Snapshot ($49.3k)</button>
+            <button type="button" data-mode="100000" aria-pressed="false">$100k</button>
+            <button type="button" data-mode="250000" aria-pressed="false">$250k</button>
           </div>
         </div>
         <p id="economic-risk-status" class="empty" role="status">Loading economic risk estimates…</p>
@@ -181,10 +229,10 @@
             <button type="button" data-cost-usd="1000000000" aria-pressed="false">$1B</button>
             <button type="button" data-cost-usd="100000000" aria-pressed="false">$100M</button>
             <button type="button" data-cost-usd="10000000" aria-pressed="false">$10M</button>
-            <button type="button" data-min-btc="50" aria-pressed="false">$2.47M (50 BTC)</button>
+            <button type="button" data-min-btc="50" aria-pressed="false">50 BTC ($2.47M)</button>
             <button type="button" data-cost-usd="1000000" aria-pressed="false">$1M</button>
             <button type="button" data-cost-usd="100000" aria-pressed="false">$100k</button>
-            <button type="button" data-min-btc="1" aria-pressed="false">$49k (1 BTC)</button>
+            <button type="button" data-min-btc="1" aria-pressed="false">1 BTC ($49k)</button>
           </div>
           <dl id="economic-risk-readout" class="history-readout" aria-label="Selected cost per key">
             <div><dt>Assumed cost per key</dt><dd class="mono"><span id="economic-risk-cost"></span><button id="economic-risk-pin" class="checkpoint-pin" type="button" aria-pressed="false">Pin</button></dd></div>
@@ -194,7 +242,7 @@
           </dl>
           <div id="economic-risk-chart" class="chart economic-risk-chart"></div>
           <div class="chart-caption economic-risk-caption">
-            <p id="economic-risk-caption">BTC above the assumed cost cutoff and its value at the snapshot price (log scale)</p>
+            <p id="economic-risk-caption">BTC above the assumed cost cutoff and its value at the selected BTC price (log scale)</p>
             <ul class="economic-risk-legend" aria-label="Chart legend">
               <li class="risk-all">All Exposed (upper bound: 1 key/addr)</li><li class="risk-single-key">Single-key only</li>
             </ul>
@@ -376,6 +424,8 @@
       </div>
     </div>
     <span>Open source (MIT)</span> ·
+    <a class="source-link" href="/feed.xml">Atom RSS feed</a> ·
+    <a class="source-link" href="/api/live-heartbeat">Live JSON</a> ·
     <a class="source-link" href="https://github.com/jconorgrogan/crypto-canary" rel="noreferrer">GitHub repository</a> ·
     <a class="source-link" href="https://github.com/jconorgrogan/crypto-canary/blob/HEAD/CONTRIBUTING.md" rel="noreferrer">How to submit a watched address</a> ·
     <a class="source-link" href="https://github.com/jconorgrogan/crypto-canary/issues/new" rel="noreferrer">Report an issue</a>

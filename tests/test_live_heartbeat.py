@@ -1,0 +1,389 @@
+"""Offline coverage for the public heartbeat and its API."""
+
+import json
+import re
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from collections import Counter
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from fastapi.testclient import TestClient
+
+from backend.app import create_app
+from backend.config import BUNDLE_DATA
+from backend.live_heartbeat import LiveHeartbeat, build_fallback_heartbeat, read_heartbeat
+from backend.wallet_checker import validate_address
+from public_fixtures import public_settings
+from scripts.live_canary_sweep import (
+    BALANCE_URL, BLOCKSTREAM, BLOCKS_URL, ETH_RPC, MEMPOOL, PRICES_URL, PublicChainClient, build_atom_feed, encode, iso,
+    activated, load_public_watches, rolling_hourly,
+    rolling_moves, run_sweep,
+)
+
+
+START = datetime(2026, 12, 4, 21, 17, tzinfo=UTC)
+TIP = 978792
+ETH_TIP = 26559599
+HISTORICAL_TXID = "a" * 64
+LIVE_TXID = "b" * 64
+
+
+def digest(height):
+    return f"{height:064x}"
+
+
+def response_context(payload, status=200, headers=None):
+    response = MagicMock(status=status, headers=headers or {})
+    response.json = AsyncMock(return_value=payload)
+    context = MagicMock()
+    context.__aenter__.return_value = response
+    return context
+
+
+class MockChains:
+    def __init__(self, watches):
+        self.watches = watches
+        self.btc = {w["address"]: (0, 100_000_000) for w in watches if w["chain"] == "BTC"}
+        self.eth = {w["address"]: (0, 10**18) for w in watches if w["chain"] == "ETH"}
+        self.transactions = {}
+        self.tip = TIP
+        self.rpc_calls = []
+        self.price = 43800.25
+
+    def tx(self, address, txid, height, *, confirmed=True):
+        self.transactions[address] = [dict(
+            txid=txid, status=dict(confirmed=confirmed, block_height=height,
+                                  block_hash=digest(height), block_time=int(START.timestamp())),
+            vin=[dict(prevout=dict(scriptpubkey_address=address, value=50_000_000)),
+                 dict(prevout=dict(scriptpubkey_address="unrelated", value=40_000_000))],
+        )]
+
+    def request(self, method, url, **kwargs):
+        if kwargs["allow_redirects"]:
+            raise AssertionError("Unexpected redirect")
+        if url == PRICES_URL:
+            return response_context({"data": {"amount": str(self.price)}})
+        if url == BLOCKS_URL or url.startswith(BLOCKS_URL + "/"):
+            start = self.tip if url == BLOCKS_URL else int(url.rsplit("/", 1)[1])
+            return response_context([
+                dict(height=height, id=digest(height), timestamp=int(START.timestamp()) - (self.tip - height) * 600,
+                     tx_count=3000, size=1_600_000, extras=dict(medianFee=6.5))
+                for height in range(start, start - 10, -1)
+            ])
+        if url == ETH_RPC:
+            self.rpc_calls.append(kwargs["json"])
+            rows = []
+            for call in kwargs["json"]:
+                if call["method"] == "eth_blockNumber":
+                    value = ETH_TIP
+                else:
+                    address, tag = call["params"]
+                    assert tag == "latest" and address in self.eth
+                    nonce, balance = self.eth[address]
+                    value = nonce if call["method"] == "eth_getTransactionCount" else balance
+                rows.append(dict(jsonrpc="2.0", id=call["id"], result=hex(value)))
+            return response_context(list(reversed(rows)))
+        if url == BALANCE_URL:
+            addresses = kwargs["params"]["active"].split("|")
+            assert len(addresses) <= 45
+            return response_context({
+                address: dict(final_balance=self.btc[address][1],
+                              total_received=self.btc[address][1] + self.btc[address][0] * 50_000_000,
+                              n_tx=3 + self.btc[address][0])
+                for address in addresses
+            })
+        if url.startswith(BLOCKSTREAM + "/address/"):
+            address = url.split("/")[5]
+            if address not in self.btc:
+                raise AssertionError("Address outside the public watch set")
+            if url.endswith("/txs"):
+                return response_context(self.transactions.get(address, []))
+        raise AssertionError("Unexpected chain request")
+
+
+class SweepTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.watches = load_public_watches(BUNDLE_DATA)
+        self.bundle = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (self.bundle / "registry").symlink_to(BUNDLE_DATA / "registry", target_is_directory=True)
+        for name in ("Lost Eth.csv", "lost_eth_live_audit_2026-12-04.json"):
+            (self.bundle / name).symlink_to(BUNDLE_DATA / name)
+        self.heartbeat = self.bundle / "live-heartbeat.json"
+        self.chains = MockChains(self.watches)
+        session = MagicMock()
+        session.request.side_effect = self.chains.request
+        self.mock_session = self.enterContext(patch("scripts.live_canary_sweep.aiohttp.ClientSession"))
+        self.mock_session.return_value.__aenter__.return_value = session
+        self.session = session
+
+    async def sweep(self, now, initialize=False):
+        with patch("scripts.live_canary_sweep.asyncio.sleep", new_callable=AsyncMock):
+            return await run_sweep(self.bundle, self.heartbeat, init_baseline=initialize, now=now)
+
+    def test_public_watches(self):
+        self.assertEqual(len(self.watches), 135)
+        self.assertEqual(len({watch["address"] for watch in self.watches}), 135)
+        self.assertEqual(Counter(watch["chain"] for watch in self.watches), {"BTC": 127, "ETH": 8})
+        tiers = Counter(watch["tier"] for watch in self.watches)
+        self.assertEqual((tiers["6A"], tiers["6B"], tiers["ETH-1"], tiers["ETH-2"]), (4, 77, 2, 6))
+        self.assertNotIn("4B", tiers)
+        for watch in self.watches:
+            self.assertEqual(validate_address(watch["address"])[1], watch["chain"])
+        read_bytes = Path.read_bytes
+        with patch.object(Path, "read_bytes", autospec=True, side_effect=read_bytes) as reads:
+            self.assertEqual(load_public_watches(self.bundle), self.watches)
+            self.assertEqual(
+                {call.args[0].name for call in reads.call_args_list},
+                {"tier0_physics_burns.json", "tier1_confirmed_lost.json", "tier2_satoshi_canonical.json",
+                 "tier6_math_canaries.json", "lost_eth_live_audit_2026-12-04.json"},
+            )
+        # A synthetic private address and tier are rejected by the publication gate.
+        bad = build_fallback_heartbeat()
+        bad["activated_moves"] = [dict(address="1BoatSLRHtKNngkdXEeobR76b53LETtpyT", tier="4B")]
+        bad["new_activations_24h"] = 1
+        with self.assertRaises(ValueError):
+            read_heartbeat(encode(bad), self.watches)
+
+    async def test_baseline_and_btc_eth_activations_reconcile_without_duplicates(self):
+        vault = next(w for w in self.watches if w["tier"] == "6A")["address"]
+        btc = next(w for w in self.watches if w["tier"] == "6B")["address"]
+        eth = next(w for w in self.watches if w["tier"] == "ETH-1")["address"]
+        self.chains.btc[vault] = (3, 100_000_000)
+        self.chains.tx(vault, HISTORICAL_TXID, TIP - 5)
+        initial = await self.sweep(START, initialize=True)
+        baseline = json.loads((self.bundle / "live_watch_baseline.json").read_bytes())
+        self.assertEqual(len(baseline["watches"]), 135)
+        self.assertEqual(baseline["watches"][vault]["total_sent_sats"], 150_000_000)
+        self.assertEqual(initial["new_activations_24h"], 0)
+        self.assertEqual(len(initial["hourly"]), 1)
+        self.assertEqual(len(initial["blocks"]), 15)
+        self.assertEqual(initial["blocks"][-1]["block_url"], MEMPOOL + "/block/" + digest(TIP))
+        historical = initial["recent_verified_moves"][0]
+        self.assertEqual(historical["tx_url"], MEMPOOL + "/tx/" + HISTORICAL_TXID)
+        self.assertEqual(historical["amount_btc"], 0.5)
+        self.assertEqual(len(self.chains.rpc_calls[0]), 17)
+        self.assertEqual(self.session.request.call_count, 8)
+        self.assertEqual(initial["btc_usd_live"], 43800.25)
+        self.assertEqual(initial["btc_usd_source"], "coinbase")
+        self.chains.price = 45001
+
+        self.chains.btc[btc] = (1, 50_000_000)
+        self.chains.eth[eth] = (1, 500_000_000_000_000_000)
+        self.chains.tip += 2
+        self.chains.tx(btc, LIVE_TXID, self.chains.tip)
+        second = await self.sweep(START + timedelta(hours=1))
+        self.assertEqual(second["new_activations_24h"], 2)
+        self.assertEqual(second["btc_usd_live"], 45001.0)
+        self.assertIsInstance(second["btc_usd_live"], float)
+        self.assertEqual(second["hourly"][-1]["new_activations"], 2)
+        self.assertEqual(second["blocks"][-1]["activations"], 1)
+        btc_move, eth_move = (next(m for m in second["activated_moves"] if m["chain"] == chain)
+                              for chain in ("BTC", "ETH"))
+        self.assertEqual((btc_move["txid"], btc_move["tx_url"]), (LIVE_TXID, MEMPOOL + "/tx/" + LIVE_TXID))
+        self.assertEqual(btc_move["block_url"], MEMPOOL + "/block/" + digest(self.chains.tip))
+        self.assertEqual(btc_move["amount_btc"], 0.5)
+        self.assertEqual(eth_move["address_url"], "https://etherscan.io/address/" + eth)
+        self.assertEqual(eth_move["block_url"], f"https://etherscan.io/block/{ETH_TIP}")
+        self.assertEqual((eth_move["nonce"], eth_move["delta_eth"]), (1, 0.5))
+
+        feed = (self.bundle / "feed.xml").read_bytes()
+        self.assertEqual(feed, build_atom_feed(second))
+        self.assertFalse(re.search(rb"\b4B\b", feed))
+        self.assertNotIn(chr(0x2014).encode(), feed)
+        ns = {"a": "http://www.w3.org/2005/Atom"}
+        root = ET.fromstring(feed)
+        entries = root.findall("a:entry", ns)
+        self.assertEqual(len(entries), 4)
+        self.assertTrue(all(item.findtext("a:title", namespaces=ns).startswith("[ACTIVATED]")
+                            for item in entries[:2]))
+        links = [item.find("a:link", ns).get("href") for item in entries]
+        self.assertIn(btc_move["tx_url"], links[:2])
+        self.assertIn(eth_move["address_url"], links[:2])
+        self.assertEqual(entries[2].findtext("a:title", namespaces=ns),
+                         f"Canary sweep: 2 new activations across 135 watches (BTC #{self.chains.tip})")
+        self.assertIn("#live-activity-strip", links[2])
+        self.assertEqual(links[3], historical["tx_url"])
+        self.assertEqual(root.find("a:link[@rel='self']", ns).get("href"),
+                         "https://jconorgrogan.github.io/crypto-canary/feed.xml")
+
+        self.session.request.reset_mock()
+        same_hour = await self.sweep(START + timedelta(hours=1, minutes=10))
+        self.assertEqual(self.session.request.call_count, 7)
+        self.assertEqual(sum(call.args[1] == BALANCE_URL for call in self.session.request.call_args_list), 3)
+        self.assertEqual(len(same_hour["hourly"]), 2)
+        self.assertEqual(same_hour["hourly"][-1]["new_activations"], 2)
+        self.assertEqual(same_hour["activated_moves"], second["activated_moves"])
+        self.assertEqual(same_hour["recent_verified_moves"], initial["recent_verified_moves"])
+        self.assertEqual(len(self.chains.rpc_calls), 3)
+        self.assertEqual(read_heartbeat(self.heartbeat.read_bytes(), self.watches), same_hour)
+
+        expired = await self.sweep(START + timedelta(hours=26))
+        self.assertEqual(expired["new_activations_24h"], 0)
+        self.assertEqual(expired["activated_moves"], [])
+        self.assertEqual(expired["blocks"][-1]["activations"], 0)
+        self.assertEqual(len(expired["hourly"]), 1)
+
+    async def test_unavailable_or_invalid_price_does_not_abort_sweep(self):
+        self.chains.price = "invalid"
+        result = await self.sweep(START, initialize=True)
+        self.assertIsNone(result["btc_usd_live"])
+        self.assertEqual(result["btc_usd_source"], "coinbase")
+        session = MagicMock()
+        session.request.side_effect = TimeoutError
+        with patch("scripts.live_canary_sweep.asyncio.sleep", new_callable=AsyncMock):
+            self.assertIsNone(await PublicChainClient(session).btc_usd())
+
+    def test_feed_rejects_private_markers_and_escapes_text(self):
+        payload = build_fallback_heartbeat()
+        payload["generated_utc"] = iso(START)
+        payload["activated_moves"] = [dict(
+            chain="BTC", tier="6A", id="synthetic", label="Burn & <test>",
+            note="Public observation", observed_at_utc=iso(START), amount_btc=1,
+            address_url=MEMPOOL + "/address/example",
+        )]
+        feed = build_atom_feed(payload)
+        self.assertIn(b"Burn &amp; &lt;test&gt;", feed)
+        self.assertEqual(ET.fromstring(feed).tag, "{http://www.w3.org/2005/Atom}feed")
+        payload["activated_moves"][0]["tier"] = "4B"
+        with self.assertRaises(ValueError):
+            build_atom_feed(payload)
+
+    async def test_mempool_spend_confirmation_updates_original_move(self):
+        btc = next(w for w in self.watches if w["chain"] == "BTC")["address"]
+        await self.sweep(START, initialize=True)
+        self.chains.btc[btc] = (1, 50_000_000)
+        self.chains.tx(btc, LIVE_TXID, TIP + 1, confirmed=False)
+        pending = await self.sweep(START + timedelta(hours=1))
+        self.assertIsNone(pending["activated_moves"][0]["block_height"])
+        self.chains.tip += 1
+        self.chains.tx(btc, LIVE_TXID, self.chains.tip)
+        confirmed = await self.sweep(START + timedelta(hours=2))
+        self.assertEqual(len(confirmed["activated_moves"]), 1)
+        self.assertEqual(confirmed["activated_moves"][0]["id"], pending["activated_moves"][0]["id"])
+        self.assertEqual(confirmed["activated_moves"][0]["block_height"], self.chains.tip)
+        self.assertEqual(confirmed["hourly"][-1]["new_activations"], 0)
+
+    async def test_balance_decrease_without_nonce_or_spend_count_increase(self):
+        btc = next(w for w in self.watches if w["chain"] == "BTC")["address"]
+        eth = next(w for w in self.watches if w["chain"] == "ETH")["address"]
+        await self.sweep(START, initialize=True)
+        self.chains.btc[btc] = (0, 75_000_000)
+        self.chains.eth[eth] = (0, 750_000_000_000_000_000)
+        result = await self.sweep(START + timedelta(hours=1))
+        self.assertEqual(result["new_activations_24h"], 2)
+        btc_move = next(move for move in result["activated_moves"] if move["chain"] == "BTC")
+        eth_move = next(move for move in result["activated_moves"] if move["chain"] == "ETH")
+        self.assertNotIn("txid", btc_move)
+        self.assertIsNone(btc_move["block_height"])
+        self.assertEqual(eth_move["delta_eth"], 0.25)
+
+    async def test_legacy_heartbeat_migrates_without_false_activations(self):
+        initial = await self.sweep(START, initialize=True)
+        for watch in self.watches:
+            if watch["chain"] == "BTC":
+                address = watch["address"]
+                initial["watch_state"][address] = dict(
+                    balance_sats=self.chains.btc[address][1], spent_txo_count=0,
+                    confirmed_spent_txo_count=0, funded_txo_count=3,
+                )
+        initial["btc_usd_source"] = "mempool.space"
+        self.heartbeat.write_bytes(encode(initial))
+        self.assertEqual(read_heartbeat(self.heartbeat.read_bytes(), self.watches), initial)
+        result = await self.sweep(START + timedelta(hours=1))
+        self.assertEqual(result["new_activations_24h"], 0)
+        self.assertEqual(result["btc_usd_source"], "coinbase")
+        self.assertIn("total_sent_sats", next(iter(result["watch_state"].values())))
+
+    async def test_btc_batches_cover_cohort_and_pause(self):
+        addresses = list(self.chains.btc)
+        with patch("scripts.live_canary_sweep.asyncio.sleep", new_callable=AsyncMock) as sleep:
+            result = await PublicChainClient(self.session).btc_addresses(addresses)
+        self.assertEqual(set(result), set(addresses))
+        batches = [call.kwargs["params"]["active"].split("|") for call in self.session.request.call_args_list]
+        self.assertEqual([len(batch) for batch in batches], [45, 45, 37])
+        self.assertEqual([address for batch in batches for address in batch], addresses)
+        self.assertEqual([call.args for call in sleep.await_args_list], [(0.5,), (0.5,)])
+        self.session.request.side_effect = None
+        self.session.request.return_value = response_context({})
+        with self.assertRaises(ValueError):
+            await PublicChainClient(self.session).btc_addresses(addresses)
+
+    def test_btc_activation_comparable_counters_only(self):
+        watch = {"chain": "BTC"}
+        legacy = {"spent_txo_count": 2, "balance_sats": 100}
+        self.assertFalse(activated(watch, legacy, {"total_sent_sats": 500, "balance_sats": 100}))
+        self.assertTrue(activated(watch, legacy, {"total_sent_sats": 500, "balance_sats": 99}))
+        self.assertTrue(activated(watch, legacy, {"spent_txo_count": 3, "balance_sats": 100}))
+        self.assertTrue(activated(watch, {"total_sent_sats": 500, "balance_sats": 100},
+                                  {"total_sent_sats": 501, "balance_sats": 100}))
+
+    async def test_retry_after_429_and_503(self):
+        session = MagicMock()
+        session.request.side_effect = [
+            response_context({}, 429, {"Retry-After": "3"}),
+            response_context({}, 503), response_context({"ok": True}),
+        ]
+        with patch("scripts.live_canary_sweep.asyncio.sleep", new_callable=AsyncMock) as sleep:
+            result = await PublicChainClient(session).request("GET", BLOCKS_URL)
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual([call.args for call in sleep.await_args_list], [(3,), (2,)])
+
+    def test_rolling_hourly_cap_and_latest_check_per_bucket(self):
+        def bucket(hour, minute=0):
+            return {"hour_utc": iso(hour), "checked_at_utc": iso(hour + timedelta(minutes=minute))}
+        now = START.replace(minute=20)
+        hour = now.replace(minute=0)
+        previous = [bucket(hour - timedelta(hours=offset)) for offset in range(30)]
+        latest = bucket(hour, 20)
+        rolled = rolling_hourly(previous, latest, now)
+        self.assertEqual(len(rolled), 24)
+        self.assertEqual(rolled[0]["hour_utc"], iso(hour - timedelta(hours=23)))
+        self.assertEqual(rolled[-1], latest)
+        self.assertEqual(rolling_moves([dict(observed_at_utc=iso(now - timedelta(hours=25)))], now), [])
+
+
+class HeartbeatAPITests(unittest.TestCase):
+    def test_endpoint_offline_fallback_and_no_store(self):
+        with tempfile.TemporaryDirectory() as work, patch.dict("os.environ", CANARY_RECENT_PULSE_LIVE_APPROVED="0"):
+            path = Path(work)
+            with patch("backend.app.HEARTBEAT_PATH", path / "missing.json"):
+                with TestClient(create_app(public_settings(path))) as client:
+                    response = client.get("/api/live-heartbeat")
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    payload = response.json()
+                    self.assertEqual(payload, build_fallback_heartbeat())
+                    self.assertEqual(payload["watches_total"], 135)
+                    self.assertEqual(payload["hourly"], [])
+                    self.assertFalse(re.search(r"\b4B\b", response.text))
+                    feed = client.get("/feed.xml")
+                    self.assertEqual(feed.status_code, 200)
+                    self.assertIn("application/atom+xml", feed.headers["Content-Type"])
+                    self.assertEqual(feed.headers["Cache-Control"], "no-store")
+                    self.assertEqual(ET.fromstring(feed.content).tag, "{http://www.w3.org/2005/Atom}feed")
+                    self.assertEqual(feed.content, build_atom_feed(payload))
+                    self.assertFalse(re.search(r"\b4B\b", feed.text))
+
+
+class RefreshTests(unittest.IsolatedAsyncioTestCase):
+    async def test_approved_refresh_is_cached_and_offline_falls_back(self):
+        with tempfile.TemporaryDirectory() as work:
+            local = Path(work) / "heartbeat.json"
+            local.write_bytes(encode(build_fallback_heartbeat()))
+            cached = LiveHeartbeat(local, live_approved=True)
+            remote = dict(build_fallback_heartbeat(), generated_utc=iso(START + timedelta(hours=2)))
+            with patch.object(cached, "_fetch_remote", new_callable=AsyncMock, side_effect=[remote, TimeoutError()]) as fetch:
+                self.assertEqual(await cached.report(), remote)
+                self.assertEqual(await cached.report(), remote)
+                fetch.assert_awaited_once()
+                cached._refresh_at = 0
+                self.assertEqual(await cached.report(), remote)
+                self.assertEqual(fetch.await_count, 2)
+            # A fresh unapproved instance must make zero requests.
+            offline = LiveHeartbeat(local, live_approved=False)
+            with patch.object(offline, "_fetch_remote", new_callable=AsyncMock) as fetch:
+                self.assertEqual(await offline.report(), build_fallback_heartbeat())
+                fetch.assert_not_awaited()

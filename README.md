@@ -9,7 +9,21 @@ Crypto Canary tracks public-key exposure and reviews transactions involving burn
 
 At block 978,177 in November 2026, 64.10% of circulating supply (12.90 million BTC) had no recorded key exposure. Public keys can appear in a funded output such as P2PK or Taproot, or become visible through a previous spend.
 
-The **Exposed Bitcoin above each assumed cost per key** chart totals balances meeting each cutoff at the snapshot price. **All Exposed (upper bound: 1 key/addr)** applies one key's cost to each address. **Single-Key Only** covers P2PK, P2PKH, P2WPKH, and P2TR output types. The last row includes all funded exposed addresses in scope. The selected-output address count in that row is a minimum because output type counts are unavailable below 1 BTC.
+The **Exposed Bitcoin above each assumed cost per key** chart totals balances meeting each cutoff at the selected BTC/USD price (live, snapshot, $100k, or $250k). **All Exposed (upper bound: 1 key/addr)** applies one key's cost to each address. **Single-Key Only** covers P2PK, P2PKH, P2WPKH, and P2TR output types. The last row includes all funded exposed addresses in scope. The selected-output address count in that row is a minimum because output type counts are unavailable below 1 BTC.
+
+## Public JSON & RSS feeds
+
+These public, CORS-enabled GitHub Pages JSON snapshots and Atom feed are available to researchers, dashboards, journalists, and Slack, Discord, or Telegram RSS bots:
+
+| Feed | Contents |
+| --- | --- |
+| [live-heartbeat.json](https://jconorgrogan.github.io/crypto-canary/api/live-heartbeat.json) | Hourly public watch status, recent blocks, verified movements, and BTC/USD when available. |
+| [exposure.json](https://jconorgrogan.github.io/crypto-canary/api/exposure.json) | Bitcoin exposure and economic-risk snapshot. |
+| [status.json](https://jconorgrogan.github.io/crypto-canary/api/status.json) | Monitor status, registry totals, and confidence settings. |
+| [notable_lookup.json](https://jconorgrogan.github.io/crypto-canary/api/notable_lookup.json) | Published notable-address lookup snapshot. |
+| [feed.xml](https://jconorgrogan.github.io/crypto-canary/feed.xml) | Atom 1.0 activation alerts, the latest hourly check, and verified spends. |
+
+The live backend also serves [Live JSON](https://crypto-canary.onrender.com/api/live-heartbeat) and the [Atom RSS feed](https://crypto-canary.onrender.com/feed.xml). Observed movement is not proof of key compromise.
 
 ## How the alert level is set
 
@@ -42,6 +56,19 @@ python -m pip install -r requirements-test.txt
 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v
 PYTHONDONTWRITEBYTECODE=1 python scripts/build_static_site.py
 ```
+
+### Live canary heartbeat
+
+The offline Pages build uses archived blocks until the first verified sweep. To
+initialize live monitoring, run `python scripts/live_canary_sweep.py --init-baseline`
+with network access and commit the generated `bundle_data/live_watch_baseline.json`
+and `docs/api/live-heartbeat.json` plus `docs/feed.xml`. The sweep queries only the bundled public
+watch set at mempool.space and ethereum.publicnode.com.
+
+Set **Settings > Pages > Build and deployment > Source** to **GitHub Actions**.
+The heartbeat workflow runs at minute 17 UTC each hour and publishes the updated
+`docs/` directory to Pages. Pushes to `docs/**` on `main` also deploy Pages. The
+workflow can be run manually from the Actions tab.
 
 Use the issue form to propose a public address or see the contributing guide for methodology changes. [Verified-address issue form](https://github.com/jconorgrogan/crypto-canary/issues/new?template=verified-address.yml) · [Contributing guide](CONTRIBUTING.md) The project uses the [MIT License](LICENSE).
 
@@ -89,5 +116,5 @@ Choose an available app name if `crypto-canary` is taken. Keep one Machine with 
 | `CANARY_LOST_ETH_CSV` | Lost ETH CSV. |
 | `CANARY_LOST_ETH_AUDIT` | Lost ETH audit JSON. |
 | `CANARY_KEYS_JSON` | Secret containing the contents of a generated `data/keys.json`. Preserves signing identities with ephemeral storage. |
-| `CANARY_RECENT_PULSE_LIVE_APPROVED` | Set to `1` to enable the public block feed from mempool.space. Container default `1`. |
+| `CANARY_RECENT_PULSE_LIVE_APPROVED` | Set to `1` to enable the public block feed from mempool.space and the GitHub Pages heartbeat refresh. Container default `1`. |
 | `FORWARDED_ALLOW_IPS` | Trusted proxy addresses for forwarded HTTPS headers. Use `*` only when access is restricted to a trusted proxy. |

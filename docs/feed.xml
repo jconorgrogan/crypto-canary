@@ -1,0 +1,60 @@
+<?xml version='1.0' encoding='utf-8'?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Crypto Canary | Live Key-Compromise Watch</title>
+  <id>https://jconorgrogan.github.io/crypto-canary/feed.xml</id>
+  <updated>2026-12-05T03:37:26.031686Z</updated>
+  <link rel="self" href="https://jconorgrogan.github.io/crypto-canary/feed.xml" />
+  <link rel="alternate" href="https://jconorgrogan.github.io/crypto-canary/" />
+  <author>
+    <name>Crypto Canary</name>
+  </author>
+  <entry>
+    <id>urn:crypto-canary:heartbeat:2026-12-05T03:37:26.031686Z</id>
+    <title>Canary sweep: 0 new activations across 135 watches (BTC #978830)</title>
+    <updated>2026-12-05T03:37:26.031686Z</updated>
+    <link rel="alternate" href="https://jconorgrogan.github.io/crypto-canary/#live-activity-strip" />
+    <summary>Latest hourly public watch status.</summary>
+  </entry>
+  <entry>
+    <id>urn:crypto-canary:verified:BTC:bc1p6mv2d3rpfhatkv77r6huuurgqyyklxpsnw3090k2qjwqtd6cwkcqzsruxt:efee0775262b31bd2d017494c256046c46eea22ad57b0a3eb0163cea9a74d2f2</id>
+    <title>[VERIFIED] 6A BTC: 5 BTC moved</title>
+    <updated>2026-12-04T05:47:22Z</updated>
+    <link rel="alternate" href="https://mempool.space/tx/efee0775262b31bd2d017494c256046c46eea22ad57b0a3eb0163cea9a74d2f2" />
+    <summary>BIP-341 NUMS vault. Confirmed outgoing spend. Amount is the value of watched inputs. Movement alone does not establish key compromise.</summary>
+  </entry>
+  <entry>
+    <id>urn:crypto-canary:verified:BTC:bc1p4zxtwg3rhr5jqkzuvf0q03m2a69clydghqqz6arhldxln7ew0guq840aqm:53ed2a0fdcfb2cb4cd5c3ddfcf7b6020f80a048daab9984d320418bcc8c541ef</id>
+    <title>[VERIFIED] 6A BTC: 5 BTC moved</title>
+    <updated>2026-12-04T08:03:29Z</updated>
+    <link rel="alternate" href="https://mempool.space/tx/53ed2a0fdcfb2cb4cd5c3ddfcf7b6020f80a048daab9984d320418bcc8c541ef" />
+    <summary>BIP-341 NUMS vault. Confirmed outgoing spend. Amount is the value of watched inputs. Movement alone does not establish key compromise.</summary>
+  </entry>
+  <entry>
+    <id>urn:crypto-canary:verified:BTC:bc1pwcvv84zd3736ukd44p7drhgf79qlmk2tlxrqcytmx30a9asezuzqg84xy9:8db0facfc7088825c9a31175faa670f57d9a07e1695080abefbd8e47698032a3</id>
+    <title>[VERIFIED] 6A BTC: 278 BTC moved</title>
+    <updated>2026-09-21T22:28:19Z</updated>
+    <link rel="alternate" href="https://mempool.space/tx/8db0facfc7088825c9a31175faa670f57d9a07e1695080abefbd8e47698032a3" />
+    <summary>BIP-341 NUMS vault. Confirmed outgoing spend. Amount is the value of watched inputs. Movement alone does not establish key compromise.</summary>
+  </entry>
+  <entry>
+    <id>urn:crypto-canary:verified:BTC:bc1ppjgtr9vnszzl9qcusukye4lehqu32vg7rxulccxgwrzjvlllzyws7wgs97:36b74a17499fc8e3ef4df8f28af7cb626fba2fa47570feb742ef57ac253bcfe4</id>
+    <title>[VERIFIED] 6A BTC: 1068.87237827 BTC moved</title>
+    <updated>2026-12-05T01:04:31Z</updated>
+    <link rel="alternate" href="https://mempool.space/tx/36b74a17499fc8e3ef4df8f28af7cb626fba2fa47570feb742ef57ac253bcfe4" />
+    <summary>BIP-341 NUMS vault. Confirmed outgoing spend. Amount is the value of watched inputs. Movement alone does not establish key compromise.</summary>
+  </entry>
+  <entry>
+    <id>urn:crypto-canary:verified:BTC:1QKBaU6WAeycb3DbKbLBkX7vJiaS8r42Xo:17e4e323cfbc68d7f0071cad09364e8193eedf8fefbcbd8a21b4b65717a4b3d3</id>
+    <title>[VERIFIED] 6B BTC: 0.00001 BTC moved</title>
+    <updated>2019-06-01T02:07:26Z</updated>
+    <link rel="alternate" href="https://mempool.space/tx/17e4e323cfbc68d7f0071cad09364e8193eedf8fefbcbd8a21b4b65717a4b3d3" />
+    <summary>Bitcoin Puzzle #140. Confirmed outgoing spend. Amount is the value of watched inputs. Movement alone does not establish key compromise.</summary>
+  </entry>
+  <entry>
+    <id>urn:crypto-canary:verified:BTC:19GpszRNUej5yYqxXoLnbZWKew3KdVLkXg:17e4e323cfbc68d7f0071cad09364e8193eedf8fefbcbd8a21b4b65717a4b3d3</id>
+    <title>[VERIFIED] 6B BTC: 0.00001 BTC moved</title>
+    <updated>2019-06-01T02:07:26Z</updated>
+    <link rel="alternate" href="https://mempool.space/tx/17e4e323cfbc68d7f0071cad09364e8193eedf8fefbcbd8a21b4b65717a4b3d3" />
+    <summary>Bitcoin Puzzle #145. Confirmed outgoing spend. Amount is the value of watched inputs. Movement alone does not establish key compromise.</summary>
+  </entry>
+</feed>
