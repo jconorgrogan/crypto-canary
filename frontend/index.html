@@ -6,20 +6,24 @@
   <meta name="color-scheme" content="light">
   <title>Crypto Canary | Bitcoin &amp; Ethereum Key-Compromise Monitor</title>
   <link rel="stylesheet" referrerpolicy="no-referrer" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;display=swap">
-  <meta name="description" content="Explore public-key exposure and review activity at watched Bitcoin and Ethereum addresses.">
+  <meta name="description" content="Real-time Bitcoin and Ethereum key-compromise monitor. Track old wallets waking up, forensic verdicts, and global public-key exposure.">
   <link rel="alternate" type="application/atom+xml" title="Crypto Canary Activations" href="/feed.xml">
   <link rel="canonical" href="https://crypto-canary.onrender.com/">
+  <meta name="author" content="@jconorgrogan">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Crypto Canary | Bitcoin &amp; Ethereum Key-Compromise Monitor">
-  <meta property="og:description" content="Explore public-key exposure and review activity at watched Bitcoin and Ethereum addresses.">
+  <meta property="og:description" content="Real-time Bitcoin and Ethereum key-compromise monitor. Track old wallets waking up, forensic verdicts, and global public-key exposure.">
   <meta property="og:url" content="https://crypto-canary.onrender.com/">
   <meta property="og:image" content="https://crypto-canary.onrender.com/static/og-card.png">
-  <meta property="og:image:alt" content="Bitcoin public-key exposure snapshots from 2010 to 2026 and changes since July 2023">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Crypto Canary real-time Bitcoin and Ethereum key-compromise monitor showing live status and 35.90% exposed Bitcoin supply.">
+  <meta name="twitter:creator" content="@jconorgrogan">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Crypto Canary | Bitcoin &amp; Ethereum Key-Compromise Monitor">
-  <meta name="twitter:description" content="Explore public-key exposure and review activity at watched Bitcoin and Ethereum addresses.">
+  <meta name="twitter:description" content="Real-time Bitcoin and Ethereum key-compromise monitor. Track old wallets waking up, forensic verdicts, and global public-key exposure.">
   <meta name="twitter:image" content="https://crypto-canary.onrender.com/static/og-card.png">
-  <meta name="twitter:image:alt" content="Bitcoin public-key exposure snapshots from 2010 to 2026 and changes since July 2023">
+  <meta name="twitter:image:alt" content="Crypto Canary real-time Bitcoin and Ethereum key-compromise monitor showing live status and 35.90% exposed Bitcoin supply.">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/styles.css">
   <script type="application/json" id="live-heartbeat-seed">{}</script>
@@ -269,13 +273,13 @@
         <div class="panel-head">
           <div class="wallet-heading">
             <h2 id="wallet-title">Check public-key exposure</h2>
-            <span class="wallet-trust">Search the registry for a public address or request balance and activity from a live provider.</span>
+            <span class="wallet-trust">Check the public registry or fetch live balance and spend history.</span>
           </div>
           <div id="wallet-samples" class="wallet-samples" role="group" aria-label="Examples from the registry snapshot">
-            <button type="button" class="text-button" data-sample="eth-burn">Example: 0x...dEaD burn address</button>
-            <button type="button" class="text-button" data-sample="eth-hidden">Example: ETH received (0 outgoing)</button>
-            <button type="button" class="text-button" data-sample="btc-reused">Example: Reused Bitcoin address</button>
-            <button type="button" class="text-button" data-sample="eth-reused">Example: Ethereum address with a published key</button>
+            <button type="button" class="text-button" data-sample="eth-burn">0x...dEaD burn</button>
+            <button type="button" class="text-button" data-sample="eth-hidden">ETH (0 outgoing)</button>
+            <button type="button" class="text-button" data-sample="btc-reused">Reused BTC</button>
+            <button type="button" class="text-button" data-sample="eth-reused">ETH (key exposed)</button>
           </div>
         </div>
         <div class="wallet-body">
@@ -291,9 +295,9 @@
               <button id="wallet-connect-btc" type="button" class="button">Use address from Bitcoin wallet</button>
             </div>
             <label class="wallet-consent"><input id="wallet-live" type="checkbox">
-              <span id="wallet-disclosure">Include live balance and activity. The provider receives this public address (mempool.space for Bitcoin, ethereum.publicnode.com for Ethereum).</span>
+              <span id="wallet-disclosure">Fetch live balance and spend history (sends this public address to mempool.space or ethereum.publicnode.com).</span>
             </label>
-            <span id="wallet-recipient" class="wallet-recipient">Checking sends the address to Crypto Canary. With live lookup enabled, Crypto Canary forwards it to the provider.</span>
+            <span id="wallet-recipient" class="wallet-recipient">Addresses are never logged. Live lookups query the public provider above. Registry checks go to Crypto Canary.</span>
           </form>
           <p id="wallet-status" class="wallet-status" role="status"></p>
           <div id="wallet-result" class="wallet-result" hidden></div>
@@ -309,19 +313,19 @@
         <div class="table-wrap"><table aria-labelledby="reference-title">
           <thead><tr><th scope="col">Address type</th><th scope="col">Exposure</th><th scope="col">Rule</th></tr></thead>
           <tbody>
-            <tr><th scope="row">SegWit key hash (P2WPKH)</th><td>No previous spend found</td><td>A spend from this address reveals the public key.</td></tr>
-            <tr><th scope="row">Bitcoin script hash (P2SH or P2WSH)</th><td>Spending script visible after a spend</td><td>The script determines which public keys, if any, are visible.</td></tr>
-            <tr><th scope="row">Bitcoin Taproot (P2TR)</th><td>Output key visible when funded</td><td>A funded Taproot output includes its public key.</td></tr>
-            <tr><th scope="row">Key-controlled Ethereum account</th><td>Public key can be recovered from an outgoing signature</td><td>Receiving funds alone does not publish a transaction signature from the account.</td></tr>
-            <tr><th scope="row">Hash-only burn address (0x...dEaD, 1BitcoinEater...)</th><td>No public key on-chain (cannot send)</td><td>Only a 160-bit hash (Keccak-256 on Ethereum, HASH160 on Bitcoin) is on-chain. Because it never makes a first transaction, no public key is revealed. Shor's algorithm alone cannot crack it.</td></tr>
+            <tr><th scope="row">SegWit key hash (P2WPKH)</th><td>No previous spend found</td><td>Spending reveals the public key.</td></tr>
+            <tr><th scope="row">Bitcoin script hash (P2SH or P2WSH)</th><td>Spending script visible after a spend</td><td>The script determines which keys, if any, are visible.</td></tr>
+            <tr><th scope="row">Bitcoin Taproot (P2TR)</th><td>Output key visible when funded</td><td>Funding reveals the Taproot output public key.</td></tr>
+            <tr><th scope="row">Key-controlled Ethereum account</th><td>Public key recoverable from outgoing signature</td><td>Receiving alone publishes no account transaction signature.</td></tr>
+            <tr><th scope="row">Hash-only burn address (0x...dEaD, 1BitcoinEater...)</th><td>No public key on-chain (cannot send)</td><td>Only a 160-bit hash (Keccak-256 on Ethereum, HASH160 on Bitcoin) is on-chain. With no first spend, no public key is revealed. Shor's algorithm alone cannot crack it.</td></tr>
           </tbody>
         </table></div>
         <section class="burn-explainer" aria-labelledby="burn-explainer-title">
           <h3 id="burn-explainer-title">Could a quantum computer crack 0x...dEaD or 1BitcoinEater?</h3>
           <ol>
-            <li><strong>Not with Shor's algorithm alone.</strong> Shor's algorithm recovers a private key from an elliptic-curve public key (secp256k1). It requires a public key that is already visible on-chain (early Bitcoin P2PK, Taproot P2TR, reused Bitcoin addresses, or Ethereum accounts with at least one outgoing transaction).</li>
-            <li><strong>Burn addresses only publish a 160-bit hash.</strong> An Ethereum address is the last 20 bytes of Keccak-256(public key), and a Bitcoin P2PKH burn address is RIPEMD-160(SHA-256(public key)). Without a private key to sign a first transaction, the public key is never exposed.</li>
-            <li><strong>Why Crypto Canary still watches them.</strong> Moving native funds out of 0x...dEaD or 1BitcoinEater... would require breaking the hash function to find a matching public key and breaking ECC (even Grover's quantum search only cuts 2<sup>160</sup> work to roughly 2<sup>80</sup> sequential evaluations), or exploiting a protocol bug. Watching them separates an ECC-only break from a hash-preimage or consensus failure. On Ethereum, ERC-20 tokens with admin clawback functions can still be altered by their token contract without the burn address key; Crypto Canary tracks native ETH and account nonce.</li>
+            <li><strong>Not with Shor's algorithm alone.</strong> Shor's algorithm recovers private keys from on-chain elliptic-curve public keys (secp256k1): early Bitcoin P2PK, Taproot P2TR, reused Bitcoin addresses, or Ethereum accounts with an outgoing transaction.</li>
+            <li><strong>Burn addresses only publish a 160-bit hash.</strong> Ethereum uses the last 20 bytes of Keccak-256(public key); Bitcoin P2PKH uses RIPEMD-160(SHA-256(public key)). Without a private key to sign the first transaction, no public key is exposed.</li>
+            <li><strong>Why Crypto Canary still watches them.</strong> Moving native funds from 0x...dEaD or 1BitcoinEater... requires finding a public key matching the hash and breaking ECC (Grover cuts 2<sup>160</sup> work to roughly 2<sup>80</sup> sequential evaluations), or a protocol bug. These watches distinguish ECC-only breaks from hash-preimage or consensus failures. Ethereum ERC-20 admin clawbacks can alter tokens via their contract without the burn address key; Crypto Canary tracks native ETH and account nonce.</li>
           </ol>
         </section>
       </section>
@@ -331,7 +335,7 @@
       <section id="verdicts-section" class="panel" aria-labelledby="feed-title">
         <div class="panel-head">
           <div><h2 id="feed-title">Transaction reviews</h2>
-            <p class="subtitle">The monitor scores transactions involving watched funds. Each row shows the transaction details and the reason for its assessment.</p></div>
+            <p class="subtitle">Scored transactions involving watched cohorts with rule evidence.</p></div>
           <form id="simulate" class="simulate">
             <span>Simulate</span>
             <label for="scenario" class="sr-only">Simulation scenario</label>
@@ -355,7 +359,7 @@
 
       <section id="registry-section" class="panel" aria-labelledby="registry-title">
         <header class="panel-head"><div><h2 id="registry-title">Canary Registry</h2>
-          <p class="subtitle">Groups reflect why an address or output is watched. Evidence ranges from an invalid spending script to a reported loss or a period of inactivity.</p></div>
+          <p class="subtitle">Watched addresses grouped by why each cohort is monitored.</p></div>
           <span id="registry-indexed" class="index-count mono">Loading registry count…</span></header>
         <form id="address-lookup" class="lookup-bar" aria-describedby="lookup-notice">
           <h2 id="lookup-title">Address Lookup</h2>
@@ -374,7 +378,7 @@
 
         <div class="panel-head">
           <div><h3>Watch groups</h3>
-            <p class="subtitle">Exposed-key groups (P2PK, Taproot, reused Bitcoin, outgoing Ethereum) watch for elliptic-curve breaks (Shor's algorithm). Hash-only burn groups (0B and ETH-0 burns like 0x...dEaD) never reveal a public key and watch for hash-preimage or protocol failures.</p>
+            <p class="subtitle">Exposed keys (P2PK, Taproot, reused BTC, outgoing ETH) test elliptic-curve breaks (Shor). Hash-only burns (0B, ETH-0) test hash or protocol failures.</p>
           </div>
           <div class="registry-tools">
             <div id="filters" class="filters" role="group" aria-label="Filter watch groups">
@@ -399,13 +403,13 @@
 
       <div class="analytics">
         <section class="panel" aria-labelledby="control-title">
-          <div class="panel-head"><div><h2 id="control-title" tabindex="-1">Example comparison of dormant Bitcoin spending</h2><p class="subtitle">These fixed quarterly examples compare spending rates for coins of similar age.</p></div><span id="control-current" class="badge mono">–</span></div>
+          <div class="panel-head"><div><h2 id="control-title" tabindex="-1">Dormant Bitcoin spending comparison</h2><p class="subtitle">Fixed quarterly example ratios for coins of similar age.</p></div><span id="control-current" class="badge mono">–</span></div>
           <div id="control-chart" class="chart"><p class="empty">Loading control index…</p></div>
           <div class="chart-legend"><span><i class="legend-band"></i>Example reference range</span><span><i class="legend-line"></i><span id="control-series-key">Illustrative baseline</span></span><span><i class="legend-threshold"></i>Elevated range threshold</span></div>
           <details id="control-methodology" class="methodology" hidden><summary>Methodology</summary><p></p></details>
         </section>
         <section class="panel" aria-labelledby="puzzle-title">
-          <div class="panel-head"><div><h2 id="puzzle-title">Bitcoin Puzzles</h2><p class="subtitle">Selected Bitcoin puzzles with a published key range.</p></div><span class="muted">Log scale</span></div>
+          <div class="panel-head"><div><h2 id="puzzle-title">Bitcoin Puzzles</h2><p class="subtitle">Published key-range puzzles and classical search cost.</p></div><span class="muted">Log scale</span></div>
           <div class="table-wrap">
             <table class="puzzle-table" aria-labelledby="puzzle-title">
               <thead><tr><th scope="col">Puzzle</th><th scope="col">Difficulty</th><th scope="col" class="num">Estimated GPU-years</th><th scope="col" class="num">Estimated computing cost</th><th scope="col" class="num">Recorded reward</th></tr></thead>

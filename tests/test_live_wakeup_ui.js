@@ -80,8 +80,9 @@ function client(staticMode = true) {
     const control = new Element("button"); control.dataset.filter = filter; return control;
   });
   get("wakeup-filters").querySelectorAll = () => filters;
+  const windowListeners = {};
   const context = vm.createContext({
-    window: { __CANARY_STATIC__: staticMode, addEventListener() {} },
+    window: { __CANARY_STATIC__: staticMode, addEventListener(name, fn) { windowListeners[name] = fn; } },
     document: { getElementById: get, createElement: (tag) => new Element(tag), createElementNS: (_, tag) => new Element(tag), querySelectorAll: () => [],
       querySelector: () => new Element(), documentElement: new Element(), addEventListener() {} },
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
@@ -91,7 +92,7 @@ function client(staticMode = true) {
   // Other dashboard panels are covered by the existing backend/static tests.
   vm.runInContext("renderPulse = () => {}; renderEconomicRisk = () => {}; renderEvents = () => {};", context);
   const run = (code) => vm.runInContext(code, context);
-  return { get, context, run, filters };
+  return { get, context, run, filters, windowListeners };
 }
 
 test("the hero reports the same snapshot as its three supply segments", () => {
@@ -185,8 +186,10 @@ test("wakeups render newest five, filter, expand, display evidence literally, an
   assert.equal(cohort.textContent, "Taproot NUMS vault");
   assert.equal(reason.textContent, wakes[7].description);
   assert.equal(reason.children.length, 0);
-  assert.equal(links.children.length, 3);
-  const [time, tx, block] = links.children;
+  assert.equal(links.children.length, 4);
+  const [time, tx, block, copy] = links.children;
+  assert.equal(copy.textContent, "Copy");
+  assert.equal(copy.getAttribute("aria-live"), "polite");
   assert.equal(time.title, wakes[7].block_time_utc);
   assert.equal(tx.href, wakes[7].tx_url);
   assert.equal(block.href, wakes[7].block_url);
@@ -210,10 +213,18 @@ test("hero distinguishes routine moves, scan gaps, review and elevated assessmen
   run("state.assessment = { level: 0 }; applyLiveHeartbeat(payload)");
   assert.equal(get("confidence-label").textContent, "No credible key-break signal");
   assert.match(get("confidence-summary").textContent, /0 break alerts across 43,053 Bitcoin and 8 Ethereum watches/);
-  context.payload = heartbeat(1, [1, 2].map((i) => ({ ...makeWakeup(i, "low", "5A"), verdict: "OWNER" })));
+  const moves = Array.from({ length: 20 }, (_, i) => ({
+    ...makeWakeup(i, "low", "5A"), address: address + (i % 19), verdict: "OWNER"
+  }));
+  context.payload = heartbeat(1, moves);
   run("applyLiveHeartbeat(payload)");
-  assert.equal(get("live-wakeups-count").textContent, "2");
-  assert.match(get("confidence-summary").textContent, /^1 old Bitcoin wallet moved.*routine owner or vault/);
+  assert.equal(get("live-wakeups-count").textContent, "20");
+  assert.equal(get("wakeup-expand").textContent, "Show all 20");
+  const ending = " in the last 24h, with signs of routine owner or vault activity and 0 break alerts.";
+  assert.equal(get("confidence-summary").textContent, "20 moves across 19 old Bitcoin wallets" + ending);
+  context.payload = heartbeat(1, [moves[0]]);
+  run("applyLiveHeartbeat(payload)");
+  assert.equal(get("confidence-summary").textContent, "1 old Bitcoin wallet moved" + ending);
   for (const [concern, headline] of [["review", "Watch"], ["high", "Elevated alert"]]) {
     context.payload = heartbeat(1, [makeWakeup(3, concern, "3B")]);
     run("applyLiveHeartbeat(payload)");
@@ -226,6 +237,89 @@ test("hero distinguishes routine moves, scan gaps, review and elevated assessmen
   run("state.assessment = { level: 0 }; applyLiveHeartbeat(payload)");
   assert.match(get("confidence-summary").textContent, /Awaiting verified block scans/);
   assert.equal(get("live-wakeups-count").textContent, "–");
+});
+
+test("wakeup copy shares a canonical row link and handles unavailable clipboard", async () => {
+  const { get, context, run } = client();
+  const wake = { ...makeWakeup(1, "low", "5A"), txid: "ABCDEF123456" + "0".repeat(52) };
+  wake.description = "Forensic evidence " + String.fromCharCode(0x2014) + " routine move.\n";
+  context.payload = heartbeat(1, [wake]);
+  const copied = [];
+  const timers = [];
+  context.navigator = { clipboard: { writeText: async (value) => copied.push(value) } };
+  context.setTimeout = (callback, delay) => { timers.push({ callback, delay }); return timers.length; };
+  context.window.location = { origin: "https://example.test", pathname: "/canary/", hash: "" };
+  run("applyLiveHeartbeat(payload)");
+  const row = get("live-wakeup-stream").children[0];
+  assert.equal(row.id, "wakeup-abcdef123456");
+  const button = row.children[0].children[3].children.at(-1);
+  assert.equal(button.type, "button");
+  assert.equal(button.textContent, "Copy");
+  const expected = "Low concern (Block #978,881): 50.00 BTC from 2009-2010 coin. Forensic evidence - routine move. ";
+  await button.listeners.click();
+  assert.equal(copied[0], expected + "https://example.test/canary/#" + row.id);
+  assert.equal(button.textContent, "Copied");
+  assert.equal(button.dataset.copied, "true");
+  assert.equal(timers.at(-1).delay, 1800);
+  timers.at(-1).callback();
+  assert.equal(button.textContent, "Copy");
+  assert.equal(button.dataset.copied, undefined);
+  context.window.location = { origin: "null", pathname: "/local.html", hash: "" };
+  delete context.navigator;
+  let promptValue;
+  context.window.prompt = (_, value) => { promptValue = value; };
+  await button.listeners.click();
+  assert.equal(promptValue, expected + "https://jconorgrogan.github.io/crypto-canary/#" + row.id);
+  delete context.window.prompt;
+  await button.listeners.click();
+});
+
+test("wakeup hashes reveal collapsed and filtered rows, including duplicate prefixes", () => {
+  const { get, context, run, filters, windowListeners } = client();
+  run('let routedTab; switchTab = (name, updateHistory) => { routedTab = [name, updateHistory]; }');
+  const moves = Array.from({ length: 8 }, (_, i) => makeWakeup(i, "low", i > 3 ? "5A" : "6A"));
+  context.payload = heartbeat(1, moves);
+  context.window.location = { origin: "https://example.test", pathname: "/", hash: "" };
+  run("applyLiveHeartbeat(payload)");
+  const rows = get("live-wakeup-stream");
+  assert.equal(rows.children.length, 5);
+  const target = "wakeup-000000000000-8";
+  let scrolled = 0;
+  Element.prototype.scrollIntoView = function (options) {
+    assert.equal(this.id, target);
+    assert.deepEqual({ ...options }, { behavior: "smooth", block: "center" });
+    scrolled++;
+  };
+  try {
+    get("wakeup-filters").listeners.click({ target: { closest: () => filters[2] } });
+    assert.equal(rows.children.length, 4);
+    context.window.location.hash = "#" + target;
+    windowListeners.hashchange();
+    assert.equal(run("routedTab[0]"), "overview");
+    assert.equal(run("routedTab[1]"), false);
+    assert.equal(run("state.wakeupFilter"), "all");
+    assert.equal(run("state.wakeupsExpanded"), true);
+    assert.equal(rows.children.length, 8);
+    assert.equal(new Set(rows.children.map((row) => row.id)).size, 8);
+    assert.deepEqual(rows.children.filter((row) => row.classList.contains("is-highlighted")).map((row) => row.id), [target]);
+    assert.equal(scrolled, 1);
+    run("renderLiveActivity()");
+    assert.equal(scrolled, 1);
+    assert.equal(rows.children.at(-1).classList.contains("is-highlighted"), true);
+    // The linked row may only arrive in a later heartbeat.
+    context.payload = heartbeat(1, []);
+    run("applyLiveHeartbeat(payload); routeHash()");
+    assert.equal(rows.children.length, 0);
+    context.payload = heartbeat(1, moves);
+    run("applyLiveHeartbeat(payload)");
+    assert.equal(scrolled, 2);
+    assert.equal(rows.children.at(-1).classList.contains("is-highlighted"), true);
+    context.window.location.hash = "#overview";
+    windowListeners.hashchange();
+    assert.equal(rows.children.some((row) => row.classList.contains("is-highlighted")), false);
+  } finally {
+    delete Element.prototype.scrollIntoView;
+  }
 });
 
 test("Pages selects newest valid generation and reports stale scanner data independently of network", async () => {

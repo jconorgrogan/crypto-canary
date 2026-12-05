@@ -554,9 +554,13 @@ function renderConfidenceVerdict() {
     const wallets = new Set(wakeups.map((wake) => wake.address)).size;
     const complete = wakeups.length === count;
     const routine = complete && wakeups.every((wake) => ["OWNER", "CUSTODY"].includes(wake.verdict));
-    summary = complete
-      ? format(wallets) + " old Bitcoin " + (wallets === 1 ? "wallet moved" : "wallets moved")
-      : "The scanner recorded " + format(count) + " old Bitcoin wallet moves";
+    if (complete && wallets > 0 && wallets !== count) {
+      summary = format(count) + " moves across " + format(wallets) + " old Bitcoin " + (wallets === 1 ? "wallet" : "wallets");
+    } else if (complete) {
+      summary = format(count) + " old Bitcoin " + (count === 1 ? "wallet moved" : "wallets moved");
+    } else {
+      summary = "The scanner recorded " + format(count) + " old Bitcoin wallet " + (count === 1 ? "move" : "moves");
+    }
     summary += " in the last 24h, with " + (routine ? "signs of routine owner or vault activity and " : "") + "0 break alerts.";
   } else {
     summary = "The scanner recorded 0 break alerts across " + format(heartbeat.block_scan_watches ?? heartbeat.btc_watches)
@@ -1607,10 +1611,14 @@ async function copyText(control, value, fallback) {
   try {
     await navigator.clipboard.writeText(value);
     control.textContent = "Copied";
+    control.dataset.copied = "true";
     clearTimeout(copyTimers.get(control));
-    copyTimers.set(control, setTimeout(() => { control.textContent = original; }, 1800));
+    copyTimers.set(control, setTimeout(() => {
+      control.textContent = original;
+      delete control.dataset.copied;
+    }, 1800));
   } catch {
-    window.prompt(fallback, value);
+    try { window.prompt?.(fallback, value); } catch { /* Clipboard and prompt may both be unavailable. */ }
   }
 }
 
@@ -2017,10 +2025,38 @@ function wakeupDescription(wake) {
   return text.split(/ (?:Critical concern|High concern|Low concern|Review): /).at(-1).replace(/^./, (c) => c.toUpperCase());
 }
 
-function renderWakeup(wakeup) {
+const wakeupConcerns = { low: "Low concern", review: "Review", high: "High alert", critical: "Critical" };
+
+function wakeupAnchorId(wakeup, index) {
+  const prefix = String(wakeup.txid ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12);
+  return "wakeup-" + (prefix || "item-" + index);
+}
+
+function anchoredWakeups(wakeups) {
+  const counts = new Map();
+  return wakeups.map((wakeup, index) => {
+    const base = wakeupAnchorId(wakeup, index);
+    const count = (counts.get(base) ?? 0) + 1;
+    counts.set(base, count);
+    return { wakeup, anchorId: base + (count > 1 ? "-" + count : "") };
+  });
+}
+
+function wakeupShareText(wakeup, anchorId) {
+  const location = window.location;
+  const base = location?.origin && location.origin !== "null"
+    ? location.origin + location.pathname : "https://jconorgrogan.github.io/crypto-canary/";
+  const concern = wakeupConcerns[wakeup.concern] ?? "Review";
+  const cohort = wakeupCohorts[wakeup.tier] ?? "Watched wallet";
+  return (concern + " (Block #" + format(wakeup.block_height) + "): "
+    + format(wakeup.amount_btc, hundredths) + " BTC from " + cohort + ". "
+    + wakeupDescription(wakeup) + " " + base + "#" + anchorId)
+    .replaceAll(String.fromCharCode(0x2014), "-").replace(/\s+/g, " ").trim();
+}
+
+function renderWakeup(wakeup, anchorId) {
   const tone = isFlaggedWakeup(wakeup) ? "break" : wakeup.concern === "review" ? "watch" : "clear";
-  const concern = { low: "Low concern", review: "Review", high: "High alert", critical: "Critical" };
-  const pill = badge(concern[wakeup.concern], tone);
+  const pill = badge(wakeupConcerns[wakeup.concern], tone);
   pill.classList.add("wakeup-badge");
   let cohort = wakeupCohorts[wakeup.tier] ?? "Watched wallet";
   if (["3A", "3B"].includes(wakeup.tier) && wakeup.origin_height != null) cohort += " · #" + format(wakeup.origin_height);
@@ -2031,15 +2067,22 @@ function renderWakeup(wakeup) {
     explorerLink("BTC", "tx", wakeup.tx_url, "tx " + String(wakeup.txid ?? "").slice(0, 8) + "…"),
     explorerLink("BTC", "block", wakeup.block_url, "#" + format(wakeup.block_height))
   ].filter(Boolean);
+  const copy = el("button", "wakeup-copy", "Copy");
+  copy.type = "button";
+  copy.setAttribute("aria-live", "polite");
+  copy.addEventListener("click", () => copyText(copy, wakeupShareText(wakeup, anchorId), "Copy this wakeup summary"));
   const head = append(el("div", "wakeup-head"), pill,
     el("strong", "mono", format(wakeup.amount_btc, hundredths) + " BTC"), el("span", "wakeup-cohort", cohort),
-    append(el("span", "wakeup-links"), time, ...links));
-  return append(el("li", "wakeup-item"), head, el("p", "wakeup-desc", wakeupDescription(wakeup)));
+    append(el("span", "wakeup-links"), time, ...links, copy));
+  const row = append(el("li", "wakeup-item"), head, el("p", "wakeup-desc", wakeupDescription(wakeup)));
+  row.id = anchorId;
+  row.classList.toggle("is-highlighted", window.location?.hash === "#" + anchorId);
+  return row;
 }
 
 function renderWakeups(wakeups = recentWakeups()) {
   const filter = state.wakeupFilter;
-  const filtered = wakeups.filter((wakeup) => filter === "all" ||
+  const filtered = anchoredWakeups(wakeups).filter(({ wakeup }) => filter === "all" ||
     (filter === "flagged" && isFlaggedWakeup(wakeup)) ||
     (filter === "early" && ["2A", "3A", "3B", "5A"].includes(wakeup.tier)) ||
     (filter === "proof" && ["0A", "0B", "0C", "6A", "6B"].includes(wakeup.tier)));
@@ -2047,7 +2090,8 @@ function renderWakeups(wakeups = recentWakeups()) {
     button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
   }
   const list = byId("live-wakeup-stream");
-  list.replaceChildren(...(state.wakeupsExpanded ? filtered : filtered.slice(0, 5)).map(renderWakeup));
+  list.replaceChildren(...(state.wakeupsExpanded ? filtered : filtered.slice(0, 5))
+    .map(({ wakeup, anchorId }) => renderWakeup(wakeup, anchorId)));
   const status = byId("live-wakeup-status");
   status.hidden = filtered.length > 0;
   status.textContent = wakeups.length ? "No moves match this filter."
@@ -2056,6 +2100,26 @@ function renderWakeups(wakeups = recentWakeups()) {
   expand.hidden = filtered.length <= 5;
   expand.textContent = state.wakeupsExpanded ? "Show fewer" : "Show all " + format(filtered.length);
   expand.setAttribute("aria-expanded", String(state.wakeupsExpanded && filtered.length > 5));
+}
+
+let pendingWakeupHash = "";
+
+function revealWakeupHash(hash) {
+  const anchorId = hash.slice(1);
+  const wakeups = recentWakeups();
+  if (!anchoredWakeups(wakeups).some((entry) => entry.anchorId === anchorId)) return false;
+  const list = byId("live-wakeup-stream");
+  const findTarget = () => Array.from(list.children).find((row) => row.id === anchorId);
+  if (!findTarget()) {
+    state.wakeupFilter = "all";
+    state.wakeupsExpanded = true;
+    renderWakeups(wakeups);
+  }
+  const target = findTarget();
+  if (!target) return false;
+  for (const row of list.children) row.classList.toggle("is-highlighted", row === target);
+  target.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  return true;
 }
 
 function renderLiveActivity() {
@@ -2084,6 +2148,9 @@ function renderLiveActivity() {
     else if (cursor < block.height) age.textContent += " · scanned to #" + format(cursor);
   }
   renderWakeups(wakeups);
+  if (pendingWakeupHash && pendingWakeupHash === window.location?.hash && revealWakeupHash(pendingWakeupHash)) {
+    pendingWakeupHash = "";
+  }
   byId("live-moved-coins").hidden = !moves.length;
   byId("live-activated-moves").replaceChildren(...moves.map(liveMoveRow));
   renderLiveFreshness();
@@ -3416,7 +3483,15 @@ function switchTab(name, updateHistory = true) {
 }
 
 function routeHash() {
-  const target = byId(location.hash.slice(1));
+  const hash = window.location?.hash ?? location.hash;
+  pendingWakeupHash = "";
+  if (hash.startsWith("#wakeup-")) {
+    switchTab("overview", false);
+    if (!byId("live-wakeup-stream").children.length || !revealWakeupHash(hash)) pendingWakeupHash = hash;
+    return;
+  }
+  for (const row of byId("live-wakeup-stream").children) row.classList.toggle("is-highlighted", false);
+  const target = byId(hash.slice(1));
   const panel = target?.closest('[role="tabpanel"]');
   const name = panel?.id ?? "overview";
   switchTab(name, false);
@@ -3659,10 +3734,9 @@ if (staticMode) {
   for (const control of byId("alerts-dialog").querySelectorAll("input, select, .push-actions button, [type=submit]")) {
     control.disabled = true;
   }
-  byId("wallet-recipient").textContent = "Registry search runs in this browser. A live check sends the public address directly to the named provider.";
+  byId("wallet-recipient").textContent = "Addresses are never logged. Live lookups query the public provider above. Registry checks stay in this browser.";
   byId("lookup-notice").textContent = "Search runs in this browser against the notable-address snapshot.";
   byId("simulate").querySelector("[type=submit]").textContent = "Run local example";
-  byId("wallet-section").querySelector(".wallet-trust").textContent = "Search the downloaded registry snapshot or request balance and activity from a live provider.";
 } else {
   loadAlertSettings().catch(() => {});
   syncPushToggle();

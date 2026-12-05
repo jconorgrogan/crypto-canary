@@ -126,7 +126,9 @@ def write_frontend(output, status, heartbeat):
 
     pages_url = "https://jconorgrogan.github.io/crypto-canary/"
     live_url = "https://crypto-canary.onrender.com/"
-    html = html.replace(live_url + "static/og-card.png", pages_url + "og-card.png")
+    html = html.replace(live_url + "static/og-card.png",
+                        versioned_asset_url(pages_url + "og-card.png", output / "og-card.png"))
+    html = html.replace(f'rel="canonical" href="{live_url}"', f'rel="canonical" href="{pages_url}"')
     html = html.replace(f'property="og:url" content="{live_url}"', f'property="og:url" content="{pages_url}"')
 
     assessment = status["confidence_assessment"]
@@ -151,6 +153,7 @@ def write_frontend(output, status, heartbeat):
     html = html.replace('<dl id="confidence-rules-list"></dl>', f'<dl id="confidence-rules-list">{rules}</dl>')
     html = html.replace('id="rules-unavailable">Loading alert rules…', 'id="rules-unavailable" hidden>Alert rules unavailable.')
 
+    html = html.replace("Registry checks go to Crypto Canary.", "Registry checks stay in this browser.")
     html = html.replace('href="/metrics"', 'href="./metrics.html"')
     (output / "index.html").write_text(html, encoding="utf-8")
     metrics = (frontend / "metrics.html").read_text(encoding="utf-8")
@@ -159,6 +162,8 @@ def write_frontend(output, status, heartbeat):
     metrics = metrics.replace('href="/static/favicon.svg"', 'href="./favicon.svg"').replace('href="/"', 'href="./"')
     metrics = metrics.replace('<script src="./metrics.js', '<script>window.__CANARY_STATIC__ = true;</script>\n'
                               '  <script src="./metrics.js')
+    metrics = metrics.replace(f'rel="canonical" href="{live_url}metrics"',
+                              f'rel="canonical" href="{pages_url}metrics.html"')
     (output / "metrics.html").write_text(metrics, encoding="utf-8")
     (output / ".nojekyll").touch()
 

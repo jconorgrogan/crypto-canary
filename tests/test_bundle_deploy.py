@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import struct
 import textwrap
 import tempfile
 import unittest
@@ -33,6 +34,21 @@ def json_tree(value):
 
 
 class PublicArtifactsTests(unittest.TestCase):
+    def test_pages_workflows_configure_artifact_and_retry_failed_deploy(self):
+        workflows = APP_ROOT / ".github/workflows"
+        heartbeat = (workflows / "canary-heartbeat.yml").read_text()
+        self.assertIn("  build:\n    runs-on: ubuntu-latest", heartbeat)
+        self.assertIn("  deploy:\n    needs: build", heartbeat)
+        for path in ("canary-heartbeat.yml", "scheduled-sweep.yml"):
+            with self.subTest(workflow=path):
+                workflow = (workflows / path).read_text()
+                self.assertLess(workflow.index("actions/configure-pages@v5"),
+                                workflow.index("actions/upload-pages-artifact@v3"))
+                self.assertIn("id: deploy\n        continue-on-error: true", workflow)
+                self.assertIn("if: steps.deploy.outcome != 'success'\n        run: sleep 15", workflow)
+                self.assertIn("id: deploy_retry\n        if: steps.deploy.outcome != 'success'", workflow)
+                self.assertIn("steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url", workflow)
+
     def test_scheduled_sweep_pulls_before_scan_and_retries_conflicting_push(self):
         workflow = (APP_ROOT / ".github/workflows/scheduled-sweep.yml").read_text()
         self.assertLess(workflow.index("git pull --ff-only origin main"),
@@ -124,12 +140,25 @@ sleep() { :; }
         for name in ("styles.css", "app.js"):
             version = hashlib.sha256((docs / name).read_bytes()).hexdigest()[:8]
             self.assertIn(f"./{name}?v={version}", html)
+        pages = "https://jconorgrogan.github.io/crypto-canary/"
+        self.assertIn(f'<link rel="canonical" href="{pages}">', html)
+        self.assertIn('<meta name="twitter:creator" content="@jconorgrogan">', html)
+        card = (docs / "og-card.png").read_bytes()
+        self.assertEqual(card[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(card[12:16], b"IHDR")
+        self.assertEqual(struct.unpack(">II", card[16:24]), (1200, 630))
+        self.assertLess(len(card), 160_000)
+        version = hashlib.sha256(card).hexdigest()[:8]
+        self.assertIn(f'<meta property="og:image" content="{pages}og-card.png?v={version}">', html)
+        self.assertIn(f'<meta name="twitter:image" content="{pages}og-card.png?v={version}">', html)
         metrics = (docs / "metrics.html").read_text()
+        self.assertIn(f'<link rel="canonical" href="{pages}metrics.html">', metrics)
         for name in ("styles.css", "metrics.js"):
             version = hashlib.sha256((docs / name).read_bytes()).hexdigest()[:8]
             self.assertIn(f"./{name}?v={version}", metrics)
         self.assertIn("window.__CANARY_STATIC__ = true", metrics)
         self.assertIn('href="./metrics.html"', html)
+        self.assertIn("Registry checks stay in this browser.", html)
         from backend.metrics import validate_checkpoint
         validate_checkpoint(json.loads((docs / "api/site-metrics.json").read_bytes()))
         self.assertLess(sum(p.stat().st_size for p in docs.rglob("*") if p.is_file()), 3_000_000)
@@ -187,7 +216,12 @@ class BundleDeployTests(unittest.TestCase):
         for asset in ("styles.css", "app.js"):
             version = hashlib.sha256(self.get(f"/static/{asset}").content).hexdigest()[:8]
             self.assertIn(f"/static/{asset}?v={version}", page.text)
+        self.assertIn('<link rel="canonical" href="https://crypto-canary.onrender.com/">', page.text)
+        card = self.get("/static/og-card.png?v=check")
+        self.assertEqual(card.headers["content-type"], "image/png")
+        self.assertEqual(card.content, (APP_ROOT / "frontend/og-card.png").read_bytes())
         metrics = self.get("/metrics")
+        self.assertIn('<link rel="canonical" href="https://crypto-canary.onrender.com/metrics">', metrics.text)
         for asset in ("styles.css", "metrics.js"):
             version = hashlib.sha256(self.get(f"/static/{asset}").content).hexdigest()[:8]
             self.assertIn(f"/static/{asset}?v={version}", metrics.text)
