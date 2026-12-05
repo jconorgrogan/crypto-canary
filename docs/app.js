@@ -1340,6 +1340,20 @@ const economicRiskReuseTypes = new Set(["P2PKH", "P2WPKH", "P2SH", "P2WSH"]);
 const riskSatsPerBtc = 100_000_000;
 const riskCostLabel = (cost) => format(cost, compactRiskCost).replace(/K$/, "k");
 const riskMoney = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const riskSmallRate = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
+
+const riskBoundFormatters = new Map();
+
+function economicRiskBoundFormat(value, formatter, roundingMode) {
+  if (!riskBoundFormatters.has(formatter)) {
+    const options = formatter.resolvedOptions();
+    riskBoundFormatters.set(formatter, {
+      floor: new Intl.NumberFormat("en-US", { ...options, roundingMode: "floor" }),
+      ceil: new Intl.NumberFormat("en-US", { ...options, roundingMode: "ceil" })
+    });
+  }
+  return format(value, riskBoundFormatters.get(formatter)[roundingMode]);
+}
 
 // Convert the decimal spelling of a quote to an integer ratio before flooring.
 function economicRiskDecimalRatio(value) {
@@ -1366,22 +1380,31 @@ function economicRiskSamples(risk) {
       all_addresses: total(counts, false), single_key_btc: total(sats, true) / riskSatsPerBtc,
       single_key_addresses: total(counts, true) };
   });
-  return (risk.curve ?? []).map((row) => ({ ...row, cutoff: Math.round(row.min_btc * riskSatsPerBtc) }));
+  // Inclusive tiers measure balances >= minimum, equivalently > minimum minus one satoshi.
+  return (risk.curve ?? []).map((row) => {
+    // Legacy empirical USD milestones have a rounded BTC minimum; recover the original cutoff.
+    const usdMilestone = risk.cliff_50btc && [1e9, 1e8, 1e7, 1e6, 1e5].includes(row.cost_usd);
+    const [numerator, denominator] = usdMilestone
+      ? economicRiskDecimalRatio(row.cost_usd) : economicRiskDecimalRatio(row.min_btc);
+    const [priceNum, priceDen] = usdMilestone ? economicRiskDecimalRatio(risk.btc_usd_reference) : [1n, 1n];
+    const cutoff = Number((numerator * priceDen * BigInt(riskSatsPerBtc) - 1n) / (denominator * priceNum));
+    return { ...row, cutoff, all_btc: row.all_satoshis / riskSatsPerBtc,
+      single_key_btc: row.single_key_satoshis / riskSatsPerBtc };
+  });
 }
 
 function economicRiskBounds(risk, samples, selection, price) {
   const cutoff = economicRiskCutoff(selection, price);
-  const strict = Boolean(risk.script_curve?.rows?.length);
   const empty = { all_btc: 0, all_addresses: 0, single_key_btc: 0, single_key_addresses: 0,
     sats: risk.script_curve?.types.map(() => 0), counts: risk.script_curve?.types.map(() => 0) };
   const floor = samples.at(-1);
-  if (cutoff < riskSatsPerBtc) {
+  if (cutoff < floor.cutoff || (risk.script_curve?.rows?.length && cutoff < riskSatsPerBtc)) {
     return { lower: floor, upper: null, belowFloor: true };
   }
-  // Legacy curve is inclusive; even at an equal cutoff only the next stricter row is confirmed.
+  // All samples now represent strict cutoffs.
   const upperIndex = samples.findIndex((row) => row.cutoff <= cutoff);
   const upper = samples[upperIndex] ?? floor;
-  if (strict && upper.cutoff === cutoff) return { lower: upper, upper };
+  if (upper.cutoff === cutoff) return { lower: upper, upper };
   const lower = samples[upperIndex - 1] ?? empty;
   return { lower, upper };
 }
@@ -1393,23 +1416,29 @@ function economicRiskExact(bounds, mode) {
 
 function economicRiskRange(bounds, mode, metric, formatter) {
   const key = mode + "_" + metric;
-  const first = format(bounds.lower[key], formatter);
-  if (economicRiskExact(bounds, mode)) return first;
+  if (economicRiskExact(bounds, mode)) return format(bounds.lower[key], formatter);
+  const first = economicRiskBoundFormat(bounds.lower[key], formatter, "floor");
   if (!bounds.upper) return "At least " + first;
-  return first + "–" + format(bounds.upper[key], formatter);
+  return first + "–" + economicRiskBoundFormat(bounds.upper[key], formatter, "ceil");
 }
 
 function economicRiskCliff(risk, samples) {
-  if (!risk.script_curve) return null;
   const inclusive50 = samples.find((row) => row.cutoff === 50 * riskSatsPerBtc - 1);
   const inclusive501 = samples.find((row) => row.cutoff === 50.1 * riskSatsPerBtc - 1);
-  if (!inclusive50 || !inclusive501) return null;
-  return { btc: inclusive50.all_btc - inclusive501.all_btc,
-    addresses: inclusive50.all_addresses - inclusive501.all_addresses,
-    singleAddresses: inclusive50.single_key_addresses - inclusive501.single_key_addresses,
-    singleBtc: inclusive50.single_key_btc - inclusive501.single_key_btc,
-    exact50: inclusive50.all_addresses - samples.find((row) => row.cutoff === 50 * riskSatsPerBtc).all_addresses,
-    near50: inclusive50.all_addresses - samples.find((row) => row.cutoff === 5_000_010_000).all_addresses };
+  const empirical = risk.script_curve?.rows?.length;
+  if (!empirical && !risk.cliff_50btc) return null;
+  const cliff = { btc: risk.cliff_50btc?.cliff_delta_btc };
+  if (inclusive50 && inclusive501) {
+    if (empirical || cliff.btc == null) cliff.btc = inclusive50.all_btc - inclusive501.all_btc;
+    cliff.addresses = inclusive50.all_addresses - inclusive501.all_addresses;
+    cliff.singleAddresses = inclusive50.single_key_addresses - inclusive501.single_key_addresses;
+    cliff.singleBtc = inclusive50.single_key_btc - inclusive501.single_key_btc;
+  }
+  if (empirical && inclusive50) {
+    cliff.exact50 = inclusive50.all_addresses - samples.find((row) => row.cutoff === 50 * riskSatsPerBtc)?.all_addresses;
+    cliff.near50 = inclusive50.all_addresses - samples.find((row) => row.cutoff === 5_000_010_000)?.all_addresses;
+  }
+  return Number.isFinite(cliff.btc) ? cliff : null;
 }
 
 function economicRiskBar(parts, labelText) {
@@ -1424,7 +1453,24 @@ function economicRiskBar(parts, labelText) {
   return bar;
 }
 
-function renderEconomicRiskComposition(risk, bounds, cost, price, mode) {
+// Floor exact dollar ratios to cents before formatting a guaranteed amount.
+function economicRiskProfitFloor(btc, addresses, selection, price) {
+  const [priceNum, priceDen] = economicRiskDecimalRatio(price);
+  const grossNum = BigInt(Math.round(btc * riskSatsPerBtc)) * priceNum;
+  const grossDen = BigInt(riskSatsPerBtc) * priceDen;
+  const [selectionNum, selectionDen] = economicRiskDecimalRatio(selection.value);
+  const spendNum = BigInt(addresses) * selectionNum * (selection.unit === "btc" ? priceNum : 1n);
+  const spendDen = selectionDen * (selection.unit === "btc" ? priceDen : 1n);
+  const floorCents = (num, den) => {
+    const scaled = num * 100n;
+    const cents = scaled / den - BigInt(scaled < 0n && scaled % den !== 0n);
+    return Number(cents) / 100;
+  };
+  return [floorCents(grossNum, grossDen), floorCents(spendNum, spendDen),
+    floorCents(grossNum * spendDen - spendNum * grossDen, grossDen * spendDen)];
+}
+
+function renderEconomicRiskComposition(risk, bounds, selection, cost, price, mode) {
   const composition = byId("economic-risk-composition");
   const profit = byId("economic-risk-profit");
   const confirmed = bounds.lower;
@@ -1454,7 +1500,7 @@ function renderEconomicRiskComposition(risk, bounds, cost, price, mode) {
       fill.style.width = proportion + "%";
       bars.append(append(el("div", "economic-risk-script-row"),
         append(el("div", "economic-risk-script-label"), el("span", "", economicRiskScriptLabels[row.type] + " · " + row.type),
-          el("span", "mono", format(row.btc) + " BTC · " + percent(proportion))),
+          el("span", "mono", (exact ? format(row.btc) : economicRiskBoundFormat(row.btc, whole, "floor")) + " BTC · " + percent(proportion))),
         append(el("div", "economic-risk-script-track"), fill)));
     }
     const reused = records.filter((row) => economicRiskReuseTypes.has(row.type)).reduce((sum, row) => sum + row.btc, 0);
@@ -1472,19 +1518,22 @@ function renderEconomicRiskComposition(risk, bounds, cost, price, mode) {
   const gross = btc * price;
   const spend = addresses * cost;
   const net = gross - spend;
+  const [grossDisplay, spendDisplay, netDisplay] = exact ? [gross, spend, net] : economicRiskProfitFloor(btc, addresses, selection, price);
+  const profitFormat = (amount, formatter) => exact ? format(amount, formatter) : economicRiskBoundFormat(amount, formatter, "floor");
   const values = append(el("dl", "economic-risk-profit-values"), ...[
-    ["Gross value", gross], ["Modeled spend", spend], ["Modeled net", net]
+    ["Gross value", grossDisplay], ["Modeled spend", spendDisplay], ["Modeled net", netDisplay]
   ].map(([label, amount]) => {
-    const value = el("dd", label === "Modeled net" ? "economic-risk-net" : "", (exact ? "" : "≥ ") + format(amount, riskMoney));
-    value.title = qualifier + format(amount, usd);
+    const value = el("dd", label === "Modeled net" ? "economic-risk-net" : "", (exact ? "" : "≥ ") + profitFormat(amount, riskMoney));
+    value.title = qualifier + profitFormat(amount, usd);
     return append(el("div"), el("dt", "", label), value);
   }));
   profit.replaceChildren(el("h3", "", "Modeled profit"), el("p", "economic-risk-context", exact ? "Before fees and other costs" : "Confirmed portion · " + qualifier.toLowerCase() + "this much net"),
     economicRiskBar([[spend, "economic-risk-spend-fill"], [net, "economic-risk-net-fill"]],
-      "Modeled key-breaking spend " + format(spend, usd) + ", modeled net " + format(net, usd)),
+      "Modeled key-breaking spend " + qualifier + profitFormat(spendDisplay, usd) + ", modeled net " + qualifier + profitFormat(netDisplay, usd)),
     values, el("p", "economic-risk-profit-note", mode === "all" ? "Assumes one break per address. Some scripts require multiple signatures; keys are not deduplicated."
       : "Assumes one break per qualifying single-key address. Keys are not deduplicated."));
-  if (!risk.script_curve) profit.append(el("p", "economic-risk-profit-note", "Coarse balance tiers only; script composition unavailable."));
+  if (!risk.script_curve) profit.append(el("p", "economic-risk-profit-note", risk.cliff_50btc
+    ? "Empirical balance samples; script composition unavailable." : "Coarse balance tiers only; script composition unavailable."));
 }
 
 function renderEconomicRiskCompute(cost) {
@@ -1492,7 +1541,8 @@ function renderEconomicRiskCompute(cost) {
   const duration = minutes >= 365 * 24 * 60 ? format(minutes / (365 * 24 * 60), hundredths) + " years"
     : minutes >= 24 * 60 ? format(minutes / (24 * 60)) + " days"
       : minutes >= 60 ? format(minutes / 60, hundredths) + " hours" : format(minutes) + " min";
-  byId("economic-risk-compute").textContent = riskCostLabel(cost) + "/key ≈ " + duration + "/key · " + format(100_000_000 / cost, hundredths) + " keys/year";
+  const rate = 100_000_000 / cost;
+  byId("economic-risk-compute").textContent = riskCostLabel(cost) + "/key ≈ " + duration + "/key · " + format(rate, rate < .01 ? riskSmallRate : hundredths) + " keys/year";
   const position = (time) => Math.max(0, Math.min(100, 100 * Math.log(time / 10) / Math.log(365 * 24 * 60 / 10)));
   const marker = (time, text, className = "") => {
     const dot = el("span", "compute-marker " + className);
@@ -1527,7 +1577,7 @@ function renderEconomicRiskChart() {
   const container = byId("economic-risk-chart");
   const width = container.clientWidth;
   if (width < 140) return;
-  const points = samples.filter((row) => row.cutoff >= riskSatsPerBtc);
+  const points = risk.script_curve?.rows?.length ? samples.filter((row) => row.cutoff >= riskSatsPerBtc) : samples;
   const { activeBtcUsd: price } = economicRiskPrice();
   const mode = state.economicRiskMode;
   const readout = byId("economic-risk-readout");
@@ -1539,7 +1589,7 @@ function renderEconomicRiskChart() {
   const mobile = width < 500;
   const height = mobile ? 300 : 320;
   const left = 36, right = width - 24, top = 30, bottom = height - 52;
-  const lowCost = price;
+  const lowCost = points.at(-1).cutoff / riskSatsPerBtc * price;
   const highCost = points[0].cutoff / riskSatsPerBtc * price;
   const highLog = Math.log10(highCost), logSpan = highLog - Math.log10(lowCost);
   const x = (cost) => left + (right - left) * Math.max(0, Math.min(1, (highLog - Math.log10(cost)) / logSpan));
@@ -1553,16 +1603,22 @@ function renderEconomicRiskChart() {
   const cliff = economicRiskCliff(risk, samples);
   const cliffSummary = byId("economic-risk-cliff-summary");
   cliffSummary.hidden = !cliff || !mobile;
-  const cliffText = cliff ? "+" + format(cliff.btc, compactBtc) + " BTC · " + format(cliff.addresses) + " addresses" : "";
+  const singleCliff = mode === "single_key" && Number.isFinite(cliff?.singleBtc);
+  const cliffBtc = singleCliff ? cliff.singleBtc : cliff?.btc;
+  const cliffAddresses = singleCliff ? cliff.singleAddresses : cliff?.addresses;
+  const cliffText = cliff ? "+" + format(cliffBtc, compactBtc) + " BTC"
+    + (Number.isFinite(cliffAddresses) ? " · " + format(cliffAddresses) + " addresses" : "")
+    + (mode === "single_key" && !singleCliff ? " (all exposed)" : "") : "";
   const cliffCost = format(50 * price, usd);
   if (cliff) cliffSummary.textContent = "50 BTC Satoshi cliff (" + cliffCost + ") · " + cliffText + " in the [50, 50.1) BTC band";
   const note = byId("economic-risk-note");
   note.hidden = !cliff;
-  if (cliff) note.textContent = "The [50, 50.1) BTC band adds " + cliffText.slice(1) + ". Early P2PK concentration: "
-    + format(cliff.singleAddresses) + " single-key addresses hold " + format(cliff.singleBtc)
-    + " BTC. " + format(cliff.exact50) + " addresses hold exactly 50 BTC; " + format(cliff.near50)
-    + " hold 50 to 50.0001 BTC inclusive. Script type and balance do not identify owners. "
-    + "The broader P2PK census uses 49.9–50.1 BTC inclusive.";
+  if (cliff) note.textContent = "The [50, 50.1) BTC band adds " + cliffText.slice(1) + ". "
+    + (Number.isFinite(cliff.singleAddresses) ? "Early P2PK concentration: " + format(cliff.singleAddresses)
+      + " single-key addresses hold " + format(cliff.singleBtc) + " BTC. " : "")
+    + (Number.isFinite(cliff.exact50) && Number.isFinite(cliff.near50) ? format(cliff.exact50)
+      + " addresses hold exactly 50 BTC; " + format(cliff.near50) + " hold 50 to 50.0001 BTC inclusive. " : "")
+    + "Script type and balance do not identify owners. The broader P2PK census uses 49.9–50.1 BTC inclusive.";
 
   // Reuse the SVG slider on price, coverage and width changes to preserve keyboard focus.
   if (!container.economicRiskChart) {
@@ -1573,10 +1629,11 @@ function renderEconomicRiskChart() {
     const target = svg("rect", { class: "economic-risk-target", tabindex: 0, role: "slider",
       "aria-label": "Cost to break one key", "aria-valuemin": 1 });
     root.append(plot, crosshair, thumb, target);
-    container.economicRiskChart = { root, plot, crosshair, thumb, target };
+    container.economicRiskChart = { root, plot, crosshair, thumb, target, activePointerId: null, preview: null };
     container.replaceChildren(root);
   }
-  const { root, plot, crosshair, thumb, target } = container.economicRiskChart;
+  const chart = container.economicRiskChart;
+  const { root, plot, crosshair, thumb, target } = chart;
   root.setAttribute("viewBox", `0 0 ${width} ${height}`);
   root.setAttribute("height", height);
   root.setAttribute("class", mode === "single_key" ? "economic-risk-single-mode" : "");
@@ -1587,13 +1644,21 @@ function renderEconomicRiskChart() {
       svg("text", { x: left - 7, y: y(value) + 4, "text-anchor": "end" }, value ? value / 1_000_000 + "M" : "0"));
   }
   const axisCosts = [highCost, ...[1e9, 1e8, 1e7, 1e6, 1e5].filter((cost) => cost < highCost && cost > lowCost), lowCost];
-  let previousX = -Infinity;
+  // 12px monospace text: reserve the right-aligned final label before adding ticks.
+  const labelWidth = (cost) => riskCostLabel(cost).length * 7.5;
+  const finalLabelLeft = right - labelWidth(lowCost);
+  let previousX = -Infinity, previousLabelRight = -Infinity;
   for (const cost of axisCosts) {
     const axisX = x(cost);
-    if (cost !== lowCost && (axisX - previousX < (mobile ? 75 : 60) || right - axisX < 52)) continue;
+    const width = labelWidth(cost);
+    const labelLeft = cost === highCost ? axisX : axisX - width / 2;
+    const labelRight = cost === highCost ? axisX + width : axisX + width / 2;
+    if (cost !== lowCost && (axisX - previousX < (mobile ? 75 : 60)
+      || labelLeft - previousLabelRight < 8 || finalLabelLeft - labelRight < 8)) continue;
     plot.append(svg("line", { x1: axisX, x2: axisX, y1: bottom, y2: bottom + 4, class: "baseline" }),
       svg("text", { x: axisX, y: bottom + 24, "text-anchor": cost === lowCost ? "end" : cost === highCost ? "start" : "middle" }, riskCostLabel(cost)));
     previousX = axisX;
+    previousLabelRight = labelRight;
   }
   plot.append(svg("text", { x: (left + right) / 2, y: height - 8, "text-anchor": "middle", class: "economic-risk-axis-title" }, "Cost to break one key"));
   const hatch = svg("pattern", { id: "economic-risk-hatch", width: 7, height: 7, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
@@ -1665,7 +1730,7 @@ function renderEconomicRiskChart() {
       target.setAttribute("aria-valuenow", nearestX(position) + 1);
       target.setAttribute("aria-valuetext", costText + " per key, " + amount(mode) + ", " + count(mode));
     }
-    renderEconomicRiskComposition(risk, bounds, cost, price, mode);
+    renderEconomicRiskComposition(risk, bounds, selection, cost, price, mode);
     renderEconomicRiskCompute(cost);
   }
   function commit(selection, pinned = true) {
@@ -1682,26 +1747,35 @@ function renderEconomicRiskChart() {
   };
   for (const control of controls) control.onclick = () => commit(controlSelection(control));
   pin.onclick = () => commit(shown, !state.economicRiskPinned);
-  let dragging = false;
   target.onpointermove = (event) => {
+    if (chart.activePointerId != null && event.pointerId !== chart.activePointerId) return;
     const selection = nearestEvent(event);
-    if (sameSelection(selection, shown)) return;
-    if (dragging) commit(selection); else show(selection, false);
+    if (chart.activePointerId != null) chart.preview = selection;
+    if (!sameSelection(selection, shown)) show(selection, false);
   };
   target.onpointerdown = (event) => {
-    dragging = true;
+    if (chart.activePointerId != null) return;
+    chart.activePointerId = event.pointerId;
     target.setPointerCapture?.(event.pointerId);
-    commit(nearestEvent(event));
+    chart.preview = nearestEvent(event);
+    show(chart.preview, false);
   };
   target.onpointerup = (event) => {
-    if (dragging) commit(nearestEvent(event));
-    dragging = false;
+    if (event.pointerId !== chart.activePointerId) return;
+    chart.activePointerId = null;
+    chart.preview = null;
+    commit(nearestEvent(event));
   };
-  target.onpointercancel = () => { dragging = false; show(state.economicRiskSelection); };
-  target.onpointerleave = () => { if (!dragging) show(state.economicRiskSelection); };
-  target.onblur = () => show(state.economicRiskSelection);
+  target.onpointercancel = (event) => {
+    if (event.pointerId !== chart.activePointerId) return;
+    chart.activePointerId = null;
+    chart.preview = null;
+    show(state.economicRiskSelection);
+  };
+  target.onpointerleave = () => { if (chart.activePointerId == null) show(state.economicRiskSelection); };
+  target.onblur = () => { if (chart.activePointerId == null) show(state.economicRiskSelection); };
   target.onkeydown = (event) => {
-    const cutoff = economicRiskCutoff(shown, price);
+    const cutoff = economicRiskCutoff(state.economicRiskSelection, price);
     const atOrBelow = points.findIndex((point) => point.cutoff <= cutoff);
     const leftIndex = atOrBelow < 0 ? last : atOrBelow - 1;
     const rightIndex = atOrBelow < 0 ? last : atOrBelow + Number(points[atOrBelow].cutoff === cutoff);
@@ -1709,10 +1783,12 @@ function renderEconomicRiskChart() {
     if (next == null && !["Escape", "Enter", " "].includes(event.key)) return;
     event.preventDefault();
     if (event.key === "Escape") show(state.economicRiskSelection);
-    else if (event.key === "Enter" || event.key === " ") commit(shown, !state.economicRiskPinned);
+    else if (event.key === "Enter" || event.key === " ") commit(state.economicRiskSelection, !state.economicRiskPinned);
+    else if (atOrBelow < 0 && ["ArrowRight", "ArrowUp"].includes(event.key)) show(state.economicRiskSelection);
     else commit(selectionFor(Math.max(0, Math.min(last, next))));
   };
   commit(state.economicRiskSelection, state.economicRiskPinned);
+  if (chart.activePointerId != null && chart.preview) show(chart.preview, false);
 }
 
 function renderHeatmap() {

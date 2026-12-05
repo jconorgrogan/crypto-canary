@@ -50,7 +50,7 @@ class Element {
   get lastElementChild() { return this.children.at(-1); }
 }
 
-function client({ width = 760, coarse = false } = {}) {
+function client({ width = 760, coarse = false, legacy = false } = {}) {
   const ids = new Map();
   const get = (id) => {
     if (!ids.has(id)) ids.set(id, new Element());
@@ -89,8 +89,8 @@ function client({ width = 760, coarse = false } = {}) {
   });
   vm.runInContext(source, context);
   context.exposure = structuredClone(exposure);
+  if (coarse || legacy) delete context.exposure.economic_risk.script_curve;
   if (coarse) {
-    delete context.exposure.economic_risk.script_curve;
     context.exposure.economic_risk.curve = context.exposure.economic_risk.thresholds.filter((row) => row.min_btc >= 1);
     context.exposure.economic_risk.cliff_50btc = null;
   }
@@ -110,7 +110,7 @@ function client({ width = 760, coarse = false } = {}) {
 }
 
 test("defaults to the exact $25M snapshot cohort and ranked composition", () => {
-  const { get, selection, slider, pickMode, presets } = client();
+  const { get, selection, slider, pickMode, presets, run } = client();
   assert.deepEqual(selection(), { unit: "usd", value: 25_000_000 });
   assert.equal(get("economic-risk-cost").textContent, "$25M per key");
   assert.equal(get("economic-risk-all").textContent, "3.86M BTC");
@@ -134,6 +134,13 @@ test("defaults to the exact $25M snapshot cohort and ranked composition", () => 
   assert.equal(get("economic-risk-all").textContent, "All exposed: 3.86M BTC across 1,123 addresses");
   assert.match(get("economic-risk-profit").textContent, /Gross value\$106.37BModeled spend\$20.33BModeled net\$86.05B/);
   assert.match(get("economic-risk-composition").textContent, /Single-key group by script type/);
+  assert.match(plot.textContent, /50 BTC Satoshi cliff\+1.70M BTC · 34,028 addresses/);
+  assert.doesNotMatch(plot.textContent, /34,055 addresses/);
+  get("economic-risk-chart").clientWidth = 390;
+  // Coverage remains selected across responsive redraws.
+  run("renderEconomicRisk()");
+  assert.equal(get("economic-risk-cliff-summary").hidden, false);
+  assert.match(get("economic-risk-cliff-summary").textContent, /\+1.70M BTC · 34,028 addresses/);
 });
 
 test("USD and BTC selections preserve their denomination across scenario changes", () => {
@@ -163,7 +170,7 @@ test("live prices bracket adjacent confirmed samples without interpolation", () 
   pickPrice("live");
   assert.deepEqual(selection(), { unit: "usd", value: 25_000_000 });
   assert.equal(get("economic-risk-price-label").textContent, "last hourly");
-  assert.equal(get("economic-risk-all").textContent, "3.67M–3.81M BTC");
+  assert.equal(get("economic-risk-all").textContent, "3.67M–3.82M BTC");
   assert.match(get("economic-risk-addresses").textContent, /^818–1,033 addresses/);
   assert.match(get("economic-risk-composition").textContent, /Confirmed portion/);
   assert.match(get("economic-risk-profit").textContent, /Confirmed portion · at least/);
@@ -174,6 +181,27 @@ test("live prices bracket adjacent confirmed samples without interpolation", () 
   run("state.liveBtcUsd = null; state.heartbeat.btc_usd_live = null; renderEconomicRisk()");
   assert.equal(get("economic-risk-price-label").textContent, "snapshot");
   assert.equal(get("economic-risk-cost").textContent, "$25M per key");
+});
+
+test("live monetary guarantees and BTC ranges round outward, including tooltips", () => {
+  const { get, run } = client();
+  run('state.economicRiskPriceMode = "live"; state.liveBtcUsd = 49343.4; renderEconomicRisk()');
+  assert.match(get("economic-risk-all").textContent, /^3\.85M–/);
+  const profit = get("economic-risk-profit");
+  const net = profit.children.find((node) => node.tagName === "DL").children[2].children[1];
+  assert.equal(net.textContent, "≥ $162.33B");
+  assert.equal(net.title, "At least $162,336,125,853.56");
+  assert.equal(run('economicRiskProfitFloor(3858897.55982867, 1123, {unit:"usd",value:25000000}, 49343.4)[2]'), 162336125853.64);
+  const tooltipNet = Number(net.title.replace(/[^0-9.]/g, ""));
+  assert.ok(tooltipNet <= 162_336_125_853.57);
+  assert.equal(run('economicRiskBoundFormat(3858897.56, compactBtc, "floor")'), "3.85M");
+  assert.equal(run('economicRiskBoundFormat(3858897.56, compactBtc, "ceil")'), "3.86M");
+  assert.equal(run('economicRiskBoundFormat(1234.567, hundredths, "floor")'), "1,234.56");
+  assert.equal(run('economicRiskBoundFormat(1234.567, hundredths, "ceil")'), "1,234.57");
+  const bounds = JSON.parse(run('JSON.stringify(economicRiskBounds(state.exposure.economic_risk, economicRiskSamples(state.exposure.economic_risk), state.economicRiskSelection, 49343.4))'));
+  const [low, high] = get("economic-risk-all").title.replace(/,/g, "").replace(" BTC", "").split("–").map(Number);
+  assert.ok(low <= bounds.lower.all_btc);
+  assert.ok(high >= bounds.upper.all_btc);
 });
 
 test("pointer preview restores the committed pin, dragging and keyboard commit", () => {
@@ -209,8 +237,99 @@ test("pointer preview restores the committed pin, dragging and keyboard commit",
   assert.equal(get("economic-risk-pin").getAttribute("aria-pressed"), "true");
 });
 
+test("mobile pointer cancellation preserves the committed pin even across redraws", () => {
+  const { get, selection, slider, run } = client({ width: 390 });
+  const target = slider();
+  const at = (fraction, pointerId = 7) => {
+    const bounds = target.getBoundingClientRect();
+    return { clientX: bounds.left + bounds.width * fraction, pointerId };
+  };
+  const aria = target.getAttribute("aria-valuetext");
+  target.onpointerdown(at(1));
+  assert.match(get("economic-risk-cost").textContent, /^1 BTC /);
+  assert.deepEqual(selection(), { unit: "usd", value: 25_000_000 });
+  assert.equal(target.getAttribute("aria-valuetext"), aria);
+  target.onpointercancel(at(1));
+  assert.equal(get("economic-risk-cost").textContent, "$25M per key");
+  assert.deepEqual(selection(), { unit: "usd", value: 25_000_000 });
+  assert.equal(get("economic-risk-pin").getAttribute("aria-pressed"), "true");
+  target.onpointerdown(at(0));
+  get("economic-risk-chart").clientWidth = 815;
+  run("renderEconomicRisk()");
+  assert.equal(slider(), target);
+  assert.match(get("economic-risk-cost").textContent, /^200,000 BTC /);
+  target.onpointermove(at(1, 8));
+  assert.match(get("economic-risk-cost").textContent, /^200,000 BTC /);
+  target.onpointermove(at(1));
+  assert.match(get("economic-risk-cost").textContent, /^1 BTC /);
+  assert.deepEqual(selection(), { unit: "usd", value: 25_000_000 });
+  target.onpointerup(at(1));
+  target.onpointerleave();
+  assert.deepEqual(selection(), { unit: "btc", value: 1 });
+  assert.match(get("economic-risk-cost").textContent, /^1 BTC /);
+});
+
+test("keyboard starts from the committed selection and clamps below the plot", () => {
+  const baseline = client();
+  baseline.key("ArrowLeft");
+  const expected = baseline.selection();
+  const { get, slider, key, selection, pickPrice, pickPreset } = client();
+  const target = slider();
+  const bounds = target.getBoundingClientRect();
+  target.onpointermove({ clientX: bounds.left + bounds.width, pointerId: 1 });
+  assert.match(get("economic-risk-cost").textContent, /^1 BTC /);
+  assert.match(target.getAttribute("aria-valuetext"), /\$25M per key/);
+  key("ArrowLeft");
+  assert.deepEqual(selection(), expected);
+  assert.ok(selection().value * exposure.economic_risk.btc_usd_reference > 25_000_000);
+  pickPrice("250000");
+  pickPreset(100_000);
+  assert.equal(target.getAttribute("aria-valuenow"), target.getAttribute("aria-valuemax"));
+  key("ArrowRight");
+  assert.deepEqual(selection(), { unit: "usd", value: 100_000 });
+  assert.equal(get("economic-risk-cost").textContent, "$100k per key");
+  key("ArrowLeft");
+  assert.deepEqual(selection(), { unit: "btc", value: 1 });
+  key("Home");
+  assert.match(get("economic-risk-compute").textContent, /500\.00 years\/key · 0\.002 keys\/year/);
+});
+
+test("desktop price ticks reserve the full right-aligned live BTC quote", () => {
+  const { get, run } = client({ width: 815 });
+  for (const price of [42100, 43000, 45000]) {
+    run(`state.economicRiskPriceMode = "live"; state.liveBtcUsd = ${price}; renderEconomicRisk()`);
+    const plot = get("economic-risk-chart").economicRiskChart.plot;
+    const ticks = plot.children.filter((node) => node.tagName === "TEXT" && node.getAttribute("y") === "292");
+    assert.equal(ticks.at(-1).textContent, "$" + price / 1000 + "k");
+    let previousRight = -Infinity;
+    for (const tick of ticks) {
+      const width = tick.textContent.length * 7.5;
+      const x = Number(tick.getAttribute("x"));
+      const anchor = tick.getAttribute("text-anchor");
+      const left = anchor === "end" ? x - width : anchor === "middle" ? x - width / 2 : x;
+      assert.ok(left - previousRight >= 8, "Overlapping ticks near " + tick.textContent);
+      previousRight = left + width;
+    }
+    assert.ok(ticks.length >= 3);
+  }
+});
+
+test("legacy empirical payload retains its measured cliff without script composition", () => {
+  const { get, run, pickMode } = client({ width: 390, legacy: true });
+  assert.equal(get("economic-risk-composition").hidden, true);
+  assert.equal(get("economic-risk-cliff-summary").hidden, false);
+  assert.match(get("economic-risk-cliff-summary").textContent, /\+1.70M BTC · 34,055 addresses/);
+  assert.match(get("economic-risk-profit").textContent, /Empirical balance samples/);
+  assert.doesNotMatch(get("economic-risk-profit").textContent, /Coarse balance tiers only/);
+  const cliff = JSON.parse(run("JSON.stringify(economicRiskCliff(state.exposure.economic_risk, economicRiskSamples(state.exposure.economic_risk)))"));
+  assert.equal(cliff.btc, 1702760.24847871);
+  pickMode("single_key");
+  assert.match(get("economic-risk-cliff-summary").textContent, /34,028 addresses/);
+  assert.doesNotMatch(get("economic-risk-note").textContent, /exactly 50 BTC/);
+});
+
 test("CSV-less fallback keeps coarse totals and the selector without composition", () => {
-  const { get, pickPrice, pickPreset, selection } = client({ coarse: true });
+  const { get, pickPrice, pickPreset, selection, key, run } = client({ coarse: true });
   assert.equal(get("economic-risk-visual").hidden, false);
   assert.equal(get("economic-risk-table").hidden, false);
   assert.equal(get("economic-risk-composition").hidden, true);
@@ -221,6 +340,19 @@ test("CSV-less fallback keeps coarse totals and the selector without composition
   assert.deepEqual(selection(), { unit: "btc", value: 50 });
   assert.equal(get("economic-risk-cost").textContent, "50 BTC ($12.5M) per key");
   assert.equal(get("economic-risk-cliff-summary").hidden, true);
+  key("End");
+  assert.deepEqual(selection(), { unit: "btc", value: 0.99999999 });
+  assert.match(get("economic-risk-cost").textContent, /^0\.99999999 BTC/);
+  assert.equal(get("economic-risk-all").title, "7,065,463.61 BTC");
+  const samples = JSON.parse(run("JSON.stringify(economicRiskSamples(state.exposure.economic_risk))"));
+  assert.equal(samples.at(-1).cutoff, 99_999_999);
+  assert.equal(samples[0].cutoff, 9_999_999_999_999);
+  const bounds = JSON.parse(run('JSON.stringify(economicRiskBounds(state.exposure.economic_risk, economicRiskSamples(state.exposure.economic_risk), {unit:"btc",value:1}, 250000))'));
+  assert.equal(bounds.lower.cutoff, 999_999_999);
+  assert.equal(bounds.upper.cutoff, 99_999_999);
+  const line = get("economic-risk-chart").economicRiskChart.plot.children.find((node) => node.getAttribute("class") === "economic-risk-all-line");
+  const endY = Number(line.getAttribute("d").match(/ V([\d.]+)$/)[1]);
+  assert.equal(endY, 268 - (268 - 30) * samples.at(-1).all_btc / 8_000_000);
 });
 
 test("panel disclosures start closed and authored/generated sources contain no forbidden content", () => {
