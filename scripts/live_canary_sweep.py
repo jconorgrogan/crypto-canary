@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+from copy import deepcopy
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -26,6 +27,10 @@ from backend.live_heartbeat import (
 from backend.recent_pulse import BLOCK_LIMIT
 from backend.wakeup_scanner import (FLAGGED, FETCH_ERRORS, corroborated_key_path, fetch_tx_witness_info,
                                     load_full_public_btc_watches, parse_taproot_witness, scan_new_blocks)
+from backend.migration_tracker import (
+    MIGRATION_PATH, BoundedSpent, apply_block_migrations, encode_migration,
+    load_exposed_address_map, read_migration_state, validate_migration_state,
+)
 from backend.metrics import CHECKPOINT_PATH, LIVE_URL, empty_checkpoint, merge_site_metrics, validate_checkpoint
 
 MEMPOOL = "https://mempool.space"
@@ -95,7 +100,7 @@ class PublicChainClient:
                         last_error = RuntimeError(f"Chain provider still returned HTTP {status} after retries")
                         retry_after = response.headers.get("Retry-After", "")
                         if retry_after.isdecimal():
-                            delay = max(delay, int(retry_after))
+                            delay = max(delay, int(retry_after.lstrip("0") or "0") if len(retry_after.lstrip("0")) <= 2 else 30)
                         elif retry_after:
                             try:
                                 retry_at = parsedate_to_datetime(retry_after)
@@ -105,7 +110,7 @@ class PublicChainClient:
             except (TimeoutError, asyncio.TimeoutError, aiohttp.ClientError) as error:
                 last_error = error
             if attempt < 4:
-                await asyncio.sleep(delay)
+                await asyncio.sleep(min(delay, 30))
         raise last_error or RuntimeError("Chain provider request failed after retries")
 
     async def tip_height(self):
@@ -590,7 +595,8 @@ def merge_wakeups(previous, new, now):
     return [entry for entry in ordered if entry["id"] in retained]
 
 
-async def refresh_blocks(client, previous, full_watches, *, now=None, nonce_cache=None, on_update=None):
+async def refresh_blocks(client, previous, full_watches, *, now=None, nonce_cache=None, on_update=None,
+                         migration=None, exposed_map=None, seen_spent=None):
     now = now or datetime.now(UTC)
     nonce_cache = {} if nonce_cache is None else nonce_cache
     blocks, price = await asyncio.gather(client.blocks(), client.btc_usd())
@@ -618,25 +624,91 @@ async def refresh_blocks(client, previous, full_watches, *, now=None, nonce_cach
         state["recent_wakeups"] = [wake for wake in state["recent_wakeups"] if wake["block_height"] <= cursor]
     state["activated_moves"] = canonical_moves(rolling_moves(previous["activated_moves"], now), blocks)
     state["new_activations_24h"] = len(state["activated_moves"])
+    migration_cursor = None
+    migration_fork = None
+    if migration is not None:
+        migration_cursor = migration["last_height"]
+        retained = {b["height"]: b["hash"] for b in migration["recent_blocks"]}
+        if retained:
+            # If the first visible block disagrees, inspect the older retained
+            # heights as well (the normal provider window is only 18 blocks).
+            overlap = blocks
+            if max(retained) < blocks[0]["height"]:
+                # An outage may have hidden a fork behind the newest window.
+                overlap = await client.blocks(end_height=max(retained))
+            if (overlap[0]["height"] in retained
+                    and retained[overlap[0]["height"]] != overlap[0]["hash"]
+                    and min(retained) < overlap[0]["height"]):
+                overlap = await client.blocks(end_height=overlap[0]["height"] - 1) + overlap
+            conflicts = [b["height"] for b in overlap
+                         if b["height"] in retained and b["hash"] != retained[b["height"]]]
+            if migration_cursor > blocks[-1]["height"]:
+                conflicts.append(blocks[-1]["height"] + 1)
+            if conflicts:
+                migration_fork = min(conflicts)
+                migration_cursor = migration_fork - 1
+                if isinstance(seen_spent, BoundedSpent):
+                    seen_spent.rollback(migration_fork)
+    scan_cursor = cursor
+    if migration is not None:
+        # An unseeded tracker starts at the current provider window. Otherwise
+        # use the earlier cursor to share every rawblock download.
+        migration_cursor = blocks[0]["height"] - 1 if migration_cursor is None else migration_cursor
+        scan_cursor = min(cursor, migration_cursor) if cursor is not None else migration_cursor
     scan_window = blocks
-    if cursor is not None and cursor + 1 < blocks[0]["height"]:
+    if scan_cursor is not None and scan_cursor + 1 < blocks[0]["height"]:
         # A long outage can move a gap outside the latest provider window.
         # Catch up from the cursor in bounded windows without skipping heights.
-        scan_window = await client.blocks(end_height=min(cursor + SCAN_LIMIT, blocks[-1]["height"]))
-    selected = [block for block in scan_window if cursor is None or block["height"] > cursor][:SCAN_LIMIT]
+        scan_window = await client.blocks(end_height=min(scan_cursor + SCAN_LIMIT, blocks[-1]["height"]))
+    selected = [block for block in scan_window if scan_cursor is None or block["height"] > scan_cursor][:SCAN_LIMIT]
+    if migration_fork is not None and migration_fork > blocks[-1]["height"]:
+        # A lower canonical tip can orphan blocks without replacement.
+        # Publish the rollback before the heartbeat update, provided the
+        # remaining tip is still represented by retained records.
+        updated = deepcopy(migration)
+        apply_block_migrations(updated, [], replaced_blocks=[migration_fork])
+        if updated["last_hash"] is not None or not updated["blocks_scanned"]:
+            validate_migration_state(updated)
+            migration.update(updated)
+            migration_fork = None
     known = {wake["id"]: wake["concern"] for wake in previous["recent_wakeups"]}
     gap = False
     # The daemon publishes incremental progress; the scheduled sweep uses the same batches.
     batches = [selected[i:i + 3] for i in range(0, len(selected), 3)] or [[]]
     for batch in batches:
-        scanned, new = await scan_new_blocks(client.session, batch, full_watches,
-                                              after_height=cursor, max_blocks=3, nonce_cache=nonce_cache)
+        migration_blocks = []
+        options = {}
+        if migration is not None:
+            options = dict(migration_blocks=migration_blocks if not gap else None,
+                           exposed_map=exposed_map, seen_spent=seen_spent,
+                           migration_after_height=migration_cursor, wakeup_after_height=cursor)
+        try:
+            scanned, new = await scan_new_blocks(client.session, batch, full_watches,
+                                                  after_height=scan_cursor, max_blocks=3, nonce_cache=nonce_cache,
+                                                  **options)
+            if migration_blocks:
+                updated = deepcopy(migration)
+                apply_block_migrations(updated, migration_blocks,
+                                       replaced_blocks=[migration_fork] if migration_fork is not None else None)
+                validate_migration_state(updated)
+                migration.update(updated)
+                migration_fork = None
+                migration_cursor = migration["last_height"]
+        except (Exception, asyncio.CancelledError):
+            # A failed batch must not classify its own inputs as prior spends
+            # when the same heights are retried.
+            if migration_cursor is not None and isinstance(seen_spent, BoundedSpent):
+                seen_spent.rollback(migration_cursor + 1)
+            raise
         if batch and scanned != batch[-1]["height"]:
-            if not gap:
-                cursor = scanned
+            if not gap and scanned is not None:
+                cursor = max(cursor if cursor is not None else scanned, scanned)
             gap = True
-        elif not gap:
-            cursor = scanned
+        elif not gap and scanned is not None:
+            cursor = max(cursor if cursor is not None else scanned, scanned)
+        # Continue scanning wakeup hits after a gap but do not advance either
+        # contiguous migration cursor or the wakeup cursor past that gap.
+        scan_cursor = batch[-1]["height"] if batch else scanned
         by_height = Counter(wake["block_height"] for wake in new)
         flagged = Counter(wake["block_height"] for wake in new if wake["concern"] in FLAGGED)
         for block in blocks:
@@ -741,12 +813,19 @@ async def run_sweep(bundle_dir=ROOT / "bundle_data", heartbeat_path=HEARTBEAT_PA
     previous = build_fallback_heartbeat()
     if not init_baseline and heartbeat_path.exists():
         previous = read_heartbeat(heartbeat_path.read_bytes(), watches, full_watches)
+    migration = None
+    migration_path = (MIGRATION_PATH if heartbeat_path == HEARTBEAT_PATH
+                      else heartbeat_path.with_name(MIGRATION_PATH.name))
+    if migration_path.is_file():
+        migration = read_migration_state(migration_path.read_bytes())
+    migration_options = (dict(migration=migration, exposed_map=load_exposed_address_map(bundle_dir),
+                              seen_spent=BoundedSpent()) if migration is not None else {})
     now = now or datetime.now(UTC)
     async with aiohttp.ClientSession(
         timeout=aiohttp.ClientTimeout(total=18), cookie_jar=aiohttp.DummyCookieJar(), skip_auto_headers={"User-Agent"},
     ) as session:
         client = PublicChainClient(session)
-        previous = await refresh_blocks(client, previous, full_watches, now=now, nonce_cache={})
+        previous = await refresh_blocks(client, previous, full_watches, now=now, nonce_cache={}, **migration_options)
         heartbeat, baseline = await sweep_addresses(client, bundle_dir, watches, previous,
                                                      init_baseline=init_baseline, now=now)
     serialized = encode(heartbeat)
@@ -754,6 +833,9 @@ async def run_sweep(bundle_dir=ROOT / "bundle_data", heartbeat_path=HEARTBEAT_PA
     feed = build_atom_feed(heartbeat)
     if init_baseline:
         atomic_write(Path(bundle_dir) / "live_watch_baseline.json", encode(baseline))
+    if migration is not None:
+        validate_migration_state(migration)
+        atomic_write(migration_path, encode_migration(migration))
     atomic_write(heartbeat_path, serialized)
     atomic_write(feed_path, feed)
     if heartbeat_path == HEARTBEAT_PATH:
@@ -774,7 +856,9 @@ def main():
         if feed != build_atom_feed(heartbeat):
             raise ValueError("Atom feed does not match the public heartbeat")
         validate_checkpoint(json.loads(CHECKPOINT_PATH.read_bytes()))
-        print("Validated public heartbeat, Atom feed and site metrics.")
+        if MIGRATION_PATH.is_file():
+            read_migration_state(MIGRATION_PATH.read_bytes())
+        print("Validated public heartbeat, Atom feed, migration tracker and site metrics.")
         return
     try:
         heartbeat = asyncio.run(run_sweep(init_baseline=args.init_baseline))

@@ -2,7 +2,6 @@
 
 import hashlib
 import hmac
-import ipaddress
 import re
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -11,7 +10,7 @@ from threading import Lock
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-EVENTS = ("pageview", "tab_overview", "tab_wallet", "tab_canaries", "wallet_check",
+EVENTS = ("pageview", "tab_overview", "tab_migration", "tab_wallet", "tab_canaries", "wallet_check",
           "tipjar_open", "tipjar_copy", "citation_copy")
 SITES = ("pages", "render", "other")
 HOUR_FIELDS = {"pageviews": "pageview", "wallet_checks": "wallet_check", "tipjar_opens": "tipjar_open"}
@@ -19,7 +18,13 @@ ORIGINS = {"https://jconorgrogan.github.io", "https://crypto-canary.onrender.com
 CHECKPOINT_PATH = Path(__file__).resolve().parents[1] / "docs/api/site-metrics.json"
 LIVE_URL = "https://crypto-canary.onrender.com/api/metrics"
 HOST_LIMIT = 200
-SELF_HOSTS = {"jconorgrogan.github.io", "crypto-canary.onrender.com", "localhost", "127.0.0.1"}
+PUBLIC_REFERRERS = {
+    "direct", "x.com", "t.co", "twitter.com", "github.com", "reddit.com",
+    "news.ycombinator.com", "google.com", "bing.com", "duckduckgo.com", "youtube.com",
+    "linkedin.com", "substack.com", "bloomberg.com", "coindesk.com", "theblock.co",
+    "decrypt.co", "cointelegraph.com", "jconorgrogan.github.io", "crypto-canary.onrender.com",
+}
+PREFIXES = ("www.", "m.", "mobile.", "old.")
 
 
 def normalize_referrer(value):
@@ -28,29 +33,25 @@ def normalize_referrer(value):
     try:
         parsed = urlsplit(value if "://" in value or value.startswith("//") else "//" + value)
         if parsed.scheme and parsed.scheme.lower() not in ("http", "https"):
-            return "direct"
-        host = (parsed.hostname or "").lower().removeprefix("www.")
+            return "other"
+        host = (parsed.hostname or "").lower()
     except ValueError:
-        return "direct"
-    if host in SELF_HOSTS or host == "direct":
-        return "direct"
-    if host == "other":
         return "other"
-    if not re.fullmatch(r"[a-z0-9.-]{1,64}", host) or "." not in host:
-        return "direct"
-    try:
-        ipaddress.ip_address(host)
-        return "direct"
-    except ValueError:
-        pass
-    # Reject numeric IP variants, malformed labels and wallet/hash-like labels.
-    labels = host.split(".")
-    if (not labels[-1].isalpha() or any(
-        not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
-        or len(label) >= 26 for label in labels
-    )):
-        return "direct"
-    return "x.com" if host == "twitter.com" else host
+    while host.startswith(PREFIXES):
+        host = host.split(".", 1)[1]
+    if host == "twitter.com":
+        return "x.com"
+    return host if host in PUBLIC_REFERRERS else "other"
+
+
+def sanitize_referrers(refs):
+    counts(refs, validate_hosts=False)
+    normalized = {}
+    for host, count in refs.items():
+        key = normalize_referrer(host)
+        normalized[key] = normalized.get(key, 0) + count
+    counts(normalized)
+    return normalized
 
 
 def iso(now):
@@ -86,6 +87,15 @@ class Metrics:
             """)
             conn.executemany("INSERT OR IGNORE INTO metrics_meta VALUES (?, ?)",
                              [("instance_id", str(uuid4())), ("started_at_utc", iso(self.clock()))])
+            old_refs = {key[4:]: count for key, count in conn.execute(
+                "SELECT metric_key, count FROM metrics_totals WHERE metric_key LIKE 'ref:%'"
+            )}
+            safe_refs = sanitize_referrers(old_refs)
+            if old_refs != safe_refs:
+                conn.execute("PRAGMA secure_delete = ON")
+                conn.execute("DELETE FROM metrics_totals WHERE metric_key LIKE 'ref:%'")
+                conn.executemany("INSERT INTO metrics_totals VALUES (?, ?)",
+                                 [("ref:" + host, count) for host, count in safe_refs.items()])
         self.rotate()
 
     def _rotate(self, conn, now):
@@ -113,13 +123,6 @@ class Metrics:
             # Source breakdowns describe visits, not repeated interactions.
             if event == "pageview":
                 host = normalize_referrer(referrer_host)
-                if host not in ("direct", "other"):
-                    known = conn.execute("SELECT 1 FROM metrics_totals WHERE metric_key = ?", ("ref:" + host,)).fetchone()
-                    if not known and conn.execute("""
-                        SELECT COUNT(*) FROM metrics_totals WHERE metric_key LIKE 'ref:%'
-                        AND metric_key NOT IN ('ref:direct', 'ref:other')
-                    """).fetchone()[0] >= HOST_LIMIT:
-                        host = "other"
                 keys.extend(("site:" + site, "ref:" + host))
             conn.executemany("""
                 INSERT INTO metrics_totals VALUES (?, 1)
@@ -146,7 +149,8 @@ class Metrics:
                 for field, name in HOUR_FIELDS.items():
                     if event == name:
                         bucket[field] = count
-            refs = [{"host": key[4:], "count": count} for key, count in totals.items() if key.startswith("ref:")]
+            refs = [{"host": host, "count": count} for host, count in
+                    sanitize_referrers({key[4:]: count for key, count in totals.items() if key.startswith("ref:")}).items()]
             unique = conn.execute("SELECT COUNT(*) FROM metrics_daily_uniques WHERE day_utc = ?", (self.day,)).fetchone()[0]
             return dict(meta, updated_at_utc=iso(now), today_utc=self.day, unique_visitors_today=unique,
                         events={key: totals.get("event:" + key, 0) for key in EVENTS},
@@ -174,13 +178,15 @@ def counter(value):
     require(type(value) is int and 0 <= value <= 2**53 - 1)
 
 
-def counts(value, keys=None):
+def counts(value, keys=None, *, validate_hosts=True):
     require(isinstance(value, dict))
     if keys is not None:
         require(set(value) <= set(keys))
     else:
         require(len(value) <= HOST_LIMIT + 2)
-        require(all(normalize_referrer(host) == host for host in value))
+        require(all(isinstance(host, str) for host in value))
+        if validate_hosts:
+            require(all(normalize_referrer(host) == host for host in value))
     for count in value.values():
         counter(count)
 
@@ -228,9 +234,8 @@ def validate_snapshot(live):
         exact(row, ("host", "count"))
         require(isinstance(row["host"], str) and row["host"] not in refs)
         refs[row["host"]] = row["count"]
-    counts(refs)
     buckets(live["hourly"])
-    return refs
+    return sanitize_referrers(refs)
 
 
 def validate_checkpoint(checkpoint):
@@ -239,7 +244,7 @@ def validate_checkpoint(checkpoint):
         timestamp(checkpoint["updated_at_utc"])
     counts(checkpoint["total_events"], EVENTS)
     counts(checkpoint["total_sites"], SITES)
-    counts(checkpoint["total_referrers"])
+    checkpoint["total_referrers"] = sanitize_referrers(checkpoint["total_referrers"])
     buckets(checkpoint["daily"], daily=True)
     buckets(checkpoint["hourly"])
     last = checkpoint["last_instance"]
@@ -248,7 +253,7 @@ def validate_checkpoint(checkpoint):
         instance_id(last["instance_id"])
         counts(last["events"], EVENTS)
         counts(last["sites"], SITES)
-        counts(last["referrers"])
+        last["referrers"] = sanitize_referrers(last["referrers"])
         counter(last["unique_visitors_today"])
         timestamp(last["today_utc"], day=True)
         buckets(last["hourly"])
@@ -258,7 +263,7 @@ def merge_site_metrics(checkpoint, live_snapshot):
     """Add only uncheckpointed counts; hour buckets need their own baselines."""
     from copy import deepcopy
 
-    checkpoint = checkpoint or empty_checkpoint()
+    checkpoint = deepcopy(checkpoint) if checkpoint else empty_checkpoint()
     validate_checkpoint(checkpoint)
     refs = validate_snapshot(live_snapshot)
     live = live_snapshot
@@ -277,11 +282,7 @@ def merge_site_metrics(checkpoint, live_snapshot):
             delta = max(0, value - old.get(key, 0))
             if not delta:
                 continue
-            target = key
-            if category == "referrers" and key not in totals and key not in ("direct", "other"):
-                if len(set(totals) - {"direct", "other"}) >= HOST_LIMIT:
-                    target = "other"
-            totals[target] = totals.get(target, 0) + delta
+            totals[key] = totals.get(key, 0) + delta
 
     hours = {row["hour_utc"]: row for row in result["hourly"]}
     days = {row["day_utc"]: row for row in result["daily"]}

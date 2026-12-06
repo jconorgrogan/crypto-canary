@@ -15,11 +15,13 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --no-compile -r requirements.txt
 COPY backend/ backend/
 COPY frontend/ frontend/
+COPY frontend/og-card.png frontend/og-card.png
 COPY bundle_data/ bundle_data/
 COPY scripts/live_canary_sweep.py scripts/live_canary_sweep.py
 # The Atom endpoint is generated from the latest validated heartbeat at runtime.
 COPY docs/api/live-heartbeat.json docs/api/live-heartbeat.json
 COPY docs/api/site-metrics.json docs/api/site-metrics.json
+COPY docs/api/migration-tracker.json docs/api/migration-tracker.json
 RUN test -z "$(find bundle_data -name tier4_stealth_ladder.jsonl.gz -print -quit)"
 
 EXPOSE 8787

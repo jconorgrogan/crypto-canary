@@ -40,6 +40,9 @@ def digest(height):
 def response_context(payload, status=200, headers=None):
     response = MagicMock(status=status, headers=headers or {})
     response.json = AsyncMock(return_value=payload)
+    async def chunks(_size):
+        yield json.dumps(payload).encode()
+    response.content.iter_chunked = chunks
     context = MagicMock()
     context.__aenter__.return_value = response
     return context
@@ -634,13 +637,13 @@ class SweepTests(unittest.IsolatedAsyncioTestCase):
     async def test_retry_after_429_and_503(self):
         session = MagicMock()
         session.request.side_effect = [
-            response_context({}, 429, {"Retry-After": "3"}),
+            response_context({}, 429, {"Retry-After": "3600"}),
             response_context({}, 503), response_context({"ok": True}),
         ]
         with patch("scripts.live_canary_sweep.asyncio.sleep", new_callable=AsyncMock) as sleep:
             result = await PublicChainClient(session).request("GET", BLOCKS_URL)
         self.assertEqual(result, {"ok": True})
-        self.assertEqual([call.args for call in sleep.await_args_list], [(3,), (2,)])
+        self.assertEqual([call.args for call in sleep.await_args_list], [(30,), (2,)])
 
     def test_rolling_hourly_cap_and_latest_check_per_bucket(self):
         def bucket(hour, minute=0):

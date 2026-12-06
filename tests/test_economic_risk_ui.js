@@ -77,6 +77,7 @@ function client({ width = 760, coarse = false, legacy = false } = {}) {
   const presets = controlsFrom("economic-risk-controls");
   const prices = controlsFrom("economic-risk-price-modes");
   const coverage = controlsFrom("economic-risk-modes");
+  const efficiency = controlsFrom("economic-risk-algebraic-eff");
   const document = {
     getElementById: get, createElement: (tag) => new Element(tag),
     createElementNS: (_, tag) => new Element(tag), querySelectorAll: () => [],
@@ -103,10 +104,15 @@ function client({ width = 760, coarse = false, legacy = false } = {}) {
     target: { closest: () => coverage.find((button) => button.dataset.mode === mode) }
   });
   const pickPreset = (value) => presets.find((button) => Number(button.dataset.costUsd ?? button.dataset.minBtc) === value).onclick();
+  const pickEfficiency = (value) => get("economic-risk-algebraic-eff").listeners.click({
+    target: { closest: () => efficiency.find((button) => Number(button.dataset.eff) === value) }
+  });
+  const rungs = () => get("economic-risk-algebraic-rungs").children;
+  const pickRung = (index) => rungs()[index].onclick();
   const selection = () => JSON.parse(run("JSON.stringify(state.economicRiskSelection)"));
   const slider = () => get("economic-risk-chart").economicRiskChart.target;
   const key = (name) => slider().onkeydown({ key: name, preventDefault() {} });
-  return { get, run, context, presets, prices, pickPrice, pickMode, pickPreset, selection, slider, key, document };
+  return { get, run, context, presets, prices, pickPrice, pickMode, pickPreset, selection, slider, key, document, efficiency, pickEfficiency, rungs, pickRung };
 }
 
 test("defaults to the exact $25M snapshot cohort and ranked composition", () => {
@@ -369,4 +375,127 @@ test("panel disclosures start closed and authored/generated sources contain no f
     assert.ok(!content.includes(String.fromCharCode(0x2014)), file);
   }
   assert.ok(fs.statSync(path.join(root, "docs/api/exposure.json")).size < 65_000);
+});
+
+
+test("algebraic ladder models all six commodity rungs against measured snapshot cutoffs", () => {
+  const { rungs, run, efficiency } = client();
+  const bits = [256 / 3, 80, 75, 73, 70, 67.5];
+  const labels = ["$58.4B/key", "$1.45B/key", "$45.3M/key", "$11.3M/key", "$1.41M/key", "$250k/key"];
+  // The snapshot publishes sampled cutoffs, not per-address balances between them.
+  // These outward-rounded intervals enclose the illustrative point estimates.
+  const btc = ["0 BTC", "1.54M–1.75M BTC", "3.49M–3.68M BTC", "4.47M–4.53M BTC", "6.62M–6.68M BTC", "6.87M–6.90M BTC"];
+  assert.equal(rungs().length, 6);
+  assert.equal(run("ALGEBRAIC_ANCHOR_BITS"), 67.5);
+  assert.equal(run("ALGEBRAIC_ANCHOR_GPU_YRS"), 200 * (5 / 12));
+  assert.equal(run("ALGEBRAIC_ANCHOR_USD"), 250_000);
+  assert.equal(efficiency[0].getAttribute("aria-pressed"), "true");
+  rungs().forEach((rung, i) => {
+    assert.equal(Number(rung.dataset.bits), bits[i]);
+    assert.equal(Number(rung.dataset.costUsd), 250_000 * 2 ** (bits[i] - 67.5));
+    assert.equal(rung.children[0].textContent, Number(bits[i].toFixed(1)) + " bits");
+    assert.equal(rung.children[2].textContent, labels[i]);
+    assert.equal(rung.children[3].textContent, btc[i]);
+    assert.equal(rung.getAttribute("aria-pressed"), "false");
+  });
+  const fills = rungs().map((rung) => rung.children[4].children[0]);
+  assert.equal(fills[0].style.width, "0%");
+  assert.ok(parseFloat(fills[4].style.width) > parseFloat(fills[3].style.width));
+  assert.match(fills[4].className, /algebraic-fill-cliff/);
+  assert.doesNotMatch(fills[3].className, /algebraic-fill-cliff/);
+});
+
+test("hardware efficiency divides costs by ten and updates coverage, price, and cliff colors", () => {
+  const { get, rungs, efficiency, pickEfficiency, pickMode, pickPrice, selection } = client();
+  const before = rungs().map((rung) => Number(rung.dataset.costUsd));
+  const first = rungs()[0];
+  pickEfficiency(10);
+  assert.deepEqual(selection(), { unit: "usd", value: 25_000_000 });
+  assert.equal(efficiency[0].getAttribute("aria-pressed"), "false");
+  assert.equal(efficiency[1].getAttribute("aria-pressed"), "true");
+  assert.equal(rungs()[0], first);
+  rungs().forEach((rung, i) => assert.equal(Number(rung.dataset.costUsd), before[i] / 10));
+  assert.equal(first.children[2].textContent, "$5.84B/key");
+  assert.equal(first.children[3].textContent, "711.34K BTC");
+  assert.equal(rungs()[3].children[3].textContent, "6.67M–6.70M BTC");
+  assert.ok(Number(rungs()[3].dataset.costUsd) < 50 * exposure.economic_risk.btc_usd_reference);
+  assert.match(rungs()[3].children[4].children[0].className, /algebraic-fill-cliff/);
+  assert.match(rungs()[5].children[3].textContent, /^At least 7\.06M BTC$/);
+  pickMode("single_key");
+  assert.equal(first.children[3].textContent, "140.85K BTC");
+  assert.notEqual(rungs()[3].children[3].textContent, "6.67M–6.70M BTC");
+  pickPrice("250000");
+  assert.notEqual(first.children[3].textContent, "140.85K BTC");
+  assert.match(get("economic-risk-bits").textContent, /77\.5 bits/);
+  pickEfficiency(1);
+  assert.equal(Number(first.dataset.costUsd), before[0]);
+});
+
+test("algebraic rungs commit their exact modeled USD costs, including selections beyond the plot", () => {
+  const { get, rungs, pickRung, pickPreset, pickPrice, selection, slider } = client({ width: 390 });
+  const choose = (index) => {
+    pickRung(index);
+    assert.deepEqual(selection(), { unit: "usd", value: Number(rungs()[index].dataset.costUsd) });
+    rungs().forEach((rung, i) => assert.equal(rung.getAttribute("aria-pressed"), String(i === index)));
+    assert.equal(get("economic-risk-pin").getAttribute("aria-pressed"), "true");
+    assert.equal(get("economic-risk-all").textContent, rungs()[index].children[3].textContent);
+  };
+  choose(0);
+  assert.equal(get("economic-risk-all").textContent, "0 BTC");
+  assert.match(get("economic-risk-addresses").textContent, /^0 addresses/);
+  assert.match(get("economic-risk-caption").textContent, /Above the largest exposed address \(~248,598 BTC\); 0 addresses clear this cost/);
+  assert.match(get("economic-risk-composition").textContent, /No qualifying balance confirmed/);
+  assert.match(get("economic-risk-profit").textContent, /Gross value\$0\.00Modeled spend\$0\.00Modeled net\$0\.00/);
+  assert.match(slider().getAttribute("aria-valuetext"), /0 BTC, 0 addresses/);
+  const chart = get("economic-risk-chart").economicRiskChart;
+  assert.equal(chart.thumb.getAttribute("cx"), slider().getAttribute("x"));
+  assert.doesNotMatch(chart.root.textContent + get("economic-risk-compute").textContent, /NaN|Infinity/);
+  // At a higher price the same off-plot USD cost need not exceed the largest address.
+  pickPrice("250000");
+  assert.equal(get("economic-risk-all").textContent, "248.60K BTC");
+  assert.match(get("economic-risk-addresses").textContent, /^1 addresses/);
+  pickPrice("snapshot");
+  choose(2);
+  const before = chart.thumb.getAttribute("cx");
+  assert.match(get("economic-risk-composition-title").textContent, /\$45\.3M/);
+  assert.match(get("economic-risk-addresses").textContent, /^614–818 addresses/);
+  assert.match(get("economic-risk-composition").textContent, /Reused SegWit key hash · P2WPKH1,127,788 BTC/);
+  assert.match(get("economic-risk-profit").textContent, /Gross value≥ \$172\.40BModeled spend≥ \$27\.78BModeled net≥ \$144\.61B/);
+  choose(4);
+  assert.ok(Number(chart.thumb.getAttribute("cx")) > Number(before));
+  assert.match(get("economic-risk-composition-title").textContent, /\$1\.41M/);
+  assert.match(get("economic-risk-addresses").textContent, /^42,396–44,341 addresses/);
+  assert.match(get("economic-risk-composition").textContent, /Early P2PK concentration/);
+  assert.match(get("economic-risk-profit").textContent, /Gross value≥ \$326\.68BModeled spend≥ \$59\.95BModeled net≥ \$266\.72B/);
+  pickPreset(25_000_000);
+  assert.ok(rungs().every((rung) => rung.getAttribute("aria-pressed") === "false"));
+});
+
+test("implied bits respond to efficiency, cost presets, scrub previews and committed rungs", () => {
+  const { get, pickEfficiency, pickRung, pickPreset, slider } = client();
+  const readout = () => get("economic-risk-bits").textContent;
+  assert.equal(readout(), "≈ 74.1 bits commodity GPUs · -11.2 bits below O(n^(1/3))");
+  pickEfficiency(10);
+  assert.equal(readout(), "≈ 77.5 bits 10x hardware opt · -7.9 bits below O(n^(1/3))");
+  pickRung(0);
+  assert.equal(readout(), "≈ 85.3 bits 10x hardware opt · O(n^(1/3)) base case");
+  pickPreset(25_000_000);
+  const committed = readout();
+  const target = slider();
+  const bounds = target.getBoundingClientRect();
+  target.onpointermove({ clientX: bounds.left + bounds.width, pointerId: 1 });
+  assert.notEqual(readout(), committed);
+  target.onpointerleave();
+  assert.equal(readout(), committed);
+});
+
+test("algebraic panel markup, benchmark placement, and two-column mobile grid", () => {
+  assert.match(html, /id="economic-risk-algebraic"[^>]*>[\s\S]*?O\(n<sup>1\/3<\/sup>\) base case \(85\.3 bits\)/);
+  assert.match(html, /id="economic-risk-algebraic-eff"[^>]*role="group"/);
+  assert.ok(html.indexOf('id="economic-risk-algebraic"') < html.indexOf('id="economic-risk-compute-title"'));
+  assert.match(html, /Classical GPUs \(Pollard rho\)[\s\S]*?<\/tr>\s*<tr><th scope="row">Hypothetical O\(n<sup>1\/3<\/sup>\) algebraic/);
+  const css = read("frontend/styles.css");
+  assert.match(css, /\.algebraic-rungs\s*\{[^}]*repeat\(6, minmax\(0, 1fr\)\)/);
+  assert.match(css, /@media \(max-width: 519px\)\s*\{[^}]*\}[\s\S]*?\.algebraic-rungs\s*\{[^}]*repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(css, /\.algebraic-rung\s*\{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere/);
 });

@@ -31,6 +31,7 @@ PUBLIC_BTC_SCAN_FILES = {
 PUBLIC_TIERS = set().union(*PUBLIC_BTC_SCAN_FILES.values())
 MEMPOOL = "https://mempool.space"
 PROVIDERS = (MEMPOOL + "/api", "https://blockstream.info/api")
+MAX_RESPONSE_BYTES = 45_000_000
 FETCH_ERRORS = (aiohttp.ClientError, OSError, RuntimeError, ValueError, TypeError, LookupError, OverflowError, AttributeError)
 FLAGGED = {"high", "critical"}
 FORBIDDEN = re.compile(r"\b4B\b|tier4_stealth_ladder|PRIVATE KEY", re.I)
@@ -83,13 +84,23 @@ def _records(path):
         yield from json.loads(path.read_bytes())["records"]
 
 
-def load_full_public_btc_watches(bundle_dir):
-    return _load_watches(Path(bundle_dir).resolve())
+def load_full_public_btc_watches(bundle_dir, *, address_scripts_only=False, exposed_only=False):
+    bundle_dir = Path(bundle_dir).resolve()
+    if address_scripts_only:
+        return ((watch.address, script) for watch, script in _iter_watches(bundle_dir)
+                if not exposed_only or watch.pubkey_exposed_at_rest)
+    return _load_watches(bundle_dir)
 
 
 @lru_cache(maxsize=8)
 def _load_watches(bundle_dir):
     watches = {}
+    for watch, _ in _iter_watches(bundle_dir):
+        watches.setdefault(watch.address, watch)
+    return watches
+
+
+def _iter_watches(bundle_dir):
     registry = bundle_dir / "registry"
     for name, tiers in PUBLIC_BTC_SCAN_FILES.items():
         path = registry / name
@@ -106,7 +117,7 @@ def _load_watches(bundle_dir):
                 continue
             details = record.get("details") or {}
             try:
-                address, network, _ = validate_address(details.get("address") or record.get("address_or_locator"))
+                address, network, script = validate_address(details.get("address") or record.get("address_or_locator"))
             except ValueError:
                 continue
             if network != "BTC":
@@ -121,14 +132,13 @@ def _load_watches(bundle_dir):
             proof_burn = tier == "0A" or (tier == "0B" and "candidate" not in label.lower()
                 and "keep as candidate" not in notes and "no claim of independent" not in notes
                 and "message-encoded" not in label.lower() and not address.startswith("3BurnBabyBurn"))
-            watches.setdefault(address, PublicWatch(
+            yield PublicWatch(
                 address=address, tier=tier, major_tier=tier[0], label=label, canary_id=canary_id,
                 origin_height=height if type(height) is int and height >= 0 else None,
                 pubkey_exposed_at_rest=bool(record.get("pubkey_exposed_at_rest")),
                 both_lopp_and_bensig=overlap if type(overlap) is bool else None,
                 proof_burn=proof_burn,
-            ))
-    return watches
+            ), record.get("script_type") or script
 
 
 def classify_output_script(address):
@@ -188,7 +198,12 @@ async def _get(session, url, *, plain=False, gzip_response=False):
                 headers={"Accept-Encoding": "gzip"} if gzip_response else {},
             ) as response:
                 if response.status == 200:
-                    return await response.text() if plain else await response.json()
+                    body = bytearray()
+                    async for chunk in response.content.iter_chunked(65536):
+                        if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
+                            raise ValueError("Oversized public chain response")
+                        body.extend(chunk)
+                    return body.decode("utf-8") if plain else json.loads(body)
                 if response.status != 429 and not 500 <= response.status <= 599:
                     raise ValueError("Unexpected public chain response")
         except (aiohttp.ClientError, OSError):
@@ -410,7 +425,9 @@ def classify_wakeup(raw_hit, *, witness_info=None, nonce_lsb=None, burn_corrobor
                 tags=tags, description=description)
 
 
-async def scan_new_blocks(session, blocks, watch_map, *, after_height=None, max_blocks=18, nonce_cache=None):
+async def scan_new_blocks(session, blocks, watch_map, *, after_height=None, max_blocks=18, nonce_cache=None,
+                          migration_blocks=None, exposed_map=None, seen_spent=None,
+                          migration_after_height=None, wakeup_after_height=None):
     cache = {} if nonce_cache is None else nonce_cache
     selected = sorted((b for b in blocks if after_height is None or b["height"] > after_height),
                       key=lambda b: b["height"])
@@ -426,7 +443,17 @@ async def scan_new_blocks(session, blocks, watch_map, *, after_height=None, max_
             raw = await fetch_rawblock(session, block["hash"])
             if raw.get("hash", block["hash"]) != block["hash"]:
                 raise ValueError("Mismatched block hash")
-            raw_hits = extract_block_wakeups(raw, block, watch_map)
+            raw_hits = (extract_block_wakeups(raw, block, watch_map)
+                        if wakeup_after_height is None or block["height"] > wakeup_after_height else [])
+            if (migration_blocks is not None and exposed_map is not None and not gap
+                    and (migration_after_height is None or block["height"] > migration_after_height)):
+                from backend.migration_tracker import BoundedSpent, extract_block_migration
+                try:
+                    migration_blocks.append(extract_block_migration(raw, block, exposed_map, seen_spent))
+                except FETCH_ERRORS:
+                    if isinstance(seen_spent, BoundedSpent):
+                        seen_spent.rollback(block["height"])
+                    raise
         except FETCH_ERRORS:
             gap = True
             continue

@@ -255,7 +255,7 @@ test("wakeup copy shares a canonical row link and handles unavailable clipboard"
   const button = row.children[0].children[3].children.at(-1);
   assert.equal(button.type, "button");
   assert.equal(button.textContent, "Copy");
-  const expected = "Low concern (Block #978,881): 50.00 BTC from 2009-2010 coin. Forensic evidence - routine move. ";
+  const expected = "Low concern (Block #978,881): 50.00 BTC from 2009-2010 coin. Forensic evidence - routine move. UTC block time: " + wake.block_time_utc + ". " + wake.tx_url + " ";
   await button.listeners.click();
   assert.equal(copied[0], expected + "https://example.test/canary/#" + row.id);
   assert.equal(button.textContent, "Copied");

@@ -34,6 +34,16 @@ def json_tree(value):
 
 
 class PublicArtifactsTests(unittest.TestCase):
+    def test_migration_seed_and_og_card_are_packaged_and_offline_ui_runs_in_ci(self):
+        dockerfile = (APP_ROOT / "Dockerfile").read_text()
+        dockerignore = (APP_ROOT / ".dockerignore").read_text()
+        for name in ("docs/api/migration-tracker.json", "frontend/og-card.png"):
+            self.assertIn(f"COPY {name} {name}", dockerfile)
+            self.assertIn(f"!{name}", dockerignore)
+        self.assertGreater(dockerignore.index("!frontend/og-card.png"), dockerignore.index("**/*.png"))
+        ci = (APP_ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertIn("node tests/test_live_wakeup_ui.js && node tests/test_economic_risk_ui.js && node tests/test_migration_ui.js", ci)
+
     def test_pages_workflows_configure_artifact_and_retry_failed_deploy(self):
         workflows = APP_ROOT / ".github/workflows"
         heartbeat = (workflows / "canary-heartbeat.yml").read_text()
@@ -137,6 +147,8 @@ sleep() { :; }
     def test_pages_asset_versions_and_event_signatures(self):
         docs = APP_ROOT / "docs"
         html = (docs / "index.html").read_text()
+        self.assertIn('id="tab-migration"', html)
+        self.assertIn('id="migration"', html)
         for name in ("styles.css", "app.js"):
             version = hashlib.sha256((docs / name).read_bytes()).hexdigest()[:8]
             self.assertIn(f"./{name}?v={version}", html)

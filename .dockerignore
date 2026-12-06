@@ -12,12 +12,14 @@
 !docs/api/
 !docs/api/live-heartbeat.json
 !docs/api/site-metrics.json
+!docs/api/migration-tracker.json
 .git
 data/*.db*
 data/keys.json
 tests
 design_proposals
 **/*.png
+!frontend/og-card.png
 **/__pycache__
 **/*.pyc
 **/tier4_stealth_ladder.jsonl.gz

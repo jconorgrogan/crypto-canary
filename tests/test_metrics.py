@@ -50,6 +50,9 @@ class MetricsAPITests(unittest.TestCase):
         self.assertIn("t.co", [row["host"] for row in after["referrers"]])
         self.assertNotIn("secret", response.text)
         self.assertEqual(self.client.post("/api/metrics/hit", json=HIT).status_code, 204)
+        self.assertEqual(self.client.post("/api/metrics/hit", json=dict(HIT, event="tab_migration")).status_code, 204)
+        self.assertEqual(self.client.get("/api/metrics").json()["events"]["tab_migration"],
+                         before["events"]["tab_migration"] + 1)
         self.assertEqual(self.client.get("/metrics").status_code, 200)
         self.assertEqual(self.client.get("/api/site-metrics.json").status_code, 200)
 
@@ -107,18 +110,29 @@ class MetricsStorageTests(unittest.TestCase):
         for source, expected in (
             ("https://www.Twitter.com/a?wallet=secret", "x.com"),
             ("t.co:443", "t.co"), ("https://github.com", "github.com"),
-            ("http://127.0.0.1", "direct"), ("203.0.113.4", "direct"),
-            ("bc1q" + "a" * 38 + ".example.com", "direct"),
-            ("http://crypto-canary.onrender.com/", "direct"), ("坏.example", "direct"),
+            ("http://127.0.0.1", "other"), ("203.0.113.4", "other"),
+            ("bc1q" + "a" * 38 + ".example.com", "other"),
+            ("http://crypto-canary.onrender.com/", "crypto-canary.onrender.com"), ("坏.example", "other"), ("https://old.mobile.reddit.com", "reddit.com"), ("https://tenant.github.com", "other"),
         ):
             self.assertEqual(normalize_referrer(source), expected)
         for i in range(202):
             self.hit(host=f"host{i}.example")
         summary = self.store.summary()
         refs = {row["host"]: row["count"] for row in summary["referrers"]}
-        self.assertEqual(len(refs), 201)
-        self.assertEqual(refs["other"], 2)
+        self.assertEqual(len(refs), 1)
+        self.assertEqual(refs["other"], 202)
         self.assertEqual(sum(refs.values()), 202)
+
+    def test_legacy_referrers_bucket_without_double_counting(self):
+        self.hit()
+        live = self.store.summary()
+        live["referrers"].append({"host": "tenant.example", "count": 3})
+        checkpoint = merge_site_metrics(empty_checkpoint(), live)
+        checkpoint["total_referrers"]["tenant.example"] = checkpoint["total_referrers"].pop("other")
+        checkpoint["last_instance"]["referrers"]["tenant.example"] = checkpoint["last_instance"]["referrers"].pop("other")
+        result = merge_site_metrics(checkpoint, live)
+        self.assertEqual(result["total_referrers"], {"t.co": 1, "other": 3})
+        self.assertEqual(result["last_instance"]["referrers"], {"t.co": 1, "other": 3})
 
     def test_checkpoint_deltas_and_restart(self):
         self.hit()
@@ -154,8 +168,7 @@ class MetricsStorageTests(unittest.TestCase):
             merge_site_metrics(empty_checkpoint(), live)
         live = self.store.summary()
         live["referrers"] = [{"host": "192.0.2.25", "count": 1}]
-        with self.assertRaises(ValueError):
-            merge_site_metrics(empty_checkpoint(), live)
+        self.assertEqual(merge_site_metrics(empty_checkpoint(), live)["total_referrers"], {"other": 1})
 
 
 class MetricsSweepTests(unittest.IsolatedAsyncioTestCase):

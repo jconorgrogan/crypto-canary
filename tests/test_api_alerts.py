@@ -185,7 +185,7 @@ class APIIntegrationTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/status").json()["push_subscribers_count"], 1)
         self.assertNotEqual(preferences.headers["x-canary-webhook-secret"], self.client.cookies["cc_alert_id"])
         for body in ({"ntfy_topic": "../../admin"}, {"ntfy_topic": "a?x=y"}, {"min_severity": "LOW"},
-                     {"webhook_url": "http://127.0.0.1/test"}, {"webhook_url": "https://[::1]/test"},
+                     {"webhook_url": "http://webhook.example.test/canary"}, {"webhook_url": "http://127.0.0.1/test"}, {"webhook_url": "https://[::1]/test"},
                      {"webhook_url": "http://127.000.000.001/test"}):
             self.assertEqual(self.client.post("/api/alerts/preferences", json=body).status_code, 422)
         with TestClient(create_app(self.settings), cookies=self.client.cookies) as restarted:
@@ -238,6 +238,15 @@ class APIIntegrationTests(unittest.TestCase):
         headers = self.transport.call_args.kwargs["headers"]
         self.assertTrue(headers["Authorization"].startswith("vapid "))
         self.assertEqual(headers["content-encoding"], "aes128gcm")
+
+    def test_delivery_rejects_legacy_plaintext_webhook(self):
+        self.client.post("/api/alerts/preferences", json={"webhook_url": WEBHOOK_URL})
+        self.app.state.db.save_preferences(self.client.cookies["cc_alert_id"],
+                                            {"webhook_url": "http://webhook.example.test/canary"})
+        result = self.client.post("/api/push/test").json()
+        self.assertEqual([(item["channel"], item["status"]) for item in result["delivery_results"]],
+                         [("webhook", "failed")])
+        self.transport.assert_not_called()
 
     def test_test_delivery_and_simulation_dispatch_block(self):
         self.transport.side_effect = None

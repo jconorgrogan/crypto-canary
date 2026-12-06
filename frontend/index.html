@@ -39,6 +39,7 @@
       <nav aria-label="Monitor views">
         <div id="view-tabs" class="view-tabs" role="tablist" aria-label="Monitor views">
           <button type="button" role="tab" id="tab-overview" aria-controls="overview" aria-selected="true">Overview</button>
+          <button type="button" role="tab" id="tab-migration" aria-controls="migration" aria-selected="false" tabindex="-1">Migration</button>
           <button type="button" role="tab" id="tab-wallet" aria-controls="wallet" aria-selected="false" tabindex="-1">Check an address</button>
           <button type="button" role="tab" id="tab-canaries" aria-controls="canaries" aria-selected="false" tabindex="-1">Watched addresses</button>
         </div>
@@ -199,6 +200,7 @@
                 <div id="economic-risk-all" class="economic-risk-hero"></div>
                 <div id="economic-risk-addresses" class="economic-risk-count"></div>
                 <div id="economic-risk-single" class="economic-risk-secondary"></div>
+                <p id="economic-risk-bits" class="economic-risk-bits"></p>
               </div>
               <div id="economic-risk-chart" class="chart economic-risk-chart"></div>
               <div class="economic-risk-caption">
@@ -222,6 +224,18 @@
               <div id="economic-risk-profit" class="economic-risk-profit"></div>
             </aside>
           </div>
+          <section id="economic-risk-algebraic" class="algebraic-card" aria-labelledby="economic-risk-algebraic-title">
+            <div class="algebraic-header">
+              <h3 id="economic-risk-algebraic-title">Classical algebraic model: O(n<sup>1/3</sup>) base case (85.3 bits)</h3>
+              <div id="economic-risk-algebraic-eff" class="segments algebraic-eff" role="group" aria-label="Classical hardware efficiency">
+                <button type="button" data-eff="1" aria-pressed="true">Commodity GPUs ($3k/yr)</button>
+                <button type="button" data-eff="10" aria-pressed="false">10x Hardware Opt</button>
+              </div>
+            </div>
+            <p class="algebraic-context">Hypothetical base case if an undisclosed algebraic attack reaches O(n<sup>1/3</sup>) (~85.3 bits). At commodity cost and the snapshot price, raw 85 bits sits above single-key wallets, but every 5-bit refinement cuts attack cost 32x. Click any rung to inspect it on the chart above.</p>
+            <div id="economic-risk-algebraic-rungs" class="algebraic-rungs" role="group" aria-label="Algebraic bit-security scenarios"></div>
+            <p class="algebraic-context">Calibrated to Bitcoin Puzzle #135: ~2<sup>67.5</sup> operations, 83.3 GPU-years at $3k/year (~$250k). BTC ranges use measured balance cutoffs; bars show the confirmed share of exposed BTC in the selected coverage.</p>
+          </section>
           <section class="compute-scale" aria-labelledby="economic-risk-compute-title">
             <h3 id="economic-risk-compute-title">Illustrative time per key</h3>
             <p>$100M/yr machine operating continuously · not a hardware forecast</p>
@@ -243,7 +257,8 @@
                 <tr><th scope="col">Benchmark</th><th scope="col">Resources</th><th scope="col">Time per key</th><th scope="col">Assumption</th></tr>
               </thead>
               <tbody>
-                <tr><th scope="row">Classical GPUs</th><td>~2<sup>128</sup> curve operations</td><td>Infeasible</td><td>Full-length key</td></tr>
+                <tr><th scope="row">Classical GPUs (Pollard rho)</th><td>~2<sup>128</sup> curve operations</td><td>Infeasible</td><td>Full-length key</td></tr>
+                <tr><th scope="row">Hypothetical O(n<sup>1/3</sup>) algebraic</th><td>~2<sup>85.3</sup> curve operations</td><td>~19.4M GPU-yrs (~$58B)</td><td>Base case; every -5 bits cuts cost 32x</td></tr>
                 <tr><th scope="row">IonQ Walking Cat (2026)</th><td>~19,400 physical qubits</td><td>25.7 days</td><td>~14 keys/year per machine</td></tr>
                 <tr><th scope="row">Webber et al. (2022)</th><td>13M / 317M / 1.9B qubits</td><td>1 day / 1 hr / 10 min</td><td>Planar surface code</td></tr>
                 <tr><th scope="row">Litinski (2023)</th><td>6.9M physical qubits</td><td>~10 min</td><td>6,000 linked modules</td></tr>
@@ -282,6 +297,74 @@
         <input id="overview-address" type="text" placeholder="Check any Bitcoin or Ethereum address for public-key exposure" autocapitalize="off" spellcheck="false" required>
         <button class="button primary" type="submit">Check</button>
       </form>
+      <p id="overview-wallet-note" class="muted">Searches Crypto Canary's registry; addresses are never logged.</p>
+    </div>
+
+    <div id="migration" class="view" role="tabpanel" aria-labelledby="tab-migration" tabindex="0" hidden>
+      <section id="migration-hero-panel" class="panel migration-panel" aria-labelledby="migration-title">
+        <div class="migration-heading">
+          <div>
+            <h2 id="migration-title">Quantum-Safe Migration</h2>
+            <p class="subtitle">Tracked BTC moving from exposed wallets into fresh hash-hidden addresses since the Dec 4 rumor.</p>
+            <p id="migration-coverage" class="migration-coverage mono">Awaiting block coverage</p>
+          </div>
+          <div id="migration-windows" class="segments migration-switcher" role="group" aria-label="Migration time window">
+            <button type="button" data-window="since_rumor" aria-pressed="true">Since Rumor (Dec 4)</button>
+            <button type="button" data-window="since_headline" aria-pressed="false">Since Headline (14:00 UTC)</button>
+            <button type="button" data-window="all_tracked" aria-pressed="false">All Tracked (Dec 3+)</button>
+          </div>
+        </div>
+        <dl id="migration-kpis">
+          <div class="migration-primary-tile">
+            <dt id="migration-primary-label">Net Converted</dt>
+            <dd id="migration-primary" class="migration-primary mono">Loading…</dd>
+            <dd id="migration-primary-sub" class="migration-primary-sub"></dd>
+          </div>
+          <div><dt>Gross converted</dt><dd id="migration-gross" class="migration-value mono">–</dd><dd id="migration-gross-sub" class="subline"></dd></div>
+          <div><dt>Newly exposed</dt><dd id="migration-exposed" class="migration-value mono">–</dd><dd id="migration-exposed-sub" class="subline"></dd></div>
+          <div><dt>Pace vs. Dec 3 baseline</dt><dd id="migration-pace" class="migration-value mono">–</dd><dd id="migration-pace-sub" class="subline"></dd></div>
+        </dl>
+        <div class="migration-chart-tools">
+          <div id="migration-modes" class="segments migration-switcher" role="group" aria-label="Migration chart mode">
+            <button type="button" data-mode="net" aria-pressed="true">Cumulative Net</button>
+            <button type="button" data-mode="gross" aria-pressed="false">Cumulative Gross (by source)</button>
+            <button type="button" data-mode="hourly" aria-pressed="false">Hourly Flows</button>
+          </div>
+          <span class="muted migration-chart-hint">Hover, tap or use arrow keys to inspect an hour · UTC</span>
+        </div>
+        <div id="migration-scrubber-readout" class="migration-readout" role="status"></div>
+        <div id="migration-chart" class="chart migration-chart"></div>
+        <div id="migration-legend" class="migration-legend"></div>
+        <p id="migration-status" class="empty" role="status">Loading migration tracker…</p>
+        <details class="methodology migration-methodology">
+          <summary>How conversion is measured</summary>
+          <ol>
+            <li>The pre-rumor exposed map covers 160,476 addresses: those holding at least 1 BTC (97.8% of exposed supply), public Tier 0-6 watches, all P2PK/P2TR outputs, and addresses spent within the tracking window.</li>
+            <li>Each transaction is measured by its net change in exposed value, capped by fresh hash-hidden outputs for conversions. Hidden-to-hidden hops do not count again; coinbase transactions are excluded.</li>
+            <li>Reuse below 1 BTC before Dec 3 may be missed. Fresh hash-hidden addresses reduce public-key exposure at rest, but are not post-quantum cryptography; these flows do not establish why an owner moved BTC.</li>
+          </ol>
+        </details>
+      </section>
+      <div class="migration-grid">
+        <section id="migration-sources-panel" class="panel migration-panel">
+          <h2>Where converted BTC came from</h2>
+          <div id="migration-sources"></div>
+          <div class="migration-divider"></div>
+          <h3>What created new exposure</h3>
+          <div id="migration-destinations"></div>
+        </section>
+        <section id="migration-pace-panel" class="panel migration-panel">
+          <h2>Pre-rumor vs. post-rumor pace</h2>
+          <p class="subtitle">BTC/hr per observed block hour · same scale for all periods</p>
+          <div id="migration-comparison"></div>
+          <p id="migration-takeaway" class="migration-takeaway"></p>
+        </section>
+      </div>
+      <section id="migration-top-panel" class="panel migration-panel">
+        <h2>Largest tracked conversions</h2>
+        <p class="subtitle">Largest tracked transactions in this window. Freshness verification is marked separately from the measured conversion.</p>
+        <div class="table-wrap" id="migration-top"></div>
+      </section>
     </div>
 
     <div id="wallet" class="view" role="tabpanel" aria-labelledby="tab-wallet" tabindex="0" hidden>

@@ -195,28 +195,24 @@ def _offline_assessment(script_type, canary_match, live_approved):
     return Assessment("UNKNOWN_OFFLINE", "INFO", None, "Address format recognized", why)
 
 
-def _burn_assessment(chain, live_checked):
+def _burn_assessment(chain, script_type, live_checked, match):
+    candidate = (any(word in match["label"].lower() for word in ("candidate", "message-encoded"))
+                 or match.get("subtier") == "0C" or script_type in {"P2SH", "P2WSH"})
     if chain == "ETH":
-        why = (
-            "Ethereum addresses are 160-bit Keccak-256 hashes of public keys. "
-            "Because a burn address has no known private key and cannot make a first transaction, "
-            "its public key is never revealed on-chain. Shor's algorithm alone cannot crack it; "
-            "spending native ETH requires breaking Keccak-256 to find a matching public key "
-            "and breaking ECC, or a protocol bug."
-        )
-        if live_checked:
-            why += " Live provider reports nonce 0."
+        commitment = "Ethereum addresses are 160-bit Keccak-256 hashes of public keys."
+    elif script_type == "P2SH":
+        commitment = "Bitcoin P2SH addresses commit to a redeem script via HASH160, not a public-key hash."
+    elif script_type == "P2WSH":
+        commitment = "Bitcoin P2WSH addresses commit to a witness script via SHA-256, not a public-key hash."
     else:
-        why = (
-            "Bitcoin P2PKH burn addresses are 160-bit HASH160 hashes (RIPEMD-160 of SHA-256) of public keys. "
-            "Because a burn address cannot make a first spend, its public key is never revealed on-chain. "
-            "Shor's algorithm alone cannot crack it; spending requires breaking the hash to find a "
-            "matching public key and breaking ECC, or a protocol bug."
-        )
-        if live_checked:
-            why += " Live provider reports 0 spent outputs."
-    return Assessment("HASH_ONLY_BURN", "SAFE", False,
-                      "Hash-only burn address · no public key on-chain", why)
+        commitment = "Bitcoin P2PKH addresses commit to a public key via HASH160."
+    evidence = ("This is a speculative burn candidate; an unknown spending key or script is not proof of unspendability."
+                if candidate else "This address is tracked as a canonical burn with no known spending key.")
+    why = f"{commitment} {evidence} An exposed-key ECC break alone does not establish spendability."
+    if live_checked:
+        why += " Live provider reports nonce 0." if chain == "ETH" else " Live provider reports 0 spent outputs."
+    headline = "Hash-only burn candidate · spendability unproven" if candidate else "Hash-only burn address · no public key on-chain"
+    return Assessment("HASH_ONLY_BURN", "INFO" if candidate else "SAFE", None if candidate else False, headline, why)
 
 
 def _options(chain, assessment):
@@ -226,7 +222,7 @@ def _options(chain, assessment):
     if status == "HASH_ONLY_BURN":
         return [dict(title="Why Crypto Canary watches this address",
                      detail="Watched as a hash-preimage and protocol-bug control. "
-                            "An ECC-only quantum break would hit exposed-key canaries first while hash-only burns stay frozen.")]
+                            "An exposed-key ECC break alone does not establish spendability.")]
     if status == "CONTRACT_CHECK_SIGNERS":
         return [dict(title="Review signer addresses",
                      detail="Use the contract's documentation to identify its signers and threshold.")]
@@ -276,11 +272,12 @@ async def check_wallet(index, address, chain, script_type, approve_live_lookup):
         if not details.get("is_contract"):
             outgoing = details.get("nonce" if chain == "ETH" else "outgoing_count", 0)
             if not live_checked or outgoing == 0:
-                assessment = _burn_assessment(chain, live_checked)
+                assessment = _burn_assessment(chain, script_type, live_checked, canary_match)
             else:
                 headline = ("Public key revealed in a previous send" if chain == "ETH"
+                            else "Previous spend found" if script_type in {"P2SH", "P2WSH"}
                             else "Public key revealed in a previous spend")
-                assessment = Assessment("EXPOSED_REUSE", "HIGH", True, headline, assessment.why_summary)
+                assessment = Assessment("EXPOSED_REUSE", "HIGH", None if script_type in {"P2SH", "P2WSH"} else True, headline, assessment.why_summary)
     result = {
         "chain": chain, **details,
         "safety_status": assessment.safety_status, "risk_level": assessment.risk_level,

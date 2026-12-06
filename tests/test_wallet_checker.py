@@ -113,7 +113,7 @@ class WalletCheckerTests(unittest.TestCase):
         self.assert_assessment(result, "HASH_ONLY_BURN", "SAFE", False, script_type)
         self.assertEqual(result["headline"], "Hash-only burn address · no public key on-chain")
         self.assertIn(hash_name, result["why_summary"])
-        self.assertIn("Shor", result["why_summary"])
+        self.assertIn("exposed-key ECC break alone", result["why_summary"])
         self.assertEqual(len(result["options"]), 1)
         self.assertEqual(result["options"][0]["title"], "Why Crypto Canary watches this address")
 
@@ -139,6 +139,15 @@ class WalletCheckerTests(unittest.TestCase):
         self.mock_provider(eth_result(10**18, 0, "0x6000"))
         self.assert_assessment(self.submit(ETH_BURN, ETH_PROVIDER),
                                "CONTRACT_CHECK_SIGNERS", "INFO", False, "CONTRACT")
+
+    def test_p2sh_candidate_burn_wording(self):
+        from backend.wallet_checker import _burn_assessment
+        assessment = _burn_assessment("BTC", "P2SH", False, {"label": "Speculative candidate", "subtier": "0B"})
+        self.assertEqual(assessment.risk_level, "INFO")
+        self.assertIsNone(assessment.pubkey_exposed)
+        self.assertIn("redeem script", assessment.why_summary)
+        self.assertIn("speculative burn candidate", assessment.why_summary)
+        self.assertNotIn("P2PKH", assessment.why_summary)
 
     def test_btc_burn_offline_and_live(self):
         self.assert_burn(self.submit(BTC_BURN), "P2PKH", "HASH160")
@@ -232,6 +241,12 @@ class WalletCheckerTests(unittest.TestCase):
                 self.assertEqual(response.headers["cache-control"], "private, no-store")
         response = self.client.post("/api/wallet-check", content=b'{"address": "incomplete"')
         self.assertEqual(response.status_code, 400)
+        self.transport.assert_not_called()
+
+    def test_wallet_body_limit(self):
+        response = self.client.post("/api/wallet-check", content=b" " * 4097)
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.headers["cache-control"], "private, no-store")
         self.transport.assert_not_called()
 
     def test_unapproved_lookup_discloses_provider_without_sending_address(self):

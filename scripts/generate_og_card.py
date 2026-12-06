@@ -49,9 +49,8 @@ def generate():
     ]
     btc_watches = heartbeat.get("block_scan_watches", heartbeat.get("btc_watches", 43053))
     eth_watches = heartbeat.get("eth_watches", 8)
-    flagged = heartbeat.get("flagged_wakeups_24h", 0)
-    status = "Flagged moves need review" if flagged else "No credible key-break signal"
-    status_color = RED if flagged else GREEN
+    status = "Live block-by-block monitor"
+    status_color = GREEN
 
     image = Image.new("RGB", (1200, 630), PAPER)
     draw = ImageDraw.Draw(image)
@@ -79,12 +78,12 @@ def generate():
     # Equal-width synthesis cards with clear metric hierarchy.
     for left, right in ((48, 588), (608, 1152)):
         draw.rounded_rectangle((left, 292, right, 558), radius=12, fill=WHITE, outline=BORDER, width=2)
-    label(72, 314, "LIVE STATUS", 19, MUTED, bold=True)
+    label(72, 314, "MONITOR COVERAGE", 19, MUTED, bold=True)
     draw.ellipse((73, 355, 91, 373), fill=status_color)
     label(103, 350, status, 30, status_color, bold=True, max_width=459)
     draw.line((72, 394, 564, 394), fill=BORDER, width=2)
     label(72, 414, f"{btc_watches:,} BTC · {eth_watches:,} ETH watched", 27, bold=True, max_width=492)
-    label(72, 463, "Every new block classified", 22, MUTED)
+    label(72, 463, "Every new block classified · Two-provider alert quorum", 22, MUTED, max_width=492)
     label(72, 504, "Forensic verdicts for Patoshi, P2PK, vaults, burns", 20, MUTED, max_width=492)
 
     label(632, 314, "EXPOSED BITCOIN", 19, MUTED, bold=True)

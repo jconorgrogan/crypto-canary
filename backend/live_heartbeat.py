@@ -13,6 +13,9 @@ from time import monotonic
 
 import aiohttp
 
+from backend.migration_tracker import (MIGRATION_PATH, MIGRATION_URL, MAX_BYTES, BoundedSpent,
+                                       build_empty_migration_state, load_exposed_address_map,
+                                       read_migration_state)
 from backend.canary_db import _eth_exposed_rows, _eth_rows
 from backend.recent_pulse import AUDIT_BLOCKS, BLOCK_LIMIT, _block
 from backend.wallet_checker import validate_address
@@ -558,7 +561,26 @@ class LiveHeartbeat:
         self._observed_tip = None
         self._consecutive_errors = 0
         self._last_error = None
+        self._migration = build_empty_migration_state()
+        self._seen_spent = BoundedSpent()
+        self._migration_path = (MIGRATION_PATH if self.path == HEARTBEAT_PATH
+                                else self.path.with_name(MIGRATION_PATH.name))
+        try:
+            self._migration = read_migration_state(self._migration_path.read_bytes())
+        except (OSError, ValueError):
+            pass
         self._load_local()
+
+    async def migration_report(self):
+        return self._migration
+
+    @property
+    def migration_last_height(self):
+        return self._migration["last_height"]
+
+    @property
+    def migration_last_hash(self):
+        return self._migration["last_hash"]
 
     def _load_local(self):
         try:
@@ -588,6 +610,9 @@ class LiveHeartbeat:
             btc_tip_height=tip,
             last_scanned_btc_height=scanned,
             scan_lag_blocks=max(0, tip - scanned) if scanned is not None else None,
+            migration_last_height=self.migration_last_height,
+            migration_last_hash=self.migration_last_hash,
+            migration_lag_blocks=max(0, tip - self.migration_last_height) if self.migration_last_height is not None else None,
             heartbeat_age_seconds=max(0, int((datetime.now(UTC) - heartbeat_time(current)).total_seconds())),
             wakeups_24h=current["wakeups_24h"],
             flagged_wakeups_24h=current["flagged_wakeups_24h"],
@@ -602,6 +627,7 @@ class LiveHeartbeat:
                             and not PRIVATE_MARKER.search(name) else "Exception")
 
     async def _hydrate(self, session):
+        await self._hydrate_migration(session)
         try:
             async with asyncio.timeout(4):
                 async with session.get(
@@ -621,6 +647,29 @@ class LiveHeartbeat:
             raise
         except Exception:
             # Startup remote hydration is optional; retain the validated local seed.
+            pass
+
+    async def _hydrate_migration(self, session):
+        try:
+            async with asyncio.timeout(4):
+                async with session.get(MIGRATION_URL, allow_redirects=False,
+                                       timeout=aiohttp.ClientTimeout(total=4)) as response:
+                    if response.status != 200:
+                        return
+                    data = bytearray()
+                    async for chunk in response.content.iter_chunked(65536):
+                        data.extend(chunk)
+                        if len(data) > MAX_BYTES:
+                            return
+                    remote = read_migration_state(data)
+                    local = self._migration
+                    if remote["blocks_scanned"] and (not local["blocks_scanned"] or
+                            datetime.fromisoformat(remote["generated_utc"]) > datetime.fromisoformat(local["generated_utc"])):
+                        self._migration = remote
+                        self._seen_spent = BoundedSpent()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
             pass
 
     async def start(self, on_update=None):
@@ -697,10 +746,14 @@ class LiveHeartbeat:
                         tip, poll_error = None, exc
                     if (first_run or (tip is not None and (
                             tip > (current.get("last_scanned_btc_height") or 0)
-                            or tip > current["btc_tip_height"]))
+                            or tip > current["btc_tip_height"]
+                            or (self.migration_last_height is not None and tip > self.migration_last_height)))
                             or started - last_refresh >= BLOCK_REFRESH_SECONDS):
                         scanned = await refresh_blocks(client, current, self._full_watches,
-                                                       nonce_cache=self._nonce_cache, on_update=publish_blocks)
+                                                       nonce_cache=self._nonce_cache, on_update=publish_blocks,
+                                                       migration=self._migration,
+                                                       exposed_map=load_exposed_address_map(ROOT / "bundle_data"),
+                                                       seen_spent=self._seen_spent)
                         first_run = False
                         last_refresh = monotonic()
                         if scanned["last_scanned_btc_height"] != scanned["btc_tip_height"]:

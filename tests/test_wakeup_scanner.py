@@ -347,6 +347,13 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.request.call_args.kwargs["headers"], {"Accept-Encoding": "gzip"})
         self.assertEqual(session.request.call_args.kwargs["timeout"].total, 25)
 
+    async def test_decompressed_body_cap_before_json_decode(self):
+        session = MagicMock()
+        session.request.return_value = response_context({"data": "oversized"})
+        with patch("backend.wakeup_scanner.MAX_RESPONSE_BYTES", 8):
+            with self.assertRaisesRegex(ValueError, "Oversized public chain response"):
+                await fetch_rawblock(session, "a" * 64)
+
     async def test_witness_fallback_and_annex(self):
         session = MagicMock()
         data = {"txid": "a" * 64, "status": {"confirmed": True},
@@ -413,7 +420,9 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
     async def test_nonce_cache_and_fallback(self):
         session = MagicMock()
         digest = response_context({})
-        digest.__aenter__.return_value.text = AsyncMock(return_value="a" * 64)
+        async def chunks(_size):
+            yield b"a" * 64
+        digest.__aenter__.return_value.content.iter_chunked = chunks
         session.request.side_effect = [response_context({}, 404), digest, response_context({"nonce": 309})]
         cache = {}
         self.assertEqual(await fetch_origin_nonce_lsb(session, 30178, cache), 53)

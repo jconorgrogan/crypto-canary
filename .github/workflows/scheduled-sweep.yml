@@ -34,7 +34,7 @@ jobs:
       - run: python scripts/live_canary_sweep.py --validate-heartbeat
       - name: Commit and reconcile heartbeat
         run: |
-          git add -- docs/api/live-heartbeat.json docs/api/site-metrics.json docs/feed.xml
+          git add -- docs/api/migration-tracker.json docs/api/live-heartbeat.json docs/api/site-metrics.json docs/feed.xml
           if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

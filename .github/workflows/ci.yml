@@ -31,6 +31,8 @@ jobs:
           node --check frontend/app.js
           node --check frontend/sw.js
           node --check docs/app.js
+      - name: Run offline UI suites
+        run: node tests/test_live_wakeup_ui.js && node tests/test_economic_risk_ui.js && node tests/test_migration_ui.js
       - name: Build Pages from the bundled snapshots
         run: CANARY_DATA_DIR="$(mktemp -d)" python scripts/build_static_site.py
       - name: Check rebuilt Pages output and Tier 4B redaction

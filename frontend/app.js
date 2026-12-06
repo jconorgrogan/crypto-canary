@@ -58,18 +58,21 @@ const dateLabel = (value) => Number.isFinite(timestamp(value)) ? utc.format(time
 const signedJson = new WeakMap();
 const staticMode = window.__CANARY_STATIC__ === true;
 
+const publicReferrers = new Set(["direct", "x.com", "t.co", "twitter.com", "github.com", "reddit.com", "news.ycombinator.com", "google.com", "bing.com", "duckduckgo.com", "youtube.com", "linkedin.com", "substack.com", "bloomberg.com", "coindesk.com", "theblock.co", "decrypt.co", "cointelegraph.com", "jconorgrogan.github.io", "crypto-canary.onrender.com"]);
+
 function safeReferrerHost() {
+  if (!document.referrer) return "direct";
   try {
-    const host = new URL(document.referrer).hostname.toLowerCase().replace(/^www\./, "");
-    if (["jconorgrogan.github.io", "crypto-canary.onrender.com", "127.0.0.1", "localhost"].includes(host)
-        || !/^[a-z0-9.-]{1,64}$/.test(host) || !host.includes(".")
-        || !/^[a-z]+$/.test(host.split(".").at(-1))
-        || host.split(".").some((label) => !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label) || label.length >= 26)) return "direct";
-    return host === "twitter.com" ? "x.com" : host;
+    const parsed = new URL(document.referrer);
+    if (!["http:", "https:"].includes(parsed.protocol)) return "other";
+    const host = parsed.hostname.toLowerCase().replace(/^(?:(?:www|m|mobile|old)\.)+/, "");
+    if (host === "twitter.com") return "x.com";
+    return publicReferrers.has(host) ? host : "other";
   } catch {
-    return "direct";
+    return "other";
   }
 }
+
 
 function trackMetric(eventName) {
   fetch(staticMode ? "https://crypto-canary.onrender.com/api/metrics/hit" : "/api/metrics/hit", {
@@ -85,6 +88,7 @@ const NOTABLE_FIELDS = ["address", "tier", "subtier", "label", "script_type", "e
 const staticRoutes = new Set(["status", "exposure", "control-index", "puzzles", "events", "oracle/pubkey"]);
 const staticFiles = new Map();
 const publicFetchOptions = { credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", cache: "no-store" };
+const RENDER_LIVE_ORIGIN = "https://crypto-canary.onrender.com";
 const livePriceUrl = "https://mempool.space/api/v1/prices";
 const liveBlocksUrl = "https://mempool.space/api/v1/blocks";
 let notableRecords;
@@ -103,10 +107,15 @@ const state = {
   announced: new Set(),
   tiers: [],
   exposure: null,
+  migration: null,
+  migrationWindow: "since_rumor",
+  migrationMode: "net",
+  migrationSelectedHour: null,
   economicRiskMode: "all",
   economicRiskSelection: { unit: "usd", value: 25_000_000 },
   economicRiskPinned: true,
   economicRiskPriceMode: "snapshot",
+  algebraicEfficiency: 1,
   liveBtcUsd: null,
   livePriceSource: null,
   liveBlockSource: null,
@@ -432,6 +441,7 @@ async function staticApi(path, method, body) {
   const params = new URLSearchParams(query);
   if (method === "GET") {
     if (staticRoutes.has(route)) return staticFile(route);
+    if (route === "migration") return fetchTimedJson("./api/migration-tracker.json", 10000);
     if (route === "live-heartbeat") return fetchJson("./api/live-heartbeat.json", { cache: "no-store" });
     if (/^tiers\/[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(route)) return staticTiers(route, params);
     if (route === "lookup") return staticLookup(params);
@@ -1297,6 +1307,7 @@ function renderEconomicRiskPriceModes() {
 }
 
 function renderEconomicRisk() {
+  if (state.migration) renderMigrationKpis();
   renderEconomicRiskPriceModes();
   if (!state.exposure) return;
   const risk = state.exposure.economic_risk;
@@ -1341,6 +1352,32 @@ const riskSatsPerBtc = 100_000_000;
 const riskCostLabel = (cost) => format(cost, compactRiskCost).replace(/K$/, "k");
 const riskMoney = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const riskSmallRate = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
+
+const ALGEBRAIC_ANCHOR_BITS = 67.5;
+const ALGEBRAIC_ANCHOR_GPU_YRS = 200 * (5 / 12);
+const ALGEBRAIC_ANCHOR_USD = 250_000;
+const ALGEBRAIC_BASE_BITS = 256 / 3;
+const algebraicRungs = [
+  [ALGEBRAIC_BASE_BITS, "O(n^(1/3)) base"], [80, "-5.3 bits"], [75, "-10.3 bits"],
+  [73, "-12.3 bits"], [70, "-15.3 bits · Cliff"], [67.5, "Puzzle #135"]
+];
+
+function costUsd(bits, eff) {
+  return ALGEBRAIC_ANCHOR_USD * 2 ** (bits - ALGEBRAIC_ANCHOR_BITS) / eff;
+}
+
+function bitsForCost(cost, eff) {
+  return ALGEBRAIC_ANCHOR_BITS + Math.log2(cost * eff / ALGEBRAIC_ANCHOR_USD);
+}
+
+function renderEconomicRiskBits(cost) {
+  const bits = bitsForCost(cost, state.algebraicEfficiency);
+  const delta = bits - ALGEBRAIC_BASE_BITS;
+  const efficiency = state.algebraicEfficiency === 1 ? "commodity GPUs" : "10x hardware opt";
+  const comparison = Math.abs(delta) < .05 ? "O(n^(1/3)) base case"
+    : (delta < 0 ? "-" : "+") + Math.abs(delta).toFixed(1) + " bits " + (delta < 0 ? "below" : "above") + " O(n^(1/3))";
+  byId("economic-risk-bits").textContent = "≈ " + bits.toFixed(1) + " bits " + efficiency + " · " + comparison;
+}
 
 const riskBoundFormatters = new Map();
 
@@ -1397,15 +1434,26 @@ function economicRiskBounds(risk, samples, selection, price) {
   const cutoff = economicRiskCutoff(selection, price);
   const empty = { all_btc: 0, all_addresses: 0, single_key_btc: 0, single_key_addresses: 0,
     sats: risk.script_curve?.types.map(() => 0), counts: risk.script_curve?.types.map(() => 0) };
+  const top = samples[0];
+  // If the highest sample contains one address, its aggregate is its exact balance.
+  if (cutoff > top.cutoff && top.all_addresses === 1) {
+    const largest = Math.round(top.all_btc * riskSatsPerBtc);
+    if (cutoff >= largest) return { lower: empty, upper: empty, aboveLargest: top.all_btc };
+    return { lower: top, upper: top };
+  }
+  // Even without a single-address top sample, its aggregate bounds every balance.
+  if (cutoff > top.cutoff && cutoff >= Math.round(top.all_btc * riskSatsPerBtc)) {
+    return { lower: empty, upper: empty };
+  }
   const floor = samples.at(-1);
   if (cutoff < floor.cutoff || (risk.script_curve?.rows?.length && cutoff < riskSatsPerBtc)) {
     return { lower: floor, upper: null, belowFloor: true };
   }
   // All samples now represent strict cutoffs.
   const upperIndex = samples.findIndex((row) => row.cutoff <= cutoff);
-  const upper = samples[upperIndex] ?? floor;
+  const upper = samples[upperIndex] ?? top;
   if (upper.cutoff === cutoff) return { lower: upper, upper };
-  const lower = samples[upperIndex - 1] ?? empty;
+  const lower = upperIndex < 0 ? empty : samples[upperIndex - 1] ?? empty;
   return { lower, upper };
 }
 
@@ -1420,6 +1468,11 @@ function economicRiskRange(bounds, mode, metric, formatter) {
   const first = economicRiskBoundFormat(bounds.lower[key], formatter, "floor");
   if (!bounds.upper) return "At least " + first;
   return first + "–" + economicRiskBoundFormat(bounds.upper[key], formatter, "ceil");
+}
+
+function economicRiskBtcLabel(bounds, mode) {
+  return (economicRiskExact(bounds, mode) && bounds.lower[mode + "_btc"] === 0
+    ? "0" : economicRiskRange(bounds, mode, "btc", compactBtc)) + " BTC";
 }
 
 function economicRiskCliff(risk, samples) {
@@ -1568,6 +1621,49 @@ function renderEconomicRiskCompute(cost) {
     row("IonQ · 25.7 days", [marker(25.7 * 1440, "25.7 days")]));
 }
 
+function renderEconomicRiskAlgebraic(risk, samples, price, mode, commit) {
+  const container = byId("economic-risk-algebraic-rungs");
+  const efficiency = state.algebraicEfficiency;
+  for (const control of byId("economic-risk-algebraic-eff").querySelectorAll("button")) {
+    control.setAttribute("aria-pressed", String(Number(control.dataset.eff) === efficiency));
+  }
+  // Reuse the rung buttons across redraws so the toggle and rung keyboard focus stay intact.
+  if (!container.algebraicCards) {
+    container.algebraicCards = algebraicRungs.map(([bits, tag]) => {
+      const control = el("button", "algebraic-rung");
+      control.type = "button";
+      control.dataset.bits = String(bits);
+      const tagNode = tag === "O(n^(1/3)) base"
+        ? append(el("span", "algebraic-tag"), "O(n", el("sup", "", "1/3"), ") base")
+        : el("span", "algebraic-tag", tag);
+      const cost = el("span", "algebraic-cost");
+      const amount = el("span", "algebraic-btc");
+      const fill = el("i", "algebraic-fill");
+      const track = append(el("span", "algebraic-track"), fill);
+      track.setAttribute("aria-hidden", "true");
+      control.append(el("span", "algebraic-bits", Number(bits.toFixed(1)) + " bits"), tagNode, cost, amount, track);
+      return { bits, control, cost, amount, fill };
+    });
+    container.replaceChildren(...container.algebraicCards.map(({ control }) => control));
+  }
+  const denominator = risk.thresholds.find((row) => row.min_btc === 0)?.[mode + "_btc"] ?? samples.at(-1)[mode + "_btc"];
+  for (const card of container.algebraicCards) {
+    const cost = costUsd(card.bits, efficiency);
+    const selection = { unit: "usd", value: cost };
+    const bounds = economicRiskBounds(risk, samples, selection, price);
+    const proportion = denominator ? 100 * bounds.lower[mode + "_btc"] / denominator : 0;
+    card.control.dataset.costUsd = String(cost);
+    card.control.onclick = () => commit(selection);
+    card.cost.textContent = riskCostLabel(cost) + "/key";
+    card.cost.title = format(cost, usd) + " per key";
+    card.amount.textContent = economicRiskBtcLabel(bounds, mode);
+    card.amount.title = economicRiskRange(bounds, mode, "btc", hundredths) + " BTC";
+    card.fill.style.width = Math.max(0, Math.min(100, proportion)) + "%";
+    card.fill.className = "algebraic-fill" + (cost < 50 * price ? " algebraic-fill-cliff" : "");
+  }
+  return container.algebraicCards;
+}
+
 function renderEconomicRiskChart() {
   const risk = state.exposure?.economic_risk;
   const visual = byId("economic-risk-visual");
@@ -1708,7 +1804,7 @@ function renderEconomicRiskChart() {
     const cost = costFor(selection);
     const bounds = economicRiskBounds(risk, samples, selection, price);
     const costText = selection.unit === "btc" ? format(selection.value, decimal) + " BTC (" + riskCostLabel(cost) + ")" : riskCostLabel(cost);
-    const amount = (coverage) => economicRiskRange(bounds, coverage, "btc", compactBtc) + " BTC";
+    const amount = (coverage) => economicRiskBtcLabel(bounds, coverage);
     const count = (coverage) => economicRiskRange(bounds, coverage, "addresses", whole) + " addresses";
     for (const [coverage, name, id] of [["all", "All exposed", "economic-risk-all"], ["single_key", "Single-key", "economic-risk-single"]]) {
       const cell = byId(id);
@@ -1719,7 +1815,12 @@ function renderEconomicRiskChart() {
     byId("economic-risk-cost").textContent = costText + " per key";
     byId("economic-risk-cost").title = format(cost, usd) + " per key";
     byId("economic-risk-addresses").textContent = count(mode) + (mode === "all" ? " · All exposed (upper-bound spending model)" : " · Single-key only");
-    byId("economic-risk-caption").textContent = bounds.belowFloor ? "Below the 1 BTC data floor · measured cohort is a lower bound"
+    renderEconomicRiskBits(cost);
+    byId("economic-risk-caption").textContent = bounds.aboveLargest != null
+      ? "Above the largest exposed address (~" + format(bounds.aboveLargest) + " BTC); 0 addresses clear this cost"
+      : cost > highCost && economicRiskExact(bounds, mode)
+        ? "Above the plotted cost range · " + count(mode) + " clear this cost"
+      : bounds.belowFloor ? "Below the 1 BTC data floor · measured cohort is a lower bound"
       : economicRiskExact(bounds, mode) ? "Measured balance cutoffs · confirmed totals held between samples"
         : "Measured balance cutoffs · range between neighboring samples";
     const position = x(cost);
@@ -1739,6 +1840,7 @@ function renderEconomicRiskChart() {
     pin.textContent = pinned ? "Unpin" : "Pin";
     pin.setAttribute("aria-pressed", String(pinned));
     for (const control of controls) control.setAttribute("aria-pressed", String(sameSelection(controlSelection(control), selection)));
+    for (const { control } of rungCards) control.setAttribute("aria-pressed", String(sameSelection(controlSelection(control), selection)));
     show(selection);
   }
   const nearestEvent = (event) => {
@@ -1787,6 +1889,7 @@ function renderEconomicRiskChart() {
     else if (atOrBelow < 0 && ["ArrowRight", "ArrowUp"].includes(event.key)) show(state.economicRiskSelection);
     else commit(selectionFor(Math.max(0, Math.min(last, next))));
   };
+  const rungCards = renderEconomicRiskAlgebraic(risk, samples, price, mode, commit);
   commit(state.economicRiskSelection, state.economicRiskPinned);
   if (chart.activePointerId != null && chart.preview) show(chart.preview, false);
 }
@@ -2128,6 +2231,474 @@ async function loadExposure() {
   renderSecurityMetric(summary);
 }
 
+const migrationStarts = {
+  since_rumor: "2026-12-04T00:00:00Z",
+  since_headline: "2026-12-05T14:00:00Z",
+  all_tracked: null
+};
+const migrationSources = [
+  ["from_reused_btc", "Reused addresses (bc1q / 1... / 3...)", "#d97706", "Reused"],
+  ["from_p2tr_btc", "Taproot (P2TR · bc1p)", "#b91c1c", "Taproot P2TR"],
+  ["from_p2pk_btc", "Early public key (P2PK)", "#161616", "Early P2PK"]
+];
+const migrationDestinations = [
+  ["to_p2tr_btc", "Into Taproot P2TR", "#b91c1c"],
+  ["to_reuse_btc", "Address reuse", "#d97706"]
+];
+const migrationSigned = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2, signDisplay: "always" });
+const migrationPct = new Intl.NumberFormat("en-US", { maximumFractionDigits: 5 });
+const migrationHourMs = 3600000;
+let migrationRequest = null;
+let migrationRefreshTimer = null;
+let migrationRefreshRevision = null;
+let migrationLastAttempt = -Infinity;
+
+function migrationRows() {
+  const start = migrationStarts[state.migrationWindow];
+  return (state.migration?.hourly ?? []).filter((row) => !start || row.hour_utc >= start);
+}
+
+function migrationSummary(window = state.migrationWindow) {
+  return state.migration?.summary?.[window] ?? {};
+}
+
+function migrationBtc(value, signed = false) {
+  return format(value, signed ? migrationSigned : hundredths) + " BTC";
+}
+
+function migrationExact(value) {
+  return format(value, decimal) + " BTC";
+}
+
+function validMigration(data) {
+  const height = (value) => Number.isSafeInteger(value) && value >= 0;
+  const time = (value) => typeof value === "string" && Number.isFinite(timestamp(value));
+  const summaryKeys = ["hours", "blocks", "tx_count_ge1btc", "converted_btc", "newly_exposed_btc", "net_btc",
+    ...migrationSources.map(([key]) => key), ...migrationDestinations.map(([key]) => key),
+    "converted_btc_per_hour", "net_btc_per_hour", "pct_of_exposed"];
+  return data?.schema_version === 1 && time(data.generated_utc) && validBtcPrice(data.baseline_exposed_btc)
+    && height(data.blocks_scanned) && (data.blocks_scanned
+      ? height(data.start_height) && height(data.last_height) && time(data.last_utc)
+      : data.last_height === null)
+    && Array.isArray(data.hourly) && data.hourly.length <= 720
+    && data.hourly.every((row, index) => row && time(row.hour_utc)
+      && (!index || data.hourly[index - 1].hour_utc < row.hour_utc)
+      && height(row.first_height) && height(row.last_height)
+      && ["converted_sats", "newly_exposed_sats", "from_reused_sats", "from_p2tr_sats", "from_p2pk_sats"]
+        .every((key) => height(row[key]))
+      && row.net_sats === row.converted_sats - row.newly_exposed_sats
+      && row.converted_sats === row.from_reused_sats + row.from_p2tr_sats + row.from_p2pk_sats)
+    && Array.isArray(data.milestones) && data.milestones.length <= 2
+    && data.milestones.every((item) => item && time(item.time_utc) && ["rumor_start", "headline_25m"].includes(item.id))
+    && Array.isArray(data.top_migrations) && data.top_migrations.length <= 25
+    && data.top_migrations.every((entry) => entry && /^[0-9a-f]{64}$/.test(entry.txid)
+      && time(entry.block_time_utc) && height(entry.block_height) && validBtcPrice(entry.amount_btc)
+      && typeof entry.dest_address === "string" && ["P2WPKH", "P2WSH", "P2PKH", "P2SH"].includes(entry.dest_script_type)
+      && ["Reused", "Taproot P2TR", "Early P2PK"].includes(entry.source_type)
+      && [null, true, false].includes(entry.dest_verified_fresh))
+    && Object.keys(migrationStarts).concat("pre_rumor_baseline").every((key) =>
+      summaryKeys.every((field) => Number.isFinite(data.summary?.[key]?.[field])));
+}
+
+function newerMigration(a, b, authoritative = false) {
+  if (!b) return true;
+  const heightDifference = (a.last_height ?? -1) - (b.last_height ?? -1);
+  const newerTime = timestamp(a.generated_utc) > timestamp(b.generated_utc);
+  if (authoritative && migrationRevision(a) === migrationRefreshRevision && migrationRevision(a) !== migrationRevision(b)) return true;
+  return heightDifference > 0 || (heightDifference === 0 && (newerTime
+    || (authoritative && a.generated_utc === b.generated_utc && a.last_hash !== b.last_hash)));
+}
+
+function migrationRevision(data) {
+  return JSON.stringify([data?.last_height ?? null, data?.last_hash ?? null]);
+}
+
+function loadMigration() {
+  if (migrationRequest) return migrationRequest;
+  migrationLastAttempt = Date.now();
+  const sources = [staticMode ? api("/api/migration") : fetchTimedJson("/api/migration", 10000)];
+  if (staticMode) sources.push(fetchTimedJson(RENDER_LIVE_ORIGIN + "/api/migration"));
+  let found = false;
+  migrationRequest = Promise.allSettled(sources.map((source, index) => source.then((data) => {
+    if (!validMigration(data)) return;
+    found = true;
+    if (newerMigration(data, state.migration, !staticMode || index === 1)) {
+      const changed = !state.migration || migrationRevision(data) !== migrationRevision(state.migration);
+      state.migration = data;
+      if (changed) renderMigration();
+    }
+  }))).then(() => {
+    if (!found) byId("migration-status").textContent = state.migration
+      ? "Refresh unavailable. Showing the last loaded tracker."
+      : "Migration tracker unavailable. Try reopening this tab.";
+    else if (state.migration) updateMigrationStatus();
+  }).finally(() => { migrationRequest = null; });
+  return migrationRequest;
+}
+
+function refreshMigrationForHeight(height, hash) {
+  if (!Number.isSafeInteger(height) && !(height === null && hash === null)) return;
+  const revision = migrationRevision({last_height: height, last_hash: hash});
+  if (height === state.migration?.last_height && (!hash || hash === state.migration?.last_hash)) return;
+  migrationRefreshRevision = revision;
+  if (migrationRefreshTimer !== null) return;
+  const delay = Math.max(250, 5000 - (Date.now() - migrationLastAttempt));
+  migrationRefreshTimer = setTimeout(() => {
+    migrationRefreshTimer = null;
+    Promise.resolve(migrationRequest).then(() => {
+      if (migrationRefreshRevision !== migrationRevision(state.migration)) loadMigration();
+    });
+  }, delay);
+}
+
+function renderMigrationKpis() {
+  const summary = migrationSummary();
+  const baseline = migrationSummary("pre_rumor_baseline");
+  const available = !!summary.hours;
+  const grossMode = state.migrationMode === "gross";
+  const value = grossMode ? summary.converted_btc : summary.net_btc;
+  const primary = byId("migration-primary");
+  const activeBtcUsd = validBtcPrice(state.liveBtcUsd) ? state.liveBtcUsd
+    : validBtcPrice(state.heartbeat?.btc_usd_live) ? state.heartbeat.btc_usd_live
+      : state.exposure?.economic_risk?.btc_usd_reference ?? 49342.39;
+  const priceLabel = validBtcPrice(state.liveBtcUsd) ? "live price"
+    : validBtcPrice(state.heartbeat?.btc_usd_live) ? "last hourly price" : "snapshot price";
+  const exposed = state.migration?.baseline_exposed_btc;
+  byId("migration-primary-label").textContent = grossMode ? "Gross Converted" : "Net Converted";
+  primary.textContent = available ? migrationBtc(value, true) : missing;
+  primary.title = available ? migrationExact(value) : "";
+  primary.dataset.tone = !available ? "neutral" : value < 0 ? "negative" : "positive";
+  byId("migration-primary-sub").textContent = available
+    ? percent(exposed > 0 ? value / exposed * 100 : 0, migrationPct) + " of 7.22M exposed supply · "
+      + format(value * activeBtcUsd, wholeDollars) + " (" + priceLabel + ")"
+    : "No observed block hours in this window.";
+  byId("migration-gross").textContent = available ? migrationBtc(summary.converted_btc) : missing;
+  byId("migration-gross-sub").textContent = available ? format(summary.tx_count_ge1btc) + " moves ≥ 1 BTC" : "";
+  byId("migration-exposed").textContent = available ? migrationBtc(summary.newly_exposed_btc) : missing;
+  byId("migration-exposed-sub").textContent = available
+    ? migrationExact(summary.to_p2tr_btc) + " Taproot · " + migrationExact(summary.to_reuse_btc) + " reuse" : "";
+  byId("migration-pace").textContent = available && baseline.converted_btc_per_hour > 0
+    ? ratio(summary.converted_btc_per_hour / baseline.converted_btc_per_hour) : missing;
+  byId("migration-pace-sub").textContent = available
+    ? format(summary.converted_btc_per_hour, hundredths) + " BTC/hr vs "
+      + (baseline.hours ? format(baseline.converted_btc_per_hour, hundredths) + " BTC/hr" : "baseline unavailable") : "";
+}
+
+function migrationSplit(container, definitions, summary, total) {
+  const parts = definitions.map(([key, name, color]) => ({ name, color, amount: summary[key] ?? 0 }))
+    .sort((a, b) => b.amount - a.amount);
+  const split = el("div", "migration-split");
+  split.setAttribute("aria-hidden", "true");
+  const rows = parts.map(({ name, color, amount }) => {
+    const share = total > 0 ? amount / total * 100 : 0;
+    const segment = el("i");
+    segment.style.backgroundColor = color;
+    segment.style.width = share + "%";
+    if (share > 0) split.append(segment);
+    const fill = el("i");
+    fill.style.backgroundColor = color;
+    fill.style.width = share + "%";
+    return append(el("div", "migration-breakdown-row"),
+      append(el("div", "migration-breakdown-label"), el("span", "", name),
+        el("strong", "mono", migrationExact(amount) + " · " + percent(share))),
+      append(el("div", "migration-track"), fill));
+  });
+  container.replaceChildren(split, ...rows);
+}
+
+function renderMigrationBreakdown() {
+  const summary = migrationSummary();
+  migrationSplit(byId("migration-sources"), migrationSources, summary, summary.converted_btc);
+  migrationSplit(byId("migration-destinations"), migrationDestinations, summary, summary.newly_exposed_btc);
+  const periods = [
+    ["Dec 3 baseline", migrationSummary("pre_rumor_baseline")],
+    ["Since Dec 4 rumor", migrationSummary("since_rumor")],
+    ["Since Dec 5 $25M headline", migrationSummary("since_headline")]
+  ];
+  const minimum = Math.min(0, ...periods.map(([, row]) => row.net_btc_per_hour ?? 0));
+  const maximum = Math.max(0, ...periods.flatMap(([, row]) => [row.converted_btc_per_hour ?? 0, row.net_btc_per_hour ?? 0]));
+  const range = maximum - minimum || 1;
+  const origin = -minimum / range * 100;
+  const rows = periods.map(([name, row]) => {
+    const rate = (label, value, color, signed) => {
+      const fill = el("i");
+      const width = Math.abs(value ?? 0) / range * 100;
+      fill.style.backgroundColor = color;
+      fill.style.width = width + "%";
+      fill.style.left = (value < 0 ? origin - width : origin) + "%";
+      const track = append(el("div", "migration-track migration-rate-track"), fill);
+      track.style.setProperty("--rate-zero", origin + "%");
+      return append(el("div", "migration-rate"),
+        append(el("div", "migration-breakdown-label"), el("span", "", label),
+          el("strong", "mono", row.hours ? format(value, signed ? migrationSigned : hundredths) + " BTC/hr" : "No blocks")),
+        track);
+    };
+    return append(el("div", "migration-period"), append(el("div", "migration-period-heading"),
+      el("h3", "", name), el("span", "subline mono", format(row.hours ?? 0) + " observed hours")),
+      rate("Gross converted", row.converted_btc_per_hour, "#15803d", false),
+      rate("Net converted", row.net_btc_per_hour, row.net_btc_per_hour < 0 ? "#b91c1c" : "#161616", true));
+  });
+  byId("migration-comparison").replaceChildren(...rows);
+  const headlineSelected = state.migrationWindow === "since_headline";
+  const baseline = periods[0][1], post = periods[headlineSelected ? 2 : 1][1];
+  byId("migration-takeaway").textContent = baseline.hours && post.hours
+    ? (headlineSelected ? "Since the headline hour (14:00 UTC), " : "Since the rumor, ") + "gross conversion pace is "
+      + (baseline.converted_btc_per_hour > 0 ? ratio(post.converted_btc_per_hour / baseline.converted_btc_per_hour) + " the Dec 3 baseline"
+        : format(post.converted_btc_per_hour, hundredths) + " BTC/hr compared with a zero-conversion baseline")
+      + ", with net flows of " + format(post.net_btc_per_hour, migrationSigned) + " BTC/hr; this does not establish causation."
+    : "More observed hours are needed to compare pre-rumor and post-rumor pace.";
+}
+
+function renderMigrationTop() {
+  const start = migrationStarts[state.migrationWindow];
+  const rows = (state.migration?.top_migrations ?? []).filter((entry) =>
+    (!start || entry.block_time_utc >= start) && entry.dest_verified_fresh !== false
+    && /^[0-9a-f]{64}$/.test(entry.txid));
+  const columns = ["Time / Block", "Amount", "From", "To", "Transaction", "Share"];
+  const body = rows.map((entry) => {
+    const url = "https://mempool.space/tx/" + entry.txid;
+    const link = el("a", "explorer-link mono", entry.txid.slice(0, 10) + "…");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    const share = button("Copy", (event) => copyText(event.currentTarget,
+      migrationExact(entry.amount_btc) + " converted in this transaction (Block #" + format(entry.block_height)
+      + "). Largest destination: " + entry.dest_script_type
+      + " (" + (entry.dest_verified_fresh === true ? "Verified fresh" : "freshness unverified") + "). " + url, "Copy this migration summary"), "button migration-copy");
+    const destination = append(el("td"), el("strong", "", entry.dest_script_type),
+      el("span", "subline", entry.dest_address.slice(0, 12) + "…"),
+      entry.dest_verified_fresh === true ? badge("Verified fresh", "clear") : badge("Freshness unverified", "watch"));
+    destination.title = entry.dest_address;
+    const cells = [
+      append(el("td"), el("time", "", dateLabel(entry.block_time_utc)), el("span", "subline mono", "#" + format(entry.block_height))),
+      el("td", "num", migrationExact(entry.amount_btc)), el("td", "", entry.source_type),
+      destination, append(el("td"), link), append(el("td"), share)
+    ];
+    cells.forEach((cell, i) => { cell.dataset.label = columns[i]; });
+    return append(el("tr"), ...cells);
+  });
+  byId("migration-top").replaceChildren(body.length ? dataTable("migration-table", "Largest tracked conversions", columns, body)
+    : el("p", "empty", "No entries from the published top 25 in this window."));
+}
+
+function migrationReadout(point) {
+  const summary = migrationSummary();
+  const fields = point ? [
+    ["Hour UTC", dateLabel(point.row.hour_utc)],
+    ["Block range", "#" + format(point.row.first_height) + "–#" + format(point.row.last_height)],
+    ["Cumulative net", migrationBtc(point.net, true)],
+    ["Cumulative gross", migrationBtc(point.gross)],
+    ["Hourly converted", migrationBtc(point.row.converted_sats / 1e8)],
+    ["Hourly newly exposed", migrationBtc(point.row.newly_exposed_sats / 1e8)]
+  ] : [
+    ["Window coverage", format(summary.blocks ?? 0) + " blocks · " + format(summary.hours ?? 0) + " observed hours"],
+    ["Total net", migrationBtc(summary.net_btc ?? 0, true)],
+    ["Total gross", migrationBtc(summary.converted_btc ?? 0)],
+    ["Total newly exposed", migrationBtc(summary.newly_exposed_btc ?? 0)]
+  ];
+  byId("migration-scrubber-readout").replaceChildren(...fields.map(([name, value]) =>
+    append(el("div"), el("span", "subline", name), el("strong", "mono", value))));
+}
+
+function renderMigrationChart() {
+  const container = byId("migration-chart");
+  if (byId("migration").hidden || !state.migration) return;
+  const rows = migrationRows();
+  const mode = state.migrationMode;
+  const legend = mode === "gross" ? migrationSources.map(([, , color, name]) => [name, color])
+    : mode === "hourly" ? [["Converted", "#15803d"], ["Newly exposed", "#d97706"], ["Hourly net", "#161616"]]
+      : [["Positive net", "#15803d"], ["Negative net", "#b91c1c"], ["Cumulative net", "#161616"]];
+  byId("migration-legend").replaceChildren(...legend.map(([name, color]) => {
+    const swatch = el("i");
+    swatch.style.backgroundColor = color;
+    return append(el("span"), swatch, el("span", "", name));
+  }));
+  if (!rows.length) {
+    state.migrationSelectedHour = null;
+    container.migrationTarget = null;
+    container.replaceChildren(el("p", "empty", "No scanned block hours in this window yet."));
+    migrationReadout(null);
+    return;
+  }
+
+  let netSats = 0, grossSats = 0;
+  const sourceSats = [0, 0, 0];
+  const series = rows.map((row) => {
+    netSats += row.net_sats;
+    grossSats += row.converted_sats;
+    let stack = 0;
+    const layers = migrationSources.map(([key], i) => {
+      sourceSats[i] += row[key.replace("_btc", "_sats")];
+      stack += sourceSats[i];
+      return stack / 1e8;
+    });
+    return { row, time: timestamp(row.hour_utc), net: netSats / 1e8, gross: grossSats / 1e8, layers };
+  });
+  const hourly = mode === "hourly";
+  const width = Math.max(240, container.clientWidth || 720);
+  const height = width < 500 ? 220 : 310;
+  const left = width < 500 ? 50 : 75, right = width - 12;
+  const top = 46, bottom = height - 31;
+  const start = migrationStarts[state.migrationWindow];
+  const retainedFrom = timestamp(state.migration.first_retained_utc ?? state.migration.hourly[0].hour_utc);
+  const from = start ? Math.max(timestamp(start), retainedFrom) : series[0].time;
+  const to = series.at(-1).time + migrationHourMs;
+  const x = (time) => left + (time - from) / (to - from) * (right - left);
+  const values = series.flatMap((point) => hourly ? [point.row.converted_sats / 1e8, -point.row.newly_exposed_sats / 1e8]
+    : [mode === "gross" ? point.gross : point.net]);
+  const low = Math.min(0, ...values), high = Math.max(0, ...values);
+  const span = high - low || 1;
+  const min = low < 0 ? low - span * .06 : 0;
+  const max = high > 0 ? high + span * .06 : low === 0 ? 1 : span * .06;
+  const y = (value) => bottom - (value - min) / (max - min) * (bottom - top);
+  const zero = y(0);
+  const plot = svg("svg", { viewBox: "0 0 " + width + " " + height, height, role: "group",
+    "aria-label": "Bitcoin migration flows in BTC by UTC hour" });
+  plot.append(svg("text", { x: 2, y: 13, class: "migration-axis-title" }, "BTC"));
+  for (const tick of [...new Set([min < 0 ? low : 0, 0, high])].sort((a, b) => a - b)) {
+    if (tick !== 0 && Math.abs(y(tick) - zero) < 14) continue;
+    plot.append(svg("line", { x1: left, x2: right, y1: y(tick), y2: y(tick), class: "migration-gridline" }),
+      svg("text", { x: left - 5, y: y(tick) + 3, "text-anchor": "end" },
+        format(tick, new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 }))));
+  }
+  const pointX = (point) => x(point.time + (hourly ? migrationHourMs / 2 : migrationHourMs));
+  if (hourly) {
+    const barWidth = Math.max(.15, (x(from + migrationHourMs) - left) * .72);
+    for (const point of series) {
+      const cx = pointX(point), converted = point.row.converted_sats / 1e8, exposed = point.row.newly_exposed_sats / 1e8;
+      plot.append(svg("rect", { x: cx - barWidth/2, y: y(converted), width: barWidth, height: zero - y(converted), fill: "#15803d" }),
+        svg("rect", { x: cx - barWidth/2, y: zero, width: barWidth, height: y(-exposed) - zero, fill: "#d97706" }),
+        svg("circle", { cx, cy: y(point.row.net_sats / 1e8), r: Math.min(2.5, Math.max(1, barWidth/2)), fill: "#161616" }));
+    }
+  } else {
+    // Insert flat segments across unseen hours rather than implying measured flows there.
+    const pathFor = (value) => {
+      let d = "M" + left + " " + zero;
+      let previous = 0;
+      for (const point of series) {
+        d += " L" + x(point.time) + " " + y(previous) + " L" + pointX(point) + " " + y(value(point));
+        previous = value(point);
+      }
+      return d;
+    };
+    const areaFor = (value) => pathFor(value) + " L" + right + " " + zero + " Z";
+    if (mode === "gross") {
+      for (let i = migrationSources.length - 1; i >= 0; i--) {
+        plot.append(svg("path", { d: areaFor((point) => point.layers[i]), fill: migrationSources[i][2],
+          stroke: migrationSources[i][2], "stroke-width": .8, class: "migration-gross-layer" }));
+      }
+    } else {
+      const defs = svg("defs");
+      for (const [name, color, startY, endY] of [
+        ["positive", "#15803d", top, zero], ["negative", "#b91c1c", zero, bottom]
+      ]) {
+        defs.append(append(svg("clipPath", { id: "migration-clip-" + name }),
+          svg("rect", { x: left, y: startY, width: right - left, height: endY - startY })));
+        plot.append(svg("path", { d: areaFor((point) => point.net), fill: color, "fill-opacity": .17,
+          "clip-path": "url(#migration-clip-" + name + ")" }));
+      }
+      plot.append(defs, svg("path", { d: pathFor((point) => point.net), fill: "none", stroke: "#161616",
+        "stroke-width": 2, "stroke-linejoin": "round", class: "migration-net-line" }));
+    }
+  }
+  plot.append(svg("line", { x1: left, x2: right, y1: zero, y2: zero, class: "migration-zero" }));
+  const milestones = state.migration.milestones.filter((item) => timestamp(item.time_utc) >= from && timestamp(item.time_utc) <= timestamp(state.migration.last_utc));
+  milestones.forEach((item, i) => {
+    const markerX = x(timestamp(item.time_utc));
+    const name = item.id === "rumor_start" ? "Dec 4 · Rumor" : "Dec 5 14:57 UTC · Headline";
+    const labelWidth = name.length * 6.6;
+    const labelX = Math.max(left, Math.min(right - labelWidth, markerX + 4));
+    const group = svg("g", { class: "migration-milestone", "data-milestone": item.id });
+    group.append(svg("line", { x1: markerX, x2: markerX, y1: top - 2, y2: bottom, class: "migration-milestone-line" }),
+      svg("text", { x: labelX, y: 25 + i * 13 }, name));
+    plot.append(group);
+  });
+  const ticks = width < 500 ? 2 : Math.max(2, Math.floor((right - left) / 145));
+  for (let i = 0; i <= ticks; i++) {
+    const time = from + (to - from) * i / ticks;
+    const subday = to - from < 24 * migrationHourMs;
+    const label = width < 500 && subday ? format(time, pulseTime)
+      : format(time, pulseDay) + " " + format(time, pulseTime);
+    plot.append(svg("text", { x: x(time), y: bottom + 20, "text-anchor": i === 0 ? "start" : i === ticks ? "end" : "middle" }, label));
+  }
+  const crosshair = svg("line", { y1: top, y2: bottom, class: "migration-crosshair", visibility: "hidden" });
+  const dot = svg("circle", { r: 4, fill: "#ffffff", stroke: "#161616", "stroke-width": 1.8, visibility: "hidden" });
+  const target = svg("rect", { x: left, y: top, width: right - left, height: bottom - top, fill: "transparent",
+    tabindex: 0, role: "slider", "aria-label": "Inspect migration hour", "aria-valuemin": 1, "aria-valuemax": series.length });
+  function selectedIndex() {
+    return series.findIndex((point) => point.row.hour_utc === state.migrationSelectedHour);
+  }
+  let shownIndex;
+  function show(index) {
+    if (index === shownIndex) return;
+    shownIndex = index;
+    const point = series[index];
+    migrationReadout(point);
+    crosshair.setAttribute("visibility", point ? "visible" : "hidden");
+    dot.setAttribute("visibility", point ? "visible" : "hidden");
+    if (!point) return;
+    const px = pointX(point);
+    const py = y(hourly ? point.row.net_sats / 1e8 : mode === "gross" ? point.gross : point.net);
+    crosshair.setAttribute("x1", px);
+    crosshair.setAttribute("x2", px);
+    dot.setAttribute("cx", px);
+    dot.setAttribute("cy", py);
+  }
+  function commit(index) {
+    state.migrationSelectedHour = series[index]?.row.hour_utc ?? null;
+    const point = series[index];
+    target.setAttribute("aria-valuenow", point ? index + 1 : series.length);
+    target.setAttribute("aria-valuetext", point ? dateLabel(point.row.hour_utc) + (hourly
+      ? ", hourly converted " + migrationBtc(point.row.converted_sats / 1e8) + ", newly exposed " + migrationBtc(point.row.newly_exposed_sats / 1e8) + ", net " + migrationBtc(point.row.net_sats / 1e8, true)
+      : ", net " + migrationBtc(point.net, true)) : "Window summary");
+    show(index);
+  }
+  function pointerIndex(event) {
+    const bounds = target.getBoundingClientRect();
+    if (!(bounds.width > 0)) return series.length - 1;
+    const px = left + Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)) * (right - left);
+    return series.reduce((nearest, point, i) => Math.abs(pointX(point) - px) < Math.abs(pointX(series[nearest]) - px) ? i : nearest, 0);
+  }
+  target.onpointermove = (event) => show(pointerIndex(event));
+  target.onpointerleave = () => show(selectedIndex());
+  target.onclick = (event) => commit(pointerIndex(event));
+  target.onkeydown = (event) => {
+    const index = selectedIndex();
+    const next = { ArrowLeft: Math.max(0, (index < 0 ? series.length : index) - 1),
+      ArrowRight: Math.min(series.length - 1, index + 1), Home: 0, End: series.length - 1, Escape: -1 }[event.key];
+    if (next == null) return;
+    event.preventDefault();
+    commit(next);
+  };
+  plot.append(crosshair, dot, target);
+  const focused = container.migrationTarget && document.activeElement === container.migrationTarget;
+  container.replaceChildren(plot);
+  container.migrationTarget = target;
+  commit(selectedIndex());
+  if (focused) target.focus({ preventScroll: true });
+}
+
+function updateMigrationStatus() {
+  byId("migration-status").textContent = migrationRows().length
+    ? "Tracked flows only · coverage is limited to observed blocks, not all wallet activity."
+    : "No scanned blocks in the selected window.";
+}
+
+function renderMigration() {
+  if (!state.migration) return;
+  const data = state.migration;
+  byId("migration-coverage").textContent = data.blocks_scanned
+    ? format(data.blocks_scanned) + " blocks · #" + format(data.start_height) + "–#" + format(data.last_height)
+      + " · through " + dateLabel(data.last_utc)
+      + (data.first_retained_utc && timestamp(data.first_retained_utc) > timestamp(data.start_utc) ? " · retained hours from " + dateLabel(data.first_retained_utc) : "")
+    : "Awaiting first scanned block";
+  updateMigrationStatus();
+  renderMigrationKpis();
+  renderMigrationBreakdown();
+  renderMigrationTop();
+  renderMigrationChart();
+}
+
 const pulseDay = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
 const pulseYear = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
 const pulseTime = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -2309,7 +2880,7 @@ function wakeupShareText(wakeup, anchorId) {
   const cohort = wakeupCohorts[wakeup.tier] ?? "Watched wallet";
   return (concern + " (Block #" + format(wakeup.block_height) + "): "
     + format(wakeup.amount_btc, hundredths) + " BTC from " + cohort + ". "
-    + wakeupDescription(wakeup) + " " + base + "#" + anchorId)
+    + wakeupDescription(wakeup) + " UTC block time: " + wakeup.block_time_utc + ". " + wakeup.tx_url + " " + base + "#" + anchorId)
     .replaceAll(String.fromCharCode(0x2014), "-").replace(/\s+/g, " ").trim();
 }
 
@@ -2421,7 +2992,7 @@ function applyLiveHeartbeat(payload, partial = false) {
   if (!validHeartbeat(payload, partial) || timestamp(payload.generated_utc) < timestamp(state.heartbeat.generated_utc)) return false;
   if (partial) {
     // The SSE frame contains only scanner summary fields, not the hourly sweep history.
-    const fields = ["generated_utc", "btc_tip_height", "last_scanned_btc_height", "block_scan_watches",
+    const fields = ["migration_last_height", "migration_last_hash", "generated_utc", "btc_tip_height", "last_scanned_btc_height", "block_scan_watches",
       "wakeups_24h", "flagged_wakeups_24h", "recent_wakeups", "blocks", "btc_usd_live", "activated_moves", "new_activations_24h"];
     state.heartbeat = { ...state.heartbeat, source: "live_scan",
       ...Object.fromEntries(fields.filter((field) => Object.hasOwn(payload, field)).map((field) => [field, payload[field]])) };
@@ -2436,6 +3007,7 @@ function applyLiveHeartbeat(payload, partial = false) {
   renderPulse();
   renderEconomicRisk();
   renderEvents();
+  refreshMigrationForHeight(payload.migration_last_height, payload.migration_last_hash);
   return true;
 }
 
@@ -2445,6 +3017,7 @@ function refreshLiveActivity() {
   lastLiveRefresh = Date.now();
   byId("live-refresh").disabled = true;
   byId("pulse-refresh").disabled = true;
+  if (staticMode && !byId("migration").hidden) loadMigration();
   const heartbeat = loadLiveHeartbeat();
   const blocks = fetchLiveBlocks().then((result) => {
     if (!result) return false;
@@ -3194,7 +3767,7 @@ function approveDelivery(values) {
   const recipients = [];
   if (values.webhook_url && values.webhook_url !== state.alertSettings?.webhook_url) {
     const target = new URL(values.webhook_url);
-    if (target.protocol !== "https:" && target.protocol !== "http:") throw new Error("Enter an HTTP or HTTPS webhook URL.");
+    if (target.protocol !== "https:") throw new Error("Enter an HTTPS webhook URL.");
     if (target.username || target.password || target.hash) throw new Error("Use a webhook URL without embedded credentials or a fragment.");
     recipients.push("Send signed alert event data to the webhook at " + target.origin + " using the URL you entered?");
   }
@@ -3358,7 +3931,7 @@ function resetWalletCheck(clearAddress = false) {
 function walletHeadline(result) {
   const eth = result.chain === "ETH";
   switch (result.safety_status) {
-    case "HASH_ONLY_BURN": return "Hash-only burn address · no public key on-chain";
+    case "HASH_ONLY_BURN": return result.headline ?? "Hash-only burn address";
     case "SAFE_AT_REST": return eth ? "No outgoing transactions recorded" : "No previous spend found at this address";
     case "EXPOSED_REUSE": return eth ? "Public key revealed in a previous send" : scriptHash(result.script_type)
       ? "Previous spend found" : "Public key revealed in a previous spend";
@@ -3398,7 +3971,7 @@ function renderWalletCheck(result, address) {
   const chain = result.chain;
   const balance = chain === "BTC" ? result.balance_btc : result.balance_eth_exact ?? result.balance_eth;
   const displayBalance = balance == null ? null : balance + " " + chain;
-  const keyStatus = result.safety_status === "HASH_ONLY_BURN" ? "No public key on-chain" : result.is_contract ? "Signer exposure unchecked" : result.pubkey_exposed === true
+  const keyStatus = result.safety_status === "HASH_ONLY_BURN" ? (result.pubkey_exposed === false ? "No public key on-chain" : "Spendability unproven") : result.is_contract ? "Signer exposure unchecked" : result.pubkey_exposed === true
     ? "Exposure recorded" : result.pubkey_exposed === false ? "No exposure found in this check" : "Unchecked";
   const registrySource = result.live_source === "local_index_only";
   const localOnly = registrySource && result.live_lookup_requires_approval;
@@ -3493,18 +4066,23 @@ async function staticEthWallet(address, signal) {
     safety_status: status, pubkey_exposed: !contract && txCount > 0n };
 }
 
-function hashOnlyBurnAssessment(chain, liveChecked) {
+function hashOnlyBurnAssessment(chain, scriptType, liveChecked, match) {
   const eth = chain === "ETH";
-  const why = eth
-    ? "Ethereum addresses are 160-bit Keccak-256 hashes of public keys. Because a burn address has no known private key and cannot make a first transaction, its public key is never revealed on-chain. Shor's algorithm alone cannot crack it; spending native ETH requires breaking Keccak-256 to find a matching public key and breaking ECC, or a protocol bug."
-    : "Bitcoin P2PKH burn addresses are 160-bit HASH160 hashes (RIPEMD-160 of SHA-256) of public keys. Because a burn address cannot make a first spend, its public key is never revealed on-chain. Shor's algorithm alone cannot crack it; spending requires breaking the hash to find a matching public key and breaking ECC, or a protocol bug.";
+  const candidate = /candidate|message-encoded/i.test(match?.label ?? "") || match?.subtier === "0C" || scriptHash(scriptType);
+  const commitment = eth ? "Ethereum addresses are 160-bit Keccak-256 hashes of public keys."
+    : scriptType === "P2SH" ? "Bitcoin P2SH addresses commit to a redeem script via HASH160, not a public-key hash."
+      : scriptType === "P2WSH" ? "Bitcoin P2WSH addresses commit to a witness script via SHA-256, not a public-key hash."
+        : "Bitcoin P2PKH addresses commit to a public key via HASH160.";
+  const evidence = candidate ? "This is a speculative burn candidate; an unknown spending key or script is not proof of unspendability."
+    : "This address is tracked as a canonical burn with no known spending key.";
   return {
-    safety_status: "HASH_ONLY_BURN", risk_level: "SAFE", pubkey_exposed: false,
-    headline: "Hash-only burn address · no public key on-chain",
-    why_summary: why + (liveChecked ? eth ? " Live provider reports nonce 0." : " Live provider reports 0 spent outputs." : ""),
+    safety_status: "HASH_ONLY_BURN", risk_level: candidate ? "INFO" : "SAFE", pubkey_exposed: candidate ? null : false,
+    headline: candidate ? "Hash-only burn candidate · spendability unproven" : "Hash-only burn address · no public key on-chain",
+    why_summary: commitment + " " + evidence + " An exposed-key ECC break alone does not establish spendability."
+      + (liveChecked ? eth ? " Live provider reports nonce 0." : " Live provider reports 0 spent outputs." : ""),
     options: [{
       title: "Why Crypto Canary watches this address",
-      detail: "Watched as a hash-preimage and protocol-bug control. An ECC-only quantum break would hit exposed-key canaries first while hash-only burns stay frozen."
+      detail: "Watched as a hash-preimage and protocol-bug control. An exposed-key ECC break alone does not establish spendability."
     }]
   };
 }
@@ -3523,7 +4101,7 @@ async function staticWalletCheck(address, shape, live, signal) {
     pubkey_exposed: exposed ? true : null, registry_unavailable: rows === null,
     live_checked: false, live_source: "local_index_only", live_lookup_requires_approval: !live
   };
-  if (burn) Object.assign(local, hashOnlyBurnAssessment(chain, false));
+  if (burn) Object.assign(local, hashOnlyBurnAssessment(chain, scriptType, false, match));
   if (!live || signal.aborted) return local;
   try {
     const details = chain === "BTC" ? await staticBtcWallet(normalized, scriptType, signal) : await staticEthWallet(normalized, signal);
@@ -3537,13 +4115,13 @@ async function staticWalletCheck(address, shape, live, signal) {
       const outgoing = chain === "ETH" ? details.nonce : details.outgoing_count;
       // Clear the offline burn verdict before applying live evidence.
       const { headline, why_summary, risk_level, options, ...base } = local;
-      if (!details.is_contract && outgoing === 0) Object.assign(details, hashOnlyBurnAssessment(chain, true));
+      if (!details.is_contract && outgoing === 0) Object.assign(details, hashOnlyBurnAssessment(chain, scriptType, true, match));
       else if (!details.is_contract && outgoing > 0) {
         Object.assign(details, {
-          safety_status: "EXPOSED_REUSE", risk_level: "HIGH", pubkey_exposed: true,
+          safety_status: "EXPOSED_REUSE", risk_level: "HIGH", pubkey_exposed: scriptHash(scriptType) ? null : true,
           why_summary: chain === "ETH"
             ? "A signed outgoing transaction from a key-controlled account can reveal its public key."
-            : `The provider reports ${outgoing} spent outputs. A previous spend revealed the public key.`
+            : `The provider reports ${outgoing} spent outputs.` + (scriptHash(scriptType) ? " Script signer exposure is unchecked." : " A previous spend revealed the public key.")
         });
       } else if (details.is_contract) {
         details.why_summary = "The provider found code at this address. Signer exposure is unchecked.";
@@ -3697,6 +4275,14 @@ byId("economic-risk-price-modes").addEventListener("click", (event) => {
   renderEconomicRisk();
 });
 
+byId("economic-risk-algebraic-eff").addEventListener("click", (event) => {
+  const control = event.target.closest("button[data-eff]");
+  const efficiency = Number(control?.dataset.eff);
+  if (efficiency !== 1 && efficiency !== 10) return;
+  state.algebraicEfficiency = efficiency;
+  renderEconomicRiskChart();
+});
+
 bindModes(byId("history-modes"), (mode) => {
   state.historyMode = mode;
   renderHistory();
@@ -3721,6 +4307,20 @@ byId("wakeup-expand").addEventListener("click", () => {
   renderWakeups();
 });
 
+for (const [id, field, key] of [
+  ["migration-windows", "migrationWindow", "window"], ["migration-modes", "migrationMode", "mode"]
+]) {
+  const group = byId(id);
+  group.addEventListener("click", (event) => {
+    const control = event.target.closest("button[data-" + key + "]");
+    if (!control || state[field] === control.dataset[key]) return;
+    state[field] = control.dataset[key];
+    if (key === "window") state.migrationSelectedHour = null;
+    for (const item of group.querySelectorAll("button")) item.setAttribute("aria-pressed", String(item === control));
+    renderMigration();
+  });
+}
+
 const viewTabs = Array.from(byId("view-tabs").querySelectorAll('[role="tab"]'));
 
 function switchTab(name, updateHistory = true) {
@@ -3740,6 +4340,10 @@ function switchTab(name, updateHistory = true) {
     renderPulse();
   }
   if (name === "canaries") renderControl();
+  if (name === "migration") {
+    renderMigration();
+    loadMigration();
+  }
 }
 
 function routeHash() {
@@ -3804,7 +4408,8 @@ if (window.ResizeObserver) {
     [byId("supply-history"), renderHistory],
     [byId("economic-risk-chart"), renderEconomicRiskChart],
     [byId("control-chart"), renderControl],
-    [byId("pulse-chart"), renderPulse]
+    [byId("pulse-chart"), renderPulse],
+    [byId("migration-chart"), renderMigrationChart]
   ]);
   const widths = new Map();
   const resize = new ResizeObserver((entries) => {
@@ -3820,8 +4425,10 @@ if (window.ResizeObserver) {
   window.addEventListener("resize", renderHistory);
   window.addEventListener("resize", renderPulse);
   window.addEventListener("resize", renderEconomicRiskChart);
+  window.addEventListener("resize", renderMigrationChart);
 }
 
+if (staticMode) byId("overview-wallet-note").textContent = "Searches this browser's local snapshot; addresses stay in your browser.";
 byId("overview-wallet-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const address = byId("overview-address").value;
@@ -3905,7 +4512,7 @@ byId("registry-search").addEventListener("input", (event) => {
 });
 
 bind("simulate", async (form) => {
-  if (!staticMode && !window.confirm("Send this simulation scenario to Crypto Canary and publish the simulated verdict to the public feed and configured alert destinations?")) return;
+  if (!staticMode && !window.confirm("Run this simulation scenario locally in the public preview feed? Simulated events never trigger real alerts.")) return;
   const result = await api("/api/simulate", "POST", { scenario: form.elements.scenario.value });
   receiveEvent(result.event ?? result);
   if (!staticMode) scheduleStatus();
@@ -4013,6 +4620,7 @@ loadControl().catch(() => {
 });
 loadPuzzles().catch(() => byId("puzzle-rows").replaceChildren(emptyRow(5, "Bitcoin puzzles could not be loaded")));
 loadPulse();
+loadMigration();
 loadExposure().catch(() => {
   showSupplyUnavailable();
   byId("peak-summary").textContent = "Supply history unavailable.";

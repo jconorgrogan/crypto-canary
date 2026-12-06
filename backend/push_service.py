@@ -31,12 +31,12 @@ def notification_url(value):
     if value is None:
         return None
     if any(character.isspace() or ord(character) < 32 for character in value) or "\\" in value:
-        raise ValueError("Expected a public HTTP or HTTPS URL")
+        raise ValueError("Expected a public HTTPS URL")
     parts = URL(value)
-    if (parts.scheme not in {"http", "https"} or not parts.raw_host
+    if (parts.scheme != "https" or not parts.raw_host
             or parts.raw_user is not None or parts.raw_password is not None
             or parts.fragment or parts.port == 0):
-        raise ValueError("Expected a public HTTP or HTTPS URL without credentials or a fragment")
+        raise ValueError("Expected a public HTTPS URL without credentials or a fragment")
     host = parts.raw_host.rstrip(".")
     try:
         public = _public_ip(host)

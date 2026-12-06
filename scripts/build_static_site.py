@@ -25,6 +25,8 @@ from backend.live_heartbeat import (
     load_public_watches, read_heartbeat, validate_atom_feed,
 )
 from backend.recent_pulse import RecentPulse
+from backend.migration_tracker import (MIGRATION_PATH, build_empty_migration_state,
+                                       encode_migration, read_migration_state)
 from backend.metrics import CHECKPOINT_PATH, empty_checkpoint, validate_checkpoint
 from backend.registry_loader import PRIVATE_ARCHIVE, PRIVATE_NOTE, RegistryStore
 from backend.seed_events import build_seed_events
@@ -228,11 +230,21 @@ def build():
             write_json(api_dir / (route + ".json"), payload)
         checkpoint = api_dir / CHECKPOINT_PATH.name
         if CHECKPOINT_PATH.is_file():
-            existing_metrics = CHECKPOINT_PATH.read_bytes()
-            validate_checkpoint(json.loads(existing_metrics))
-            checkpoint.write_bytes(existing_metrics)
+            existing = CHECKPOINT_PATH.read_bytes()
+            existing_metrics = json.loads(existing)
+            validate_checkpoint(existing_metrics)
+            if existing_metrics == json.loads(existing):
+                checkpoint.write_bytes(existing)
+            else:
+                write_json(checkpoint, existing_metrics)
         else:
             write_json(checkpoint, empty_checkpoint())
+        migration = api_dir / MIGRATION_PATH.name
+        if MIGRATION_PATH.is_file():
+            existing_migration = MIGRATION_PATH.read_bytes()
+            migration.write_bytes(encode_migration(read_migration_state(existing_migration)))
+        else:
+            write_json(migration, build_empty_migration_state())
         heartbeat = api_dir / HEARTBEAT_PATH.name
         if HEARTBEAT_PATH.is_file():
             existing = HEARTBEAT_PATH.read_bytes()

@@ -32,6 +32,15 @@ from backend.seed_events import build_seed_events
 
 import aiohttp
 
+async def read_bounded_body(request, limit, headers):
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > limit:
+            raise HTTPException(413, headers=headers)
+        body.extend(chunk)
+    return body
+
+
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 ACCESS_MODE = "free_public"
 ALERT_COOKIE = "cc_alert_id"
@@ -98,7 +107,7 @@ SCENARIOS = {
 
 class MetricHit(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    event: Literal["pageview", "tab_overview", "tab_wallet", "tab_canaries",
+    event: Literal["pageview", "tab_overview", "tab_migration", "tab_wallet", "tab_canaries",
                    "wallet_check", "tipjar_open", "tipjar_copy", "citation_copy"]
     site: Literal["pages", "render", "other"]
     referrer_host: str | None = None
@@ -345,7 +354,9 @@ def create_app(settings=None):
             application.state.hub.publish("heartbeat", dict(wakeup_summary(heartbeat),
                                           blocks=heartbeat["blocks"], btc_usd_live=heartbeat["btc_usd_live"],
                                           activated_moves=heartbeat["activated_moves"],
-                                          new_activations_24h=heartbeat["new_activations_24h"]))
+                                          new_activations_24h=heartbeat["new_activations_24h"],
+                                          migration_last_height=application.state.live_heartbeat.migration_last_height,
+                                          migration_last_hash=application.state.live_heartbeat.migration_last_hash))
             for wakeup in new_wakeups:
                 application.state.hub.publish("wakeup", wakeup)
                 if wakeup.get("concern") != "critical" or wakeup.get("verdict") != "BREAK":
@@ -411,12 +422,8 @@ def create_app(settings=None):
             "application/json", "text/plain"
         ):
             return Response(status_code=415, headers=headers)
-        body = bytearray()
-        async for chunk in request.stream():
-            if len(body) + len(chunk) > 512:
-                return Response(status_code=413, headers=headers)
-            body.extend(chunk)
         try:
+            body = await read_bounded_body(request, 512, headers)
             hit = MetricHit.model_validate_json(body)
         except ValidationError:
             # Never echo untrusted fields or values in validation errors.
@@ -532,6 +539,11 @@ def create_app(settings=None):
         response.headers.update({"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"})
         return await request.app.state.live_heartbeat.report()
 
+    @application.get("/api/migration")
+    async def migration(request: Request, response: Response):
+        response.headers.update({"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=15"})
+        return await request.app.state.live_heartbeat.migration_report()
+
     @application.get("/api/wakeups")
     async def wakeups(request: Request, response: Response):
         response.headers.update({"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"})
@@ -547,7 +559,7 @@ def create_app(settings=None):
     async def wallet_check(request: Request, response: Response):
         cache_headers = {"Cache-Control": "private, no-store"}
         try:
-            body = await request.json()
+            body = json.loads(await read_bounded_body(request, 4096, cache_headers))
             address, chain, script_type = wallet_checker.validate_address(
                 body.get("address") if isinstance(body, dict) else None
             )
