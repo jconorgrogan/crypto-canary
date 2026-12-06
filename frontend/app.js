@@ -2246,6 +2246,7 @@ const migrationDestinations = [
   ["to_reuse_btc", "Address reuse", "#d97706"]
 ];
 const migrationSigned = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2, signDisplay: "always" });
+const migrationShortBtc = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const migrationPct = new Intl.NumberFormat("en-US", { maximumFractionDigits: 5 });
 const migrationHourMs = 3600000;
 let migrationRequest = null;
@@ -2268,6 +2269,10 @@ function migrationBtc(value, signed = false) {
 
 function migrationExact(value) {
   return format(value, decimal) + " BTC";
+}
+
+function migrationShort(value) {
+  return format(value, migrationShortBtc) + " BTC";
 }
 
 function validMigration(data) {
@@ -2368,15 +2373,17 @@ function renderMigrationKpis() {
   primary.textContent = available ? migrationBtc(value, true) : missing;
   primary.title = available ? migrationExact(value) : "";
   primary.dataset.tone = !available ? "neutral" : value < 0 ? "negative" : "positive";
+  const pctExposed = exposed > 0 ? value / exposed * 100 : 0;
+  const usdValue = value * activeBtcUsd;
   byId("migration-primary-sub").textContent = available
-    ? percent(exposed > 0 ? value / exposed * 100 : 0, migrationPct) + " of 7.22M exposed supply · "
-      + format(value * activeBtcUsd, wholeDollars) + " (" + priceLabel + ")"
+    ? percent(pctExposed, Math.abs(pctExposed) >= 0.01 ? hundredths : migrationPct) + " of 7.22M exposed supply · "
+      + format(usdValue, Math.abs(usdValue) >= 1e9 ? riskMoney : wholeDollars) + " (" + priceLabel + ")"
     : "No observed block hours in this window.";
   byId("migration-gross").textContent = available ? migrationBtc(summary.converted_btc) : missing;
   byId("migration-gross-sub").textContent = available ? format(summary.tx_count_ge1btc) + " moves ≥ 1 BTC" : "";
   byId("migration-exposed").textContent = available ? migrationBtc(summary.newly_exposed_btc) : missing;
   byId("migration-exposed-sub").textContent = available
-    ? migrationExact(summary.to_p2tr_btc) + " Taproot · " + migrationExact(summary.to_reuse_btc) + " reuse" : "";
+    ? migrationShort(summary.to_p2tr_btc) + " Taproot · " + migrationShort(summary.to_reuse_btc) + " reuse" : "";
   byId("migration-pace").textContent = available && baseline.converted_btc_per_hour > 0
     ? ratio(summary.converted_btc_per_hour / baseline.converted_btc_per_hour) : missing;
   byId("migration-pace-sub").textContent = available
@@ -2398,9 +2405,10 @@ function migrationSplit(container, definitions, summary, total) {
     const fill = el("i");
     fill.style.backgroundColor = color;
     fill.style.width = share + "%";
+    const amountNode = el("strong", "mono", migrationShort(amount) + " · " + percent(share));
+    amountNode.title = migrationExact(amount);
     return append(el("div", "migration-breakdown-row"),
-      append(el("div", "migration-breakdown-label"), el("span", "", name),
-        el("strong", "mono", migrationExact(amount) + " · " + percent(share))),
+      append(el("div", "migration-breakdown-label"), el("span", "", name), amountNode),
       append(el("div", "migration-track"), fill));
   });
   container.replaceChildren(split, ...rows);
@@ -2469,9 +2477,11 @@ function renderMigrationTop() {
       el("span", "subline", entry.dest_address.slice(0, 12) + "…"),
       entry.dest_verified_fresh === true ? badge("Verified fresh", "clear") : badge("Freshness unverified", "watch"));
     destination.title = entry.dest_address;
+    const amountCell = el("td", "num", migrationShort(entry.amount_btc));
+    amountCell.title = migrationExact(entry.amount_btc);
     const cells = [
       append(el("td"), el("time", "", dateLabel(entry.block_time_utc)), el("span", "subline mono", "#" + format(entry.block_height))),
-      el("td", "num", migrationExact(entry.amount_btc)), el("td", "", entry.source_type),
+      amountCell, el("td", "", entry.source_type),
       destination, append(el("td"), link), append(el("td"), share)
     ];
     cells.forEach((cell, i) => { cell.dataset.label = columns[i]; });
