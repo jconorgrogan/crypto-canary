@@ -25,7 +25,7 @@ from backend.live_heartbeat import (
     fit_heartbeat_budget, is_alert_eligible_move, move_key,
 )
 from backend.recent_pulse import BLOCK_LIMIT
-from backend.wakeup_scanner import (FLAGGED, FETCH_ERRORS, corroborated_key_path, fetch_tx_witness_info,
+from backend.wakeup_scanner import (BTC_RPC_URL, MAX_RESPONSE_BYTES, FLAGGED, FETCH_ERRORS, corroborated_key_path, fetch_tx_witness_info,
                                     load_full_public_btc_watches, parse_taproot_witness, scan_new_blocks)
 from backend.migration_tracker import (
     MIGRATION_PATH, BoundedSpent, apply_block_migrations, encode_migration,
@@ -113,6 +113,45 @@ class PublicChainClient:
                 await asyncio.sleep(min(delay, 30))
         raise last_error or RuntimeError("Chain provider request failed after retries")
 
+    async def _btc_rpc(self, payload, *, timeout=12):
+        async with self.semaphore:
+            async with self.session.post(
+                BTC_RPC_URL, json=payload, allow_redirects=False,
+                timeout=aiohttp.ClientTimeout(total=timeout),
+                headers={"Accept-Encoding": "gzip"},
+            ) as response:
+                if response.status != 200:
+                    raise ValueError(f"Bitcoin RPC status {response.status}")
+                body = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
+                        raise ValueError("Oversized Bitcoin RPC response")
+                    body.extend(chunk)
+        return json.loads(body)
+
+    @staticmethod
+    def _rpc_call(method, params, request_id=0):
+        return dict(jsonrpc="2.0", id=request_id, method=method, params=params)
+
+    async def _rpc_tip(self):
+        row = await self._btc_rpc(self._rpc_call("getblockcount", []))
+        if row.get("error"):
+            raise ValueError("Bitcoin RPC tip error")
+        return count(row["result"])
+
+    async def _rpc_batch(self, method, params):
+        calls = [self._rpc_call(method, args, i) for i, args in enumerate(params)]
+        rows = await self._btc_rpc(calls)
+        if not isinstance(rows, list) or len(rows) != len(calls):
+            raise ValueError("Incomplete Bitcoin RPC batch")
+        results = {}
+        for row in rows:
+            index = count(row["id"])
+            if index >= len(calls) or index in results or row.get("error"):
+                raise ValueError("Invalid Bitcoin RPC batch")
+            results[index] = row["result"]
+        return [results[i] for i in range(len(calls))]
+
     async def tip_height(self):
         for url, plain in (
             (MEMPOOL + "/api/blocks/tip/height", True),
@@ -130,7 +169,10 @@ class PublicChainClient:
                     return count((await response.json())["height"])
             except FETCH_ERRORS:
                 continue
-        raise ValueError("Bitcoin tip unavailable")
+        try:
+            return await self._rpc_tip()
+        except FETCH_ERRORS:
+            raise ValueError("Bitcoin tip unavailable")
 
     async def btc_usd(self):
         try:
@@ -158,7 +200,60 @@ class PublicChainClient:
                                                           end_height=end_height), timeout=12)
             except FETCH_ERRORS:
                 continue
-        raise ValueError("Bitcoin block window unavailable")
+        try:
+            return await asyncio.wait_for(self._blocks_rpc(end_height=end_height), timeout=15)
+        except FETCH_ERRORS:
+            raise ValueError("Bitcoin block window unavailable")
+
+    async def _blocks_rpc(self, *, end_height=None):
+        tip = count(end_height) if end_height is not None else await self._rpc_tip()
+        if tip < SCAN_LIMIT - 1:
+            raise ValueError("Incomplete Bitcoin RPC window")
+        heights = list(range(tip - SCAN_LIMIT + 1, tip + 1))
+
+        def metadata(height, digest, timestamp, txs, size, fee):
+            digest = block_hash(digest)
+            timestamp = count(timestamp)
+            return dict(height=height, hash=digest, block_url=f"{MEMPOOL}/block/{digest}",
+                        timestamp=timestamp, time_utc=utc_time(timestamp), tx_count=count(txs),
+                        size_mb=size, median_fee_sat_vb=fee, activations=0, wakeups=0)
+
+        try:
+            fields = ["height", "blockhash", "time", "txs", "total_size", "feerate_percentiles"]
+            rows = await self._rpc_batch("getblockstats", [[height, fields] for height in heights])
+            blocks = []
+            for height, row in zip(heights, rows):
+                if count(row["height"]) != height:
+                    raise ValueError("Unexpected Bitcoin RPC block height")
+                pcts = row.get("feerate_percentiles")
+                fee = None
+                if isinstance(pcts, list) and len(pcts) >= 3 and pcts[2] is not None:
+                    try:
+                        value = float(pcts[2])
+                        if isfinite(value):
+                            fee = round(value, 2)
+                    except (ValueError, TypeError, OverflowError):
+                        pass
+                blocks.append(metadata(height, row["blockhash"], row["time"], row["txs"],
+                                       count(row["total_size"]) / 1_000_000, fee))
+            if len({row["hash"] for row in blocks}) != len(heights):
+                raise ValueError("Duplicate Bitcoin RPC block hash")
+            return blocks
+        except FETCH_ERRORS:
+            pass
+
+        hashes = [block_hash(digest) for digest in
+                  await self._rpc_batch("getblockhash", [[height] for height in heights])]
+        if len(set(hashes)) != len(heights):
+            raise ValueError("Duplicate Bitcoin RPC block hash")
+        headers = await self._rpc_batch("getblockheader", [[digest, True] for digest in hashes])
+        blocks = []
+        for i, (height, digest, header) in enumerate(zip(heights, hashes, headers)):
+            if (count(header["height"]) != height or header["hash"] != digest
+                    or (i and header.get("previousblockhash", hashes[i - 1]) != hashes[i - 1])):
+                raise ValueError("Discontinuous Bitcoin RPC headers")
+            blocks.append(metadata(height, digest, header["time"], header["nTx"], 0.0, None))
+        return blocks
 
     async def _blocks(self, url, *, end_height=None):
         rows = await self.request("GET", url)
@@ -191,7 +286,8 @@ class PublicChainClient:
             if offset:
                 await asyncio.sleep(0.5)
             batch = addresses[offset:offset + BTC_BATCH_SIZE]
-            rows = await self.request("GET", BALANCE_URL, params={"active": "|".join(batch)})
+            rows = await asyncio.wait_for(
+                self.request("GET", BALANCE_URL, params={"active": "|".join(batch)}), timeout=12)
             if not isinstance(rows, dict) or rows.keys() != set(batch):
                 raise ValueError("Incomplete or unexpected Bitcoin balance batch")
             for address, row in rows.items():

@@ -311,6 +311,7 @@
           <div id="migration-windows" class="segments migration-switcher" role="group" aria-label="Migration time window">
             <button type="button" data-window="since_rumor" aria-pressed="true">Since Rumor (Dec 4)</button>
             <button type="button" data-window="since_headline" aria-pressed="false">Since Headline (14:00 UTC)</button>
+            <button type="button" data-window="last_24h" aria-pressed="false">Last 24h</button>
             <button type="button" data-window="all_tracked" aria-pressed="false">All Tracked (Dec 3+)</button>
           </div>
         </div>
@@ -342,12 +343,14 @@
             <li>The pre-rumor exposed map covers 160,476 addresses: those holding at least 1 BTC (97.8% of exposed supply), public Tier 0-6 watches, all P2PK/P2TR outputs, and addresses spent within the tracking window.</li>
             <li>Each transaction is measured by its net change in exposed value, capped by fresh hash-hidden outputs for conversions. Hidden-to-hidden hops do not count again; coinbase transactions are excluded.</li>
             <li>Reuse below 1 BTC before Dec 3 may be missed. Fresh hash-hidden addresses reduce public-key exposure at rest, but are not post-quantum cryptography; these flows do not establish why an owner moved BTC.</li>
+            <li>Of the 7.22M BTC exposed baseline, roughly 2.01M BTC is estimated immobile (~1.10M Satoshi P2PK plus ~0.92M permanently lost exposed coins), leaving ~5.21M BTC of actively migratable exposed supply. The Last 24h window sums the trailing 24 observed UTC hours.</li>
           </ol>
         </details>
       </section>
       <div class="migration-grid">
         <section id="migration-sources-panel" class="panel migration-panel">
           <h2>Where converted BTC came from</h2>
+          <p class="subtitle">Click any key type to chart it on its own scale.</p>
           <div id="migration-sources"></div>
           <div class="migration-divider"></div>
           <h3>What created new exposure</h3>
@@ -431,6 +434,28 @@
     </div>
 
     <div id="canaries" class="view" role="tabpanel" aria-labelledby="tab-canaries" tabindex="0" hidden>
+      <section id="at-risk-wallets-section" class="panel" aria-labelledby="at-risk-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="at-risk-title">Most at-risk public wallets</h2>
+            <p class="subtitle">Largest publicly known Bitcoin addresses with exposed secp256k1 public keys on-chain, ranked by single-address size and keys needed. Public targets only.</p>
+          </div>
+        </div>
+        <div id="at-risk-filters" class="segments" role="group" aria-label="Filter at-risk public wallets">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="single_mega" aria-pressed="false">Single-key mega</button>
+          <button type="button" data-filter="dormant_lost" aria-pressed="false">Dormant / likely lost</button>
+          <button type="button" data-filter="p2pk" aria-pressed="false">Early P2PK</button>
+          <button type="button" data-filter="taproot" aria-pressed="false">Taproot &amp; NUMS</button>
+          <button type="button" data-filter="multisig" aria-pressed="false">Multisig</button>
+        </div>
+        <p id="at-risk-summary" class="subline" role="status"></p>
+        <div id="at-risk-table-wrap" class="table-wrap"></div>
+        <div class="at-risk-notes">
+          <p><strong>Why famous confirmed-lost wallets are not listed above:</strong> Confirmed-lost hash-locked wallets like 1FeexV6b... (79,957 BTC Mt. Gox theft), 167ZWTT8... (8,999 BTC Stone Man), and 198aMn6Z... (8,000 BTC landfill drive) have zero outgoing spends (P2PKH), so their public keys are hidden behind a 160-bit hash and Shor's algorithm alone cannot crack them.</p>
+          <p><strong>Why Satoshi is not target #1 economically:</strong> Satoshi's ~1.10M BTC is split across ~22,000 separate 50 BTC P2PK keys (~50 BTC per crack), whereas single-key exposed wallets above hold 3,233 to 183,083 BTC behind one key. Binance Cold #1 (34xp4vRo..., 248,598 BTC) already rotated to fresh bc1q addresses on Dec 6, 2026.</p>
+        </div>
+      </section>
       <section id="verdicts-section" class="panel" aria-labelledby="feed-title">
         <div class="panel-head">
           <div><h2 id="feed-title">Transaction reviews</h2>

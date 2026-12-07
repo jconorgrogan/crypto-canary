@@ -3,11 +3,9 @@
 
 import argparse
 import asyncio
-import hashlib
 import json
 import sys
 from datetime import datetime
-from decimal import Decimal
 from pathlib import Path
 
 import aiohttp
@@ -20,102 +18,43 @@ from backend.migration_tracker import (
     read_migration_state, validate_migration_state,
 )
 from backend.wallet_checker import validate_address
-from backend.wakeup_scanner import FETCH_ERRORS, MAX_RESPONSE_BYTES, fetch_rawblock
+from backend.wakeup_scanner import BTC_RPC_URL, FETCH_ERRORS, fetch_rawblock, fetch_rawblock_rpc
 from scripts.live_canary_sweep import PublicChainClient, atomic_write, BLOCKS_URL, BLOCKSTREAM, MEMPOOL
 
-BTC_RPC_URL = "https://bitcoin-rpc.publicnode.com"
-_B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-
-
-def _b58check(payload: bytes) -> str:
-    checksum = hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4]
-    data = payload + checksum
-    num = int.from_bytes(data, "big")
-    out = []
-    while num:
-        num, rem = divmod(num, 58)
-        out.append(_B58[rem])
-    lead = len(data) - len(data.lstrip(b"\x00"))
-    return "1" * lead + "".join(reversed(out))
-
-
-def _p2pk_address(script_hex: str):
-    if ((len(script_hex) == 70 and script_hex.startswith("21") and script_hex.endswith("ac"))
-            or (len(script_hex) == 134 and script_hex.startswith("41") and script_hex.endswith("ac"))):
-        pub = bytes.fromhex(script_hex[2:-2])
-        h160 = hashlib.new("ripemd160", hashlib.sha256(pub).digest()).digest()
-        return _b58check(b"\x00" + h160)
-    return None
-
-
-def _btc_to_sats(value) -> int:
-    return int((Decimal(str(value)) * Decimal(100_000_000)).to_integral_exact())
-
-
-async def fetch_rawblock_rpc(session, block_hash):
-    if not HASH.fullmatch(block_hash):
-        raise ValueError("Invalid block hash")
-    payload = {"jsonrpc": "2.0", "id": 1, "method": "getblock", "params": [block_hash, 3]}
-    async with session.post(
-        BTC_RPC_URL, json=payload, allow_redirects=False,
-        timeout=aiohttp.ClientTimeout(total=30),
-        headers={"Accept-Encoding": "gzip"},
-    ) as response:
-        if response.status != 200:
-            raise RuntimeError(f"Bitcoin RPC status {response.status}")
-        body = bytearray()
-        async for chunk in response.content.iter_chunked(65536):
-            if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
-                raise ValueError("Oversized RPC block response")
-            body.extend(chunk)
-    decoded = json.loads(body)
-    if decoded.get("error") or not isinstance(decoded.get("result"), dict):
-        raise RuntimeError("Invalid Bitcoin RPC block response")
-    blk = decoded["result"]
-    txs = []
-    for tx in blk["tx"]:
-        inputs = []
-        for vin in tx["vin"]:
-            if "coinbase" in vin:
-                inputs.append({"prev_out": None})
-            else:
-                po = vin["prevout"]
-                spk = po["scriptPubKey"]
-                sh = spk.get("hex", "")
-                addr = spk.get("address") or _p2pk_address(sh)
-                inputs.append({"prev_out": {"addr": addr, "script": sh, "value": _btc_to_sats(po["value"])}})
-        outs = []
-        for vout in tx["vout"]:
-            spk = vout["scriptPubKey"]
-            sh = spk.get("hex", "")
-            addr = spk.get("address") or _p2pk_address(sh)
-            outs.append({"addr": addr, "script": sh, "value": _btc_to_sats(vout["value"])})
-        txs.append({"hash": tx["txid"], "inputs": inputs, "out": outs})
-    return {"hash": blk["hash"], "tx": txs}
-
-
-async def canonical_blocks(client, start_ts):
+async def canonical_blocks(client, start_ts, *, prefer_rpc=False):
     """Walk provider pages backwards, requiring a gap-free chain of heights."""
     blocks = []
     end = None
     while True:
-        for base in (BLOCKS_URL, BLOCKSTREAM + "/blocks"):
+        page = None
+        if prefer_rpc:
             try:
-                rows = await client.request("GET", base if end is None else f"{base}/{end}")
-                page = sorted(rows, key=lambda row: row["height"], reverse=True)
-                if not page or (end is not None and page[0]["height"] != end):
-                    raise ValueError("Missing canonical block page")
-                expected = page[0]["height"]
-                for row in page:
-                    if (type(row["height"]) is not int or row["height"] != expected
-                            or not HASH.fullmatch(row["id"]) or type(row["timestamp"]) is not int):
-                        raise ValueError("Invalid canonical block page")
-                    expected -= 1
-                break
+                rows = await asyncio.wait_for(client._blocks_rpc(end_height=end), timeout=15)
+                page = [dict(height=row["height"], id=row["hash"], timestamp=row["timestamp"])
+                        for row in sorted(rows, key=lambda row: row["height"], reverse=True)]
             except FETCH_ERRORS:
-                continue
-        else:
-            raise RuntimeError("Canonical block metadata unavailable")
+                page = None
+        if page is None:
+            for base in (BLOCKS_URL, BLOCKSTREAM + "/blocks"):
+                try:
+                    rows = await client.request("GET", base if end is None else f"{base}/{end}")
+                    page = sorted(rows, key=lambda row: row["height"], reverse=True)
+                    if not page or (end is not None and page[0]["height"] != end):
+                        raise ValueError("Missing canonical block page")
+                    expected = page[0]["height"]
+                    for row in page:
+                        if (type(row["height"]) is not int or row["height"] != expected
+                                or not HASH.fullmatch(row["id"]) or type(row["timestamp"]) is not int):
+                            raise ValueError("Invalid canonical block page")
+                        expected -= 1
+                    break
+                except FETCH_ERRORS:
+                    page = None
+                    continue
+        if page is None:
+            rows = await asyncio.wait_for(client._blocks_rpc(end_height=end), timeout=15)
+            page = [dict(height=row["height"], id=row["hash"], timestamp=row["timestamp"])
+                    for row in sorted(rows, key=lambda row: row["height"], reverse=True)]
         for row in page:
             if row["timestamp"] <= start_ts:
                 return list(reversed(blocks))
@@ -138,9 +77,9 @@ async def verify_candidates(client, candidates, limit):
                 if network != "BTC":
                     raise ValueError("Invalid Bitcoin destination")
                 row = None
-                for base in (f"{MEMPOOL}/api", BLOCKSTREAM):
+                for base in (BLOCKSTREAM, f"{MEMPOOL}/api"):
                     try:
-                        row = await client.request("GET", f"{base}/address/{normalized}")
+                        row = await asyncio.wait_for(client.request("GET", f"{base}/address/{normalized}"), timeout=8)
                         break
                     except FETCH_ERRORS:
                         continue
@@ -181,7 +120,7 @@ async def backfill(start_utc, concurrency=2, verify_top=25, output=MIGRATION_PAT
                                      cookie_jar=aiohttp.DummyCookieJar(),
                                      skip_auto_headers={"User-Agent"}) as session:
         client = PublicChainClient(session, concurrency=concurrency)
-        blocks = await canonical_blocks(client, start.timestamp())
+        blocks = await canonical_blocks(client, start.timestamp(), prefer_rpc=prefer_rpc)
         if state["blocks_scanned"]:
             canonical_hash = next((b["hash"] for b in blocks if b["height"] == state["last_height"]), None)
             if canonical_hash != state["last_hash"] or not blocks or blocks[0]["height"] != state["start_height"]:

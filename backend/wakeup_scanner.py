@@ -2,12 +2,14 @@
 
 import asyncio
 import gzip
+import hashlib
 import json
 import re
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
@@ -214,10 +216,89 @@ async def _get(session, url, *, plain=False, gzip_response=False):
     raise RuntimeError("Public chain request unavailable")
 
 
+BTC_RPC_URL = "https://bitcoin-rpc.publicnode.com"
+_B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def _b58check(payload: bytes) -> str:
+    checksum = hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4]
+    data = payload + checksum
+    num = int.from_bytes(data, "big")
+    out = []
+    while num:
+        num, rem = divmod(num, 58)
+        out.append(_B58[rem])
+    lead = len(data) - len(data.lstrip(b"\x00"))
+    return "1" * lead + "".join(reversed(out))
+
+
+def _p2pk_address(script_hex: str):
+    if ((len(script_hex) == 70 and script_hex.startswith("21") and script_hex.endswith("ac"))
+            or (len(script_hex) == 134 and script_hex.startswith("41") and script_hex.endswith("ac"))):
+        pub = bytes.fromhex(script_hex[2:-2])
+        h160 = hashlib.new("ripemd160", hashlib.sha256(pub).digest()).digest()
+        return _b58check(b"\x00" + h160)
+    return None
+
+
+def _btc_to_sats(value) -> int:
+    return int((Decimal(str(value)) * Decimal(100_000_000)).to_integral_exact())
+
+
+async def fetch_rawblock_rpc(session, block_hash):
+    if not HASH.fullmatch(block_hash):
+        raise ValueError("Invalid block hash")
+    payload = {"jsonrpc": "2.0", "id": 1, "method": "getblock", "params": [block_hash, 3]}
+    async with session.post(
+        BTC_RPC_URL, json=payload, allow_redirects=False,
+        timeout=aiohttp.ClientTimeout(total=30),
+        headers={"Accept-Encoding": "gzip"},
+    ) as response:
+        if response.status != 200:
+            raise RuntimeError(f"Bitcoin RPC status {response.status}")
+        body = bytearray()
+        async for chunk in response.content.iter_chunked(65536):
+            if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
+                raise ValueError("Oversized RPC block response")
+            body.extend(chunk)
+    decoded = json.loads(body)
+    if decoded.get("error") or not isinstance(decoded.get("result"), dict):
+        raise RuntimeError("Invalid Bitcoin RPC block response")
+    blk = decoded["result"]
+    if blk.get("hash") != block_hash:
+        raise ValueError("Mismatched RPC block hash")
+    txs = []
+    for tx in blk["tx"]:
+        inputs = []
+        for vin in tx["vin"]:
+            if "coinbase" in vin:
+                inputs.append({"prev_out": None})
+            else:
+                po = vin["prevout"]
+                spk = po["scriptPubKey"]
+                sh = spk.get("hex", "")
+                addr = spk.get("address") or _p2pk_address(sh)
+                inputs.append({"prev_out": {"addr": addr, "script": sh, "value": _btc_to_sats(po["value"])}})
+        outs = []
+        for vout in tx["vout"]:
+            spk = vout["scriptPubKey"]
+            sh = spk.get("hex", "")
+            addr = spk.get("address") or _p2pk_address(sh)
+            outs.append({"addr": addr, "script": sh, "value": _btc_to_sats(vout["value"])})
+        txs.append({"hash": tx["txid"], "inputs": inputs, "out": outs})
+    return {"hash": blk["hash"], "tx": txs}
+
+
 async def fetch_rawblock(session, block_hash):
     if not HASH.fullmatch(block_hash):
         raise ValueError("Invalid block hash")
-    return await _get(session, "https://blockchain.info/rawblock/" + block_hash, gzip_response=True)
+    try:
+        raw = await _get(session, "https://blockchain.info/rawblock/" + block_hash, gzip_response=True)
+        if raw.get("hash") != block_hash:
+            raise ValueError("Mismatched raw block hash")
+        return raw
+    except FETCH_ERRORS:
+        return await fetch_rawblock_rpc(session, block_hash)
 
 
 def parse_taproot_witness(witness):

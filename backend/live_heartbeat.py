@@ -469,7 +469,7 @@ def validate_wakeups(payload, full_watches):
     # Preserve the actual coverage of archived scans preceding the curated intake.
     historical_coverage = (payload["block_scan_watches"] == 43053
                            and len(full_watches) == 43109
-                           and heartbeat_time(payload) < datetime(2026, 12, 7, 16, 0, tzinfo=UTC))
+                           and (cursor is None or cursor <= 978987))
     if ((payload["block_scan_watches"] != len(full_watches) and not historical_coverage)
             or not isinstance(recent, list)
             or payload["wakeups_24h"] != len(recent)
@@ -570,6 +570,7 @@ class LiveHeartbeat:
         self._observed_tip = None
         self._consecutive_errors = 0
         self._last_error = None
+        self._loop_errors = {}
         self._migration = build_empty_migration_state()
         self._seen_spent = BoundedSpent()
         self._migration_path = (MIGRATION_PATH if self.path == HEARTBEAT_PATH
@@ -629,11 +630,21 @@ class LiveHeartbeat:
             last_error=self._last_error,
         )
 
-    def _record_error(self, exc):
-        self._consecutive_errors += 1
+    def _record_error(self, exc, source="block"):
         name = type(exc).__name__
-        self._last_error = (name if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name)
-                            and not PRIVATE_MARKER.search(name) else "Exception")
+        safe_name = (name if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name)
+                     and not PRIVATE_MARKER.search(name) else "Exception")
+        count = self._loop_errors.pop(source, (0, None))[0] + 1
+        self._loop_errors[source] = (count, safe_name)
+        self._sync_errors()
+
+    def _clear_error(self, source):
+        self._loop_errors.pop(source, None)
+        self._sync_errors()
+
+    def _sync_errors(self):
+        self._consecutive_errors = sum(count for count, _ in self._loop_errors.values())
+        self._last_error = next(reversed(self._loop_errors.values()))[1] if self._loop_errors else None
 
     async def _hydrate(self, session):
         await self._hydrate_migration(session)
@@ -702,7 +713,7 @@ class LiveHeartbeat:
 
     async def _run_loops(self, on_update):
         from scripts.live_canary_sweep import (
-            PublicChainClient, refresh_blocks, sweep_addresses, encode, iso, merge_wakeups, rolling_moves,
+            PublicChainClient, SCAN_LIMIT, refresh_blocks, sweep_addresses, encode, iso, merge_wakeups, rolling_moves,
         )
 
         block_ready = asyncio.Event()
@@ -765,11 +776,17 @@ class LiveHeartbeat:
                                                        seen_spent=self._seen_spent)
                         first_run = False
                         last_refresh = monotonic()
-                        if scanned["last_scanned_btc_height"] != scanned["btc_tip_height"]:
-                            self._record_error(RuntimeError("Incomplete Bitcoin scan"))
+                        prev_scanned = current.get("last_scanned_btc_height")
+                        new_scanned = scanned.get("last_scanned_btc_height")
+                        if new_scanned == scanned["btc_tip_height"]:
+                            self._clear_error("block")
+                        elif (new_scanned is not None and prev_scanned is not None
+                              and new_scanned - prev_scanned >= SCAN_LIMIT):
+                            self._clear_error("block")
+                            await asyncio.sleep(1)
+                            continue
                         else:
-                            self._consecutive_errors = 0
-                            self._last_error = None
+                            self._record_error(RuntimeError("Incomplete Bitcoin scan"))
                     elif poll_error is not None:
                         self._record_error(poll_error)
                 except asyncio.CancelledError:
@@ -811,10 +828,11 @@ class LiveHeartbeat:
                     state["activated_moves"] = discard_unclassified_moves(
                         state["activated_moves"], swept["recent_wakeups"], recent)
                     await publish(state, [])
+                    self._clear_error("address")
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    self._record_error(exc)
+                    self._record_error(exc, "address")
                 await asyncio.sleep(max(0, 300 - (monotonic() - started)))
 
         async with aiohttp.ClientSession(

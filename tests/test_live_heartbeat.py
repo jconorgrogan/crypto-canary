@@ -634,6 +634,58 @@ class SweepTests(unittest.IsolatedAsyncioTestCase):
         session.request.side_effect = [response_context({}), response_context({})]
         self.assertIsNone(await client.btc_address_spent(GENESIS))
 
+    async def test_bitcoin_tip_rpc_fallback(self):
+        session = MagicMock()
+        session.request.side_effect = [response_context({}, 429), TimeoutError(), response_context({}, 503)]
+        session.post.return_value = response_context({"id": 0, "result": TIP})
+        self.assertEqual(await PublicChainClient(session).tip_height(), TIP)
+        self.assertEqual(session.request.call_count, 3)
+        self.assertEqual(session.post.call_args.kwargs["json"]["method"], "getblockcount")
+        self.assertFalse(session.post.call_args.kwargs["allow_redirects"])
+        self.assertEqual(session.post.call_args.kwargs["headers"], {"Accept-Encoding": "gzip"})
+
+    async def test_bitcoin_rpc_windows_publish_valid_metadata(self):
+        from scripts.live_canary_sweep import SCAN_LIMIT
+        from backend.recent_pulse import BLOCK_LIMIT
+        for use_headers in (False, True):
+            session = MagicMock()
+            session.request.return_value = response_context({}, 429)
+            methods = []
+            def post(url, **kwargs):
+                self.assertFalse(kwargs["allow_redirects"])
+                self.assertEqual(kwargs["headers"], {"Accept-Encoding": "gzip"})
+                calls = kwargs["json"]
+                self.assertEqual(len(calls), SCAN_LIMIT)
+                method = calls[0]["method"]
+                methods.append(method)
+                if method == "getblockstats" and use_headers:
+                    return response_context([{"id": c["id"], "error": {"code": -1}} for c in calls])
+                result = []
+                for call in calls:
+                    h = call["params"][0]
+                    if method == "getblockstats":
+                        value = dict(height=h, blockhash=digest(h), time=int(START.timestamp()),
+                                     txs=100, total_size=1_200_000, feerate_percentiles=[1, 2, 3.456])
+                    elif method == "getblockhash":
+                        value = digest(h)
+                    else:
+                        h = int(h, 16)
+                        value = dict(height=h, hash=digest(h), previousblockhash=digest(h-1),
+                                     time=int(START.timestamp()), nTx=120)
+                    result.append(dict(id=call["id"], result=value))
+                return response_context(list(reversed(result)))
+            session.post.side_effect = post
+            with patch("scripts.live_canary_sweep.asyncio.sleep", new_callable=AsyncMock):
+                blocks = await PublicChainClient(session).blocks(end_height=TIP)
+            self.assertEqual([b["height"] for b in blocks], list(range(TIP-SCAN_LIMIT+1, TIP+1)))
+            self.assertEqual(methods, ["getblockstats", "getblockhash", "getblockheader"] if use_headers else ["getblockstats"])
+            self.assertEqual(blocks[-1]["median_fee_sat_vb"], None if use_headers else 3.46)
+            self.assertEqual(blocks[-1]["tx_count"], 120 if use_headers else 100)
+            self.assertEqual(blocks[-1]["size_mb"], 0.0 if use_headers else 1.2)
+            state = dict(build_fallback_heartbeat(), source="live_scan", btc_tip_height=TIP,
+                         last_scanned_btc_height=TIP, blocks=blocks[-BLOCK_LIMIT:])
+            self.assertEqual(read_heartbeat(encode(state), self.watches), state)
+
     async def test_retry_after_429_and_503(self):
         session = MagicMock()
         session.request.side_effect = [
@@ -683,6 +735,99 @@ class HeartbeatAPITests(unittest.TestCase):
 
 
 class RefreshTests(unittest.IsolatedAsyncioTestCase):
+    async def test_legacy_coverage_uses_scan_height_after_intake_time(self):
+        state = dict(build_fallback_heartbeat(), generated_utc="2026-12-08T12:00:00Z",
+                     btc_tip_height=978988, block_scan_watches=43053)
+        state["blocks"][-1]["height"] = 978988
+        state["blocks"][-1]["block_url"] = "https://mempool.space/block/978988"
+        watches = load_public_watches(BUNDLE_DATA)
+        for cursor in (None, 978987):
+            state["last_scanned_btc_height"] = cursor
+            self.assertEqual(read_heartbeat(encode(state), watches)["block_scan_watches"], 43053)
+        state["last_scanned_btc_height"] = 978988
+        with self.assertRaisesRegex(ValueError, "Invalid wakeup counters"):
+            read_heartbeat(encode(state), watches)
+        state["block_scan_watches"] = 43109
+        self.assertEqual(read_heartbeat(encode(state), watches)["last_scanned_btc_height"], 978988)
+
+    async def test_address_recovery_preserves_block_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            heartbeat = LiveHeartbeat(Path(directory) / "missing.json", live_approved=False)
+            heartbeat._record_error(ValueError(), "address")
+            heartbeat._clear_error("address")
+            self.assertEqual(heartbeat._consecutive_errors, 0)
+            self.assertIsNone(heartbeat._last_error)
+            heartbeat._record_error(RuntimeError(), "block")
+            heartbeat._record_error(TimeoutError(), "address")
+            heartbeat._clear_error("address")
+            self.assertEqual(heartbeat._consecutive_errors, 1)
+            self.assertEqual(heartbeat._last_error, "RuntimeError")
+            heartbeat._record_error(ValueError(), "address")
+            heartbeat._clear_error("block")
+            self.assertEqual(heartbeat._last_error, "ValueError")
+
+    async def test_balance_batch_timeout_bounds_retries(self):
+        client = PublicChainClient(MagicMock())
+        canceled = asyncio.Event()
+        async def hanging(*args, **kwargs):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                canceled.set()
+        real_wait_for = asyncio.wait_for
+        async def bounded(awaitable, *, timeout):
+            self.assertEqual(timeout, 12)
+            return await real_wait_for(awaitable, timeout=.01)
+        with (patch.object(client, "request", side_effect=hanging),
+              patch("scripts.live_canary_sweep.asyncio.wait_for", side_effect=bounded)):
+            with self.assertRaises(TimeoutError):
+                await client.btc_addresses([GENESIS])
+        self.assertTrue(canceled.is_set())
+
+
+    async def test_full_catchup_window_retries_quickly_but_partial_progress_reports_error(self):
+        from scripts.live_canary_sweep import SCAN_LIMIT
+        from backend.live_heartbeat import BLOCK_POLL_SECONDS
+        with tempfile.TemporaryDirectory() as directory:
+            heartbeat = LiveHeartbeat(Path(directory) / "missing.json", live_approved=True)
+            current = dict(build_fallback_heartbeat(), source="live_scan", generated_utc=iso(START),
+                           btc_tip_height=TIP, last_scanned_btc_height=TIP - 3 * SCAN_LIMIT)
+            heartbeat._record_error(RuntimeError("Previous failure"))
+            ticks, resume = asyncio.Queue(), asyncio.Queue()
+
+            async def pause(delay):
+                ticks.put_nowait(delay)
+                await resume.get()
+
+            async def refresh(_client, previous, _watches, **kwargs):
+                nonlocal current
+                advance = SCAN_LIMIT if refresh_mock.await_count == 1 else 1
+                current = dict(previous, last_scanned_btc_height=previous["last_scanned_btc_height"] + advance)
+                return current
+
+            async def report():
+                return current
+
+            with (patch("backend.live_heartbeat.aiohttp.ClientSession"),
+                  patch.object(heartbeat, "_hydrate", new_callable=AsyncMock),
+                  patch.object(heartbeat, "report", side_effect=report),
+                  patch.object(PublicChainClient, "tip_height", new_callable=AsyncMock, return_value=TIP),
+                  patch("scripts.live_canary_sweep.refresh_blocks", side_effect=refresh) as refresh_mock,
+                  patch("backend.live_heartbeat.monotonic", return_value=0),
+                  patch("backend.live_heartbeat.asyncio.sleep", side_effect=pause)):
+                task = asyncio.create_task(heartbeat._run_loops(None))
+                try:
+                    self.assertEqual(await asyncio.wait_for(ticks.get(), 2), 1)
+                    self.assertEqual(heartbeat._consecutive_errors, 0)
+                    self.assertIsNone(heartbeat._last_error)
+                    resume.put_nowait(None)
+                    self.assertEqual(await asyncio.wait_for(ticks.get(), 2), BLOCK_POLL_SECONDS)
+                    self.assertEqual(heartbeat._consecutive_errors, 1)
+                    self.assertEqual(heartbeat._last_error, "RuntimeError")
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+
     async def test_approved_refresh_is_cached_and_offline_falls_back(self):
         with tempfile.TemporaryDirectory() as work:
             local = Path(work) / "heartbeat.json"

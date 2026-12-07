@@ -102,6 +102,7 @@ class Element {
   getAttribute(name) { return this.attributes[name]; }
   getBoundingClientRect() { return { left: Number(this.attributes.x), width: Number(this.attributes.width) }; }
   addEventListener(type, fn) { this.listeners[type] = fn; }
+  focus() { this.focused = true; }
   querySelectorAll() { return []; }
   closest() { return null; }
   get cells() { return this.children; }
@@ -118,7 +119,7 @@ function client({ width = 1200, data = fixture(), staticMode = true } = {}) {
   get("migration-chart").clientWidth = width;
   const controls = (id, prop) => {
     const markup = html.split('id="' + id + '"')[1].split("</div>")[0];
-    const buttons = Array.from(markup.matchAll(/<button [^>]*data-(?:window|mode)="([^"]+)" aria-pressed="([^"]+)">([^<]+)<\/button>/g),
+    const buttons = Array.from(markup.matchAll(/<button [^>]*data-(?:window|mode|filter)="([^"]+)" aria-pressed="([^"]+)">([^<]+)<\/button>/g),
       ([, value, pressed, label]) => {
         const control = new Element("button");
         control.dataset[prop] = value;
@@ -130,6 +131,7 @@ function client({ width = 1200, data = fixture(), staticMode = true } = {}) {
     return (value) => get(id).listeners.click({ target: { closest: () => buttons.find((button) => button.dataset[prop] === value) } });
   };
   const pickWindow = controls("migration-windows", "window"), pickMode = controls("migration-modes", "mode");
+  const pickRisk = controls("at-risk-filters", "filter");
   const document = {
     getElementById: get, createElement: (tag) => new Element(tag), createElementNS: (_, tag) => new Element(tag),
     querySelectorAll: () => [], querySelector: () => new Element(), documentElement: new Element(), addEventListener() {}
@@ -156,7 +158,7 @@ function client({ width = 1200, data = fixture(), staticMode = true } = {}) {
   const slider = () => get("migration-chart").migrationTarget;
   const key = (name) => slider().onkeydown({ key: name, preventDefault() {} });
   const milestones = () => descendants(chart()).filter((node) => node.getAttribute("data-milestone")).map((node) => node.getAttribute("data-milestone"));
-  return { get, run, context, pickWindow, pickMode, chart, slider, key, milestones, copied, timers, requests, windowListeners };
+  return { get, run, context, pickWindow, pickMode, pickRisk, chart, slider, key, milestones, copied, timers, requests, windowListeners };
 }
 
 test("window selection uses the exact backend summary and source/destination amounts", () => {
@@ -261,7 +263,7 @@ test("scrubber previews, pins and keyboard-selects the exact cumulative and hour
 
 test("empty or not-yet-reached windows display an honest empty state", () => {
   const { get, chart, pickWindow, pickMode } = client({ data: fixture(true) });
-  for (const window of ["since_rumor", "since_headline", "all_tracked"]) {
+  for (const window of ["since_rumor", "since_headline", "all_tracked", "last_24h"]) {
     pickWindow(window);
     pickMode("hourly");
     assert.match(chart().textContent, /No scanned block hours/);
@@ -405,4 +407,163 @@ test("migration DOM order, closed methodology and forbidden content checks", () 
     assert.ok(!content.includes("inner" + "HTML"), file);
     assert.ok(!content.includes(String.fromCharCode(0x2014)), file);
   }
+});
+
+function migrationAxisMax(chart) {
+  return Math.max(...descendants(chart()).filter((node) => node.tagName === "TEXT"
+    && node.getAttribute("text-anchor") === "end" && Number(node.getAttribute("x")) < 75)
+    .map((node) => Number(node.textContent)));
+}
+
+function clickSource(get, panel, key) {
+  const control = descendants(get(panel)).find((node) => node.dataset.source === key);
+  assert.ok(control, key);
+  control.listeners.click({ currentTarget: control });
+}
+
+test("gross key toggles rescale from 480 to 140 to 40 and synchronize the scrubber and KPI", () => {
+  for (const width of [1340, 346]) {
+    const { get, pickMode, chart, key, slider } = client({ width });
+    const layers = () => descendants(chart()).filter((node) => node.getAttribute("class") === "migration-gross-layer");
+    const click = (source) => clickSource(get, "migration-legend", source);
+    pickMode("gross");
+    assert.equal(migrationAxisMax(chart), 480);
+    click("from_reused_btc");
+    assert.equal(migrationAxisMax(chart), 140);
+    assert.equal(layers().length, 2);
+    assert.ok(layers().every((node) => node.getAttribute("data-source") !== "from_reused_btc"));
+    click("from_p2tr_btc");
+    assert.equal(migrationAxisMax(chart), 40);
+    assert.equal(layers().length, 1);
+    assert.match(get("migration-status").textContent, /Chart: Early P2PK/);
+    assert.equal(get("migration-primary-label").textContent, "Gross Converted (Early P2PK)");
+    assert.equal(get("migration-primary").textContent, "+40 BTC");
+    assert.match(get("migration-primary-sub").textContent, /of 1\.71M P2PK supply/);
+    key("End");
+    assert.match(get("migration-scrubber-readout").textContent, /Early P2PK cumulative40 BTCEarly P2PK hourly10 BTCAll-source gross480 BTC/);
+    assert.match(slider().getAttribute("aria-valuetext"), /Early P2PK cumulative 40 BTC, Early P2PK hourly 10 BTC, All-source gross 480 BTC/);
+    click("from_p2pk_btc");
+    assert.equal(migrationAxisMax(chart), 480);
+    assert.equal(layers().length, 3);
+    click("from_reused_btc");
+    get("migration-legend").children.find((node) => node.className === "migration-legend-reset").listeners.click();
+    assert.equal(migrationAxisMax(chart), 480);
+  }
+});
+
+test("breakdown buttons solo and restore sources, net legend exposes filtering", () => {
+  const { get, run, chart, pickMode } = client();
+  const click = () => clickSource(get, "migration-sources", "from_p2pk_btc");
+  assert.equal(run("state.migrationMode"), "net");
+  click();
+  assert.equal(run("state.migrationMode"), "gross");
+  assert.equal(migrationAxisMax(chart), 40);
+  assert.equal(get("migration-modes").querySelectorAll().find((node) => node.dataset.mode === "gross").getAttribute("aria-pressed"), "true");
+  click();
+  assert.equal(migrationAxisMax(chart), 480);
+  pickMode("net");
+  get("migration-legend").children.find((node) => node.className === "migration-legend-action").listeners.click();
+  assert.equal(run("state.migrationMode"), "gross");
+});
+
+test("filtered hourly bars rescale and Taproot solo shows inflows and net outflow", () => {
+  const { get, chart, pickMode, key, slider } = client();
+  const click = (source) => clickSource(get, "migration-legend", source);
+  pickMode("hourly");
+  assert.equal(migrationAxisMax(chart), 200);
+  click("from_reused_btc");
+  assert.equal(migrationAxisMax(chart), 50);
+  click("from_p2pk_btc");
+  assert.equal(migrationAxisMax(chart), 40);
+  const nodes = descendants(chart());
+  assert.ok(nodes.some((node) => node.getAttribute("data-source") === "from_p2tr_btc" && Number(node.getAttribute("height")) > 0));
+  assert.ok(nodes.some((node) => node.getAttribute("data-source") === "to_p2tr_btc" && Number(node.getAttribute("height")) > 0));
+  key("Home");
+  assert.match(slider().getAttribute("aria-valuetext"), /Taproot P2TR hourly 20 BTC.*entering Taproot 80 BTC, net Taproot outflow -60 BTC/);
+  assert.match(get("migration-scrubber-readout").textContent, /Net Taproot outflow-60 BTC/);
+});
+
+test("Last 24h uses inclusive trailing UTC cutoff and client rollup without an extra backend summary", () => {
+  const data = fixture();
+  const { get, run, pickWindow, chart } = client({ data });
+  assert.equal(run("validMigration(data)"), true);
+  assert.equal(run("migrationSummary('last_24h').hours"), 2);
+  assert.deepEqual(JSON.parse(run("JSON.stringify(migrationSummary('last_24h'))")), rollup(data.hourly.slice(-2)));
+  pickWindow("last_24h");
+  assert.equal(get("migration-primary").textContent, "+150 BTC");
+  assert.match(get("migration-comparison").textContent, /Last 24h2 observed hours/);
+  assert.match(get("migration-takeaway").textContent, /Over the last 24h.*4\.50x/);
+  assert.match(get("migration-top").textContent, /150 BTC/);
+  assert.doesNotMatch(get("migration-top").textContent, /40 BTC|20 BTC/);
+  for (const node of descendants(chart())) assert.doesNotMatch(Object.values(node.attributes).join(" "), /NaN|Infinity/);
+  // The exact cutoff hour is included, one hour earlier is not.
+  run("state.migration.hourly = [data.hourly[0], {...data.hourly[1], hour_utc: '2026-12-04T15:00:00Z'}, {...data.hourly[2], hour_utc: '2026-12-04T16:00:00Z'}, ...data.hourly.slice(-2)]");
+  assert.equal(run("migrationRows('last_24h').length"), 3);
+});
+
+test("cohort progress uses verified fallbacks and loaded exposure heatmap values", () => {
+  const { get, run } = client();
+  const sources = () => get("migration-sources").textContent;
+  assert.match(sources(), /0\.00643% of 5\.29M exposed reused/);
+  assert.match(sources(), /0\.05% of 217k Taproot · net -50 BTC vs 150 BTC entering Taproot/);
+  assert.match(sources(), /0\.00233% of 1\.71M P2PK/);
+  assert.match(get("migration-primary-sub").textContent, /of 5\.21M migratable/);
+  run("state.exposure = {script_heatmap: [{script_type: 'P2PK', exposed_btc: 2000000}]}; renderMigrationBreakdown()");
+  assert.match(sources(), /0\.002% of 2M P2PK/);
+  assert.doesNotMatch(sources(), /NaN|Infinity/);
+});
+
+test("public wallet table renders all targets with prices, scripts, context and safe links", () => {
+  const { get, run } = client();
+  run("renderControl()");
+  const rows = () => get("at-risk-table-wrap").children[0].children[1].children;
+  assert.equal(rows().length, 20);
+  assert.match(get("at-risk-summary").textContent, /20 public targets.*snapshot verified Dec 7, 2026/);
+  const balances = [183083.27, 140849.99, 87002.24, 68200.01, 60657.51, 31000.08, 20008,
+    15745.56, 7941.07, 3350, 3233.17, 875, 57.77, 18.44, 12318.95, 1480, 875.70, 157010.08, 96932.41, 91850.12].sort((a,b) => b-a);
+  rows().forEach((row, i) => {
+    assert.match(row.cells[1].textContent, /BTC.*\$/);
+    assert.equal(row.cells[1].children[0].textContent, balances[i].toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " BTC");
+    assert.match(row.cells[2].textContent, /P2.*key/);
+    assert.ok(row.cells[3].textContent.length > 30);
+    const link = descendants(row).find((node) => node.tagName === "A");
+    assert.equal(link.href, "https://mempool.space/address/" + link.title);
+    assert.equal(link.target, "_blank");
+    assert.equal(link.rel, "noopener noreferrer");
+  });
+  assert.match(get("at-risk-table-wrap").textContent, /57.77 BTC spendable · 107.77 BTC total/);
+  run("state.liveBtcUsd = 50000; renderEconomicRisk()");
+  assert.match(get("at-risk-summary").textContent, /live price/);
+  assert.match(rows()[0].cells[1].textContent, /\$9,154,163,500/);
+  assert.doesNotMatch(get("at-risk-table-wrap").textContent, /NaN|Infinity/);
+  const section = html.slice(html.indexOf('<section id="at-risk-wallets-section"'), html.indexOf('<section id="verdicts-section"'));
+  assert.ok(section.includes("Why Satoshi is not target #1 economically"));
+  assert.ok(section.includes("Why famous confirmed-lost wallets are not listed above"));
+  assert.doesNotMatch(section + run("JSON.stringify(atRiskWallets)"), new RegExp("4" + "B|stealth|private cohort", "i"));
+});
+
+test("public wallet filters update counts, totals and pressed state; inspection fills the checker", () => {
+  const { get, run, context, pickRisk } = client();
+  const expected = {single_mega: [5, 539793.02], dormant_lost: [5, 78044.71],
+    p2pk: [4, 4184.38], taproot: [3, 14674.65], multisig: [3, 345792.61], all: [20, 982489.37]};
+  for (const [filter, [count, btc]] of Object.entries(expected)) {
+    pickRisk(filter);
+    const rows = get("at-risk-table-wrap").children[0].children[1].children;
+    assert.equal(rows.length, count);
+    assert.ok(get("at-risk-summary").textContent.includes(btc.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " BTC"));
+    for (const control of get("at-risk-filters").querySelectorAll()) {
+      assert.equal(control.getAttribute("aria-pressed"), String(control.dataset.filter === filter));
+    }
+    if (filter === "multisig") {
+      for (const row of rows) assert.match(row.cells[1].textContent, /~[\d,]+ BTC \/ key/);
+    }
+  }
+  // Capture navigation independently of the minimal DOM's absent tab strip.
+  context.navigate = [];
+  run("switchTab = (name) => navigate.push(name)");
+  const first = get("at-risk-table-wrap").children[0].children[1].children[0];
+  first.cells[4].children[0].listeners.click();
+  assert.equal(context.navigate[0], "wallet");
+  assert.equal(get("wallet-address").value, "3M219KR5vEneNb47ewrPfWyb5jQ2DjxRP6");
+  assert.equal(get("wallet-submit").focused, true);
 });

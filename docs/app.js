@@ -109,7 +109,9 @@ const state = {
   exposure: null,
   migration: null,
   migrationWindow: "since_rumor",
+  atRiskFilter: "all",
   migrationMode: "net",
+  migrationEnabledSources: ["from_reused_btc", "from_p2tr_btc", "from_p2pk_btc"],
   migrationSelectedHour: null,
   economicRiskMode: "all",
   economicRiskSelection: { unit: "usd", value: 25_000_000 },
@@ -1307,6 +1309,7 @@ function renderEconomicRiskPriceModes() {
 }
 
 function renderEconomicRisk() {
+  renderAtRiskWallets();
   if (state.migration) renderMigrationKpis();
   renderEconomicRiskPriceModes();
   if (!state.exposure) return;
@@ -2229,6 +2232,10 @@ async function loadExposure() {
   renderHeatmap();
   renderHistorySummary(summary);
   renderSecurityMetric(summary);
+  if (state.migration) {
+    renderMigrationKpis();
+    renderMigrationBreakdown();
+  }
 }
 
 const migrationStarts = {
@@ -2254,13 +2261,125 @@ let migrationRefreshTimer = null;
 let migrationRefreshRevision = null;
 let migrationLastAttempt = -Infinity;
 
-function migrationRows() {
-  const start = migrationStarts[state.migrationWindow];
-  return (state.migration?.hourly ?? []).filter((row) => !start || row.hour_utc >= start);
+function migrationWindowStart(window = state.migrationWindow) {
+  if (window === "last_24h") {
+    const last = state.migration?.hourly?.at(-1);
+    return last ? timestamp(last.hour_utc) - 23 * migrationHourMs : null;
+  }
+  return migrationStarts[window] ? timestamp(migrationStarts[window]) : null;
+}
+
+function migrationRows(window = state.migrationWindow) {
+  const start = migrationWindowStart(window);
+  return (state.migration?.hourly ?? []).filter((row) => start === null || timestamp(row.hour_utc) >= start);
 }
 
 function migrationSummary(window = state.migrationWindow) {
-  return state.migration?.summary?.[window] ?? {};
+  const supplied = state.migration?.summary?.[window];
+  if (supplied || window !== "last_24h") return supplied ?? {};
+  const rows = migrationRows(window);
+  const result = { hours: rows.length, blocks: 0, tx_count_ge1btc: 0 };
+  for (const key of ["blocks", "tx_count_ge1btc"]) {
+    result[key] = rows.reduce((sum, row) => sum + row[key], 0);
+  }
+  for (const key of ["converted_btc", "newly_exposed_btc", "net_btc",
+    ...migrationSources.map(([key]) => key), ...migrationDestinations.map(([key]) => key)]) {
+    const sats = rows.reduce((sum, row) => sum + BigInt(row[key.replace("_btc", "_sats")]), 0n);
+    result[key] = Number(sats) / 1e8;
+  }
+  result.converted_btc_per_hour = result.hours ? result.converted_btc / result.hours : 0;
+  result.net_btc_per_hour = result.hours ? result.net_btc / result.hours : 0;
+  result.pct_of_exposed = result.net_btc / (state.migration?.baseline_exposed_btc || 7222124.85) * 100;
+  return result;
+}
+
+function enabledMigrationSources() {
+  return migrationSources.filter(([key]) => state.migrationEnabledSources.includes(key));
+}
+
+function allMigrationSourcesEnabled() {
+  return enabledMigrationSources().length === migrationSources.length;
+}
+
+function migrationSourceLabel() {
+  return enabledMigrationSources().map(([, , , label]) => label).join(" + ");
+}
+
+function migrationSelectedAmount(summary) {
+  return enabledMigrationSources().reduce((sum, [key]) => sum + Math.round((summary[key] ?? 0) * 1e8), 0) / 1e8;
+}
+
+function renderMigrationFilter() {
+  renderMigrationKpis();
+  renderMigrationBreakdown();
+  renderMigrationChart();
+  updateMigrationStatus();
+}
+
+function resetMigrationSources() {
+  state.migrationEnabledSources = migrationSources.map(([key]) => key);
+}
+
+function toggleMigrationSource(key) {
+  const enabled = state.migrationEnabledSources;
+  if (!migrationSources.some(([source]) => source === key)) return;
+  if (enabled.includes(key)) {
+    if (enabled.length === 1) resetMigrationSources();
+    else state.migrationEnabledSources = enabled.filter((source) => source !== key);
+  } else {
+    state.migrationEnabledSources = [...enabled, key];
+  }
+  renderMigrationFilter();
+}
+
+function setMigrationGrossMode() {
+  state.migrationMode = "gross";
+  for (const item of byId("migration-modes").querySelectorAll("button")) {
+    item.setAttribute("aria-pressed", String(item.dataset.mode === "gross"));
+  }
+}
+
+function soloMigrationSource(key) {
+  if (state.migrationMode === "gross" && state.migrationEnabledSources.length === 1
+      && state.migrationEnabledSources.includes(key)) resetMigrationSources();
+  else state.migrationEnabledSources = [key];
+  setMigrationGrossMode();
+  renderMigrationFilter();
+}
+
+const migrationCohorts = {
+  from_reused_btc: { types: ["P2WPKH", "P2PKH", "P2SH", "P2WSH", "P2MS"], fallback: 5290442, label: "exposed reused" },
+  from_p2tr_btc: { types: ["P2TR"], fallback: 216905.87, label: "Taproot" },
+  from_p2pk_btc: { types: ["P2PK"], fallback: 1714776.98, label: "P2PK" }
+};
+
+function migrationCohortBaseline(key) {
+  const cohort = migrationCohorts[key];
+  const amounts = cohort.types.map((type) => state.exposure?.script_heatmap?.find((row) => row.script_type === type)?.exposed_btc);
+  return amounts.every((amount) => Number.isFinite(amount) && amount >= 0)
+    ? amounts.reduce((sum, amount) => sum + amount, 0) : cohort.fallback;
+}
+
+function migrationSupplyLabel(value) {
+  return value >= 1e6 ? format(value / 1e6, migrationShortBtc) + "M" : format(value / 1e3) + "k";
+}
+
+function migrationProgress(amount, baseline) {
+  const pct = baseline > 0 ? amount / baseline * 100 : 0;
+  return percent(pct, Math.abs(pct) >= .01 ? hundredths : migrationPct);
+}
+
+function migrationCohortMeta(key, summary) {
+  const baseline = migrationCohortBaseline(key);
+  const amount = summary[key] ?? 0;
+  let label = migrationProgress(amount, baseline) + " of " + migrationSupplyLabel(baseline) + " " + migrationCohorts[key].label;
+  if (key === "from_p2tr_btc") {
+    const incoming = summary.to_p2tr_btc ?? 0;
+    label += " · net " + migrationBtc(amount - incoming, true) + " vs " + migrationShort(incoming) + " entering Taproot";
+  } else if (key === "from_p2pk_btc") {
+    label += " (~" + format(amount / 50) + " x 50-BTC blocks; ~1.10M Satoshi immobile)";
+  }
+  return label;
 }
 
 function migrationBtc(value, signed = false) {
@@ -2289,7 +2408,8 @@ function validMigration(data) {
     && data.hourly.every((row, index) => row && time(row.hour_utc)
       && (!index || data.hourly[index - 1].hour_utc < row.hour_utc)
       && height(row.first_height) && height(row.last_height)
-      && ["converted_sats", "newly_exposed_sats", "from_reused_sats", "from_p2tr_sats", "from_p2pk_sats"]
+      && ["converted_sats", "newly_exposed_sats", "from_reused_sats", "from_p2tr_sats", "from_p2pk_sats",
+        "to_p2tr_sats", "to_reuse_sats", "blocks", "tx_count_ge1btc"]
         .every((key) => height(row[key]))
       && row.net_sats === row.converted_sats - row.newly_exposed_sats
       && row.converted_sats === row.from_reused_sats + row.from_p2tr_sats + row.from_p2pk_sats)
@@ -2361,7 +2481,8 @@ function renderMigrationKpis() {
   const baseline = migrationSummary("pre_rumor_baseline");
   const available = !!summary.hours;
   const grossMode = state.migrationMode === "gross";
-  const value = grossMode ? summary.converted_btc : summary.net_btc;
+  const filtered = grossMode && !allMigrationSourcesEnabled();
+  const value = filtered ? migrationSelectedAmount(summary) : grossMode ? summary.converted_btc : summary.net_btc;
   const primary = byId("migration-primary");
   const activeBtcUsd = validBtcPrice(state.liveBtcUsd) ? state.liveBtcUsd
     : validBtcPrice(state.heartbeat?.btc_usd_live) ? state.heartbeat.btc_usd_live
@@ -2369,15 +2490,19 @@ function renderMigrationKpis() {
   const priceLabel = validBtcPrice(state.liveBtcUsd) ? "live price"
     : validBtcPrice(state.heartbeat?.btc_usd_live) ? "last hourly price" : "snapshot price";
   const exposed = state.migration?.baseline_exposed_btc;
-  byId("migration-primary-label").textContent = grossMode ? "Gross Converted" : "Net Converted";
+  byId("migration-primary-label").textContent = grossMode
+    ? "Gross Converted" + (filtered ? " (" + migrationSourceLabel() + ")" : "") : "Net Converted";
   primary.textContent = available ? migrationBtc(value, true) : missing;
   primary.title = available ? migrationExact(value) : "";
   primary.dataset.tone = !available ? "neutral" : value < 0 ? "negative" : "positive";
-  const pctExposed = exposed > 0 ? value / exposed * 100 : 0;
+  const cohortBaseline = filtered ? enabledMigrationSources().reduce((sum, [key]) => sum + migrationCohortBaseline(key), 0) : exposed;
+  const cohortLabel = filtered ? migrationSupplyLabel(cohortBaseline) + " "
+    + enabledMigrationSources().map(([key]) => migrationCohorts[key].label).join(" + ") + " supply" : "7.22M exposed supply";
   const usdValue = value * activeBtcUsd;
   byId("migration-primary-sub").textContent = available
-    ? percent(pctExposed, Math.abs(pctExposed) >= 0.01 ? hundredths : migrationPct) + " of 7.22M exposed supply · "
+    ? migrationProgress(value, cohortBaseline) + " of " + cohortLabel + " · "
       + format(usdValue, Math.abs(usdValue) >= 1e9 ? riskMoney : wholeDollars) + " (" + priceLabel + ")"
+      + (filtered ? "" : " · " + migrationProgress(value, 5210000) + " of 5.21M migratable")
     : "No observed block hours in this window.";
   byId("migration-gross").textContent = available ? migrationBtc(summary.converted_btc) : missing;
   byId("migration-gross-sub").textContent = available ? format(summary.tx_count_ge1btc) + " moves ≥ 1 BTC" : "";
@@ -2391,12 +2516,12 @@ function renderMigrationKpis() {
       + (baseline.hours ? format(baseline.converted_btc_per_hour, hundredths) + " BTC/hr" : "baseline unavailable") : "";
 }
 
-function migrationSplit(container, definitions, summary, total) {
-  const parts = definitions.map(([key, name, color]) => ({ name, color, amount: summary[key] ?? 0 }))
+function migrationSplit(container, definitions, summary, total, interactive = false) {
+  const parts = definitions.map(([key, name, color]) => ({ key, name, color, amount: summary[key] ?? 0 }))
     .sort((a, b) => b.amount - a.amount);
   const split = el("div", "migration-split");
   split.setAttribute("aria-hidden", "true");
-  const rows = parts.map(({ name, color, amount }) => {
+  const rows = parts.map(({ key, name, color, amount }) => {
     const share = total > 0 ? amount / total * 100 : 0;
     const segment = el("i");
     segment.style.backgroundColor = color;
@@ -2407,22 +2532,38 @@ function migrationSplit(container, definitions, summary, total) {
     fill.style.width = share + "%";
     const amountNode = el("strong", "mono", migrationShort(amount) + " · " + percent(share));
     amountNode.title = migrationExact(amount);
-    return append(el("div", "migration-breakdown-row"),
-      append(el("div", "migration-breakdown-label"), el("span", "", name), amountNode),
-      append(el("div", "migration-track"), fill));
+    const row = interactive
+      ? button("", () => soloMigrationSource(key), "migration-breakdown-row migration-source-btn")
+      : el("div", "migration-breakdown-row");
+    if (interactive) {
+      row.dataset.source = key;
+      row.setAttribute("aria-pressed", String(state.migrationEnabledSources.includes(key)));
+      row.dataset.solo = String(state.migrationMode === "gross" && state.migrationEnabledSources.length === 1
+        && state.migrationEnabledSources.includes(key));
+      row.style.setProperty("--source-color", color);
+    }
+    append(row, append(el("span", "migration-breakdown-label"), el("span", "", name), amountNode),
+      append(el("span", "migration-track"), fill));
+    if (interactive) row.append(el("span", "subline mono migration-cohort-meta", migrationCohortMeta(key, summary)));
+    return row;
   });
+  const focused = interactive && container.contains?.(document.activeElement);
+  const focusedKey = document.activeElement?.dataset?.source;
   container.replaceChildren(split, ...rows);
+  if (focused) rows.find((row) => row.dataset.source === focusedKey)?.focus({ preventScroll: true });
 }
 
 function renderMigrationBreakdown() {
   const summary = migrationSummary();
-  migrationSplit(byId("migration-sources"), migrationSources, summary, summary.converted_btc);
+  migrationSplit(byId("migration-sources"), migrationSources, summary, summary.converted_btc, true);
   migrationSplit(byId("migration-destinations"), migrationDestinations, summary, summary.newly_exposed_btc);
   const periods = [
     ["Dec 3 baseline", migrationSummary("pre_rumor_baseline")],
     ["Since Dec 4 rumor", migrationSummary("since_rumor")],
     ["Since Dec 5 $25M headline", migrationSummary("since_headline")]
   ];
+  const last24h = migrationSummary("last_24h");
+  if (last24h.hours) periods.push(["Last 24h", last24h]);
   const minimum = Math.min(0, ...periods.map(([, row]) => row.net_btc_per_hour ?? 0));
   const maximum = Math.max(0, ...periods.flatMap(([, row]) => [row.converted_btc_per_hour ?? 0, row.net_btc_per_hour ?? 0]));
   const range = maximum - minimum || 1;
@@ -2448,9 +2589,10 @@ function renderMigrationBreakdown() {
   });
   byId("migration-comparison").replaceChildren(...rows);
   const headlineSelected = state.migrationWindow === "since_headline";
-  const baseline = periods[0][1], post = periods[headlineSelected ? 2 : 1][1];
+  const last24hSelected = state.migrationWindow === "last_24h";
+  const baseline = periods[0][1], post = last24hSelected ? last24h : periods[headlineSelected ? 2 : 1][1];
   byId("migration-takeaway").textContent = baseline.hours && post.hours
-    ? (headlineSelected ? "Since the headline hour (14:00 UTC), " : "Since the rumor, ") + "gross conversion pace is "
+    ? (last24hSelected ? "Over the last 24h, " : headlineSelected ? "Since the headline hour (14:00 UTC), " : "Since the rumor, ") + "gross conversion pace is "
       + (baseline.converted_btc_per_hour > 0 ? ratio(post.converted_btc_per_hour / baseline.converted_btc_per_hour) + " the Dec 3 baseline"
         : format(post.converted_btc_per_hour, hundredths) + " BTC/hr compared with a zero-conversion baseline")
       + ", with net flows of " + format(post.net_btc_per_hour, migrationSigned) + " BTC/hr; this does not establish causation."
@@ -2458,9 +2600,9 @@ function renderMigrationBreakdown() {
 }
 
 function renderMigrationTop() {
-  const start = migrationStarts[state.migrationWindow];
+  const start = migrationWindowStart();
   const rows = (state.migration?.top_migrations ?? []).filter((entry) =>
-    (!start || entry.block_time_utc >= start) && entry.dest_verified_fresh !== false
+    (start === null || timestamp(entry.block_time_utc) >= start) && entry.dest_verified_fresh !== false
     && /^[0-9a-f]{64}$/.test(entry.txid));
   const columns = ["Time / Block", "Amount", "From", "To", "Transaction", "Share"];
   const body = rows.map((entry) => {
@@ -2493,7 +2635,7 @@ function renderMigrationTop() {
 
 function migrationReadout(point) {
   const summary = migrationSummary();
-  const fields = point ? [
+  let fields = point ? [
     ["Hour UTC", dateLabel(point.row.hour_utc)],
     ["Block range", "#" + format(point.row.first_height) + "–#" + format(point.row.last_height)],
     ["Cumulative net", migrationBtc(point.net, true)],
@@ -2506,6 +2648,23 @@ function migrationReadout(point) {
     ["Total gross", migrationBtc(summary.converted_btc ?? 0)],
     ["Total newly exposed", migrationBtc(summary.newly_exposed_btc ?? 0)]
   ];
+  if (state.migrationMode !== "net" && !allMigrationSourcesEnabled()) {
+    const label = migrationSourceLabel();
+    fields = point ? [
+      ...fields.slice(0, 2),
+      [label + " cumulative", migrationExact(point.selectedGross)],
+      [label + " hourly", migrationExact(point.selectedHourly)],
+      ["All-source gross", migrationExact(point.gross)]
+    ] : [
+      fields[0], [label + " cumulative", migrationExact(migrationSelectedAmount(summary))],
+      ["All-source gross", migrationExact(summary.converted_btc ?? 0)]
+    ];
+    if (point && state.migrationMode === "hourly" && state.migrationEnabledSources.length === 1
+        && state.migrationEnabledSources.includes("from_p2tr_btc")) {
+      fields.push(["Entering Taproot", migrationExact(point.hourlyExposed)],
+        ["Net Taproot outflow", migrationExact(point.hourlyNet)]);
+    }
+  }
   byId("migration-scrubber-readout").replaceChildren(...fields.map(([name, value]) =>
     append(el("div"), el("span", "subline", name), el("strong", "mono", value))));
 }
@@ -2515,14 +2674,44 @@ function renderMigrationChart() {
   if (byId("migration").hidden || !state.migration) return;
   const rows = migrationRows();
   const mode = state.migrationMode;
-  const legend = mode === "gross" ? migrationSources.map(([, , color, name]) => [name, color])
-    : mode === "hourly" ? [["Converted", "#15803d"], ["Newly exposed", "#d97706"], ["Hourly net", "#161616"]]
-      : [["Positive net", "#15803d"], ["Negative net", "#b91c1c"], ["Cumulative net", "#161616"]];
-  byId("migration-legend").replaceChildren(...legend.map(([name, color]) => {
+  const sources = enabledMigrationSources();
+  const all = allMigrationSourcesEnabled();
+  const taprootOnly = mode === "hourly" && sources.length === 1 && sources[0][0] === "from_p2tr_btc";
+  const legend = mode === "net" ? [["Positive net", "#15803d"], ["Negative net", "#b91c1c"], ["Cumulative net", "#161616"]]
+    : mode === "hourly" && all ? [["Converted", "#15803d"], ["Newly exposed", "#d97706"], ["Hourly net", "#161616"]]
+      : taprootOnly ? [["Entering Taproot", "#d97706"], ["Net Taproot outflow", "#161616"]] : [];
+  const legendNodes = legend.map(([name, color]) => {
     const swatch = el("i");
     swatch.style.backgroundColor = color;
     return append(el("span"), swatch, el("span", "", name));
-  }));
+  });
+  if (mode === "net") {
+    legendNodes.push(button("Filter by key type", () => {
+      setMigrationGrossMode();
+      renderMigrationFilter();
+    }, "migration-legend-action"));
+  } else {
+    const summary = migrationSummary();
+    for (const [key, , color, label] of migrationSources) {
+      const chip = button("", () => toggleMigrationSource(key), "migration-legend-toggle");
+      chip.dataset.source = key;
+      chip.setAttribute("aria-pressed", String(state.migrationEnabledSources.includes(key)));
+      const swatch = el("i");
+      swatch.style.setProperty("--source-color", color);
+      chip.append(swatch, el("span", "", label + " · " + migrationShort(summary[key] ?? 0)));
+      legendNodes.push(chip);
+    }
+    legendNodes.push(all ? el("span", "muted", "Click to hide/show") : button("Show all 3", () => {
+      resetMigrationSources();
+      renderMigrationFilter();
+    }, "migration-legend-reset"));
+  }
+  const legendContainer = byId("migration-legend");
+  const focusedSource = document.activeElement?.dataset?.source;
+  const focusedLegend = document.activeElement && legendContainer.contains?.(document.activeElement);
+  legendContainer.replaceChildren(...legendNodes);
+  if (focusedLegend) (legendNodes.find((node) => node.dataset.source === focusedSource && focusedSource)
+    ?? legendNodes.find((node) => node.tagName === "BUTTON"))?.focus({ preventScroll: true });
   if (!rows.length) {
     state.migrationSelectedHour = null;
     container.migrationTarget = null;
@@ -2532,30 +2721,34 @@ function renderMigrationChart() {
   }
 
   let netSats = 0, grossSats = 0;
-  const sourceSats = [0, 0, 0];
+  const sourceSats = sources.map(() => 0);
   const series = rows.map((row) => {
     netSats += row.net_sats;
     grossSats += row.converted_sats;
     let stack = 0;
-    const layers = migrationSources.map(([key], i) => {
+    const selectedLayers = sources.map(([key], i) => {
       sourceSats[i] += row[key.replace("_btc", "_sats")];
       stack += sourceSats[i];
       return stack / 1e8;
     });
-    return { row, time: timestamp(row.hour_utc), net: netSats / 1e8, gross: grossSats / 1e8, layers };
+    const selectedHourlySats = sources.reduce((sum, [key]) => sum + row[key.replace("_btc", "_sats")], 0);
+    const hourlyExposedSats = all ? row.newly_exposed_sats : taprootOnly ? row.to_p2tr_sats : 0;
+    return { row, time: timestamp(row.hour_utc), net: netSats / 1e8, gross: grossSats / 1e8,
+      selectedLayers, selectedGross: stack / 1e8, selectedHourly: selectedHourlySats / 1e8,
+      hourlyExposed: hourlyExposedSats / 1e8, hourlyNet: (selectedHourlySats - hourlyExposedSats) / 1e8 };
   });
   const hourly = mode === "hourly";
   const width = Math.max(240, container.clientWidth || 720);
   const height = width < 500 ? 220 : 310;
   const left = width < 500 ? 50 : 75, right = width - 12;
   const top = 46, bottom = height - 31;
-  const start = migrationStarts[state.migrationWindow];
+  const start = migrationWindowStart();
   const retainedFrom = timestamp(state.migration.first_retained_utc ?? state.migration.hourly[0].hour_utc);
-  const from = start ? Math.max(timestamp(start), retainedFrom) : series[0].time;
+  const from = start === null ? series[0].time : Math.max(start, retainedFrom);
   const to = series.at(-1).time + migrationHourMs;
   const x = (time) => left + (time - from) / (to - from) * (right - left);
-  const values = series.flatMap((point) => hourly ? [point.row.converted_sats / 1e8, -point.row.newly_exposed_sats / 1e8]
-    : [mode === "gross" ? point.gross : point.net]);
+  const values = series.flatMap((point) => hourly ? [point.selectedHourly, -point.hourlyExposed]
+    : [mode === "gross" ? point.selectedGross : point.net]);
   const low = Math.min(0, ...values), high = Math.max(0, ...values);
   const span = high - low || 1;
   const min = low < 0 ? low - span * .06 : 0;
@@ -2575,10 +2768,23 @@ function renderMigrationChart() {
   if (hourly) {
     const barWidth = Math.max(.15, (x(from + migrationHourMs) - left) * .72);
     for (const point of series) {
-      const cx = pointX(point), converted = point.row.converted_sats / 1e8, exposed = point.row.newly_exposed_sats / 1e8;
-      plot.append(svg("rect", { x: cx - barWidth/2, y: y(converted), width: barWidth, height: zero - y(converted), fill: "#15803d" }),
-        svg("rect", { x: cx - barWidth/2, y: zero, width: barWidth, height: y(-exposed) - zero, fill: "#d97706" }),
-        svg("circle", { cx, cy: y(point.row.net_sats / 1e8), r: Math.min(2.5, Math.max(1, barWidth/2)), fill: "#161616" }));
+      const cx = pointX(point);
+      if (all) {
+        plot.append(svg("rect", { x: cx - barWidth/2, y: y(point.selectedHourly), width: barWidth, height: zero - y(point.selectedHourly), fill: "#15803d" }));
+      } else {
+        let stack = 0;
+        for (const [key, , color] of sources) {
+          const amount = point.row[key.replace("_btc", "_sats")] / 1e8;
+          plot.append(svg("rect", { x: cx - barWidth/2, y: y(stack + amount), width: barWidth,
+            height: y(stack) - y(stack + amount), fill: color, "data-source": key }));
+          stack += amount;
+        }
+      }
+      if (all || taprootOnly) {
+        plot.append(svg("rect", { x: cx - barWidth/2, y: zero, width: barWidth,
+          height: y(-point.hourlyExposed) - zero, fill: "#d97706", ...(taprootOnly ? { "data-source": "to_p2tr_btc" } : {}) }),
+          svg("circle", { cx, cy: y(point.hourlyNet), r: Math.min(2.5, Math.max(1, barWidth/2)), fill: "#161616" }));
+      }
     }
   } else {
     // Insert flat segments across unseen hours rather than implying measured flows there.
@@ -2593,9 +2799,9 @@ function renderMigrationChart() {
     };
     const areaFor = (value) => pathFor(value) + " L" + right + " " + zero + " Z";
     if (mode === "gross") {
-      for (let i = migrationSources.length - 1; i >= 0; i--) {
-        plot.append(svg("path", { d: areaFor((point) => point.layers[i]), fill: migrationSources[i][2],
-          stroke: migrationSources[i][2], "stroke-width": .8, class: "migration-gross-layer" }));
+      for (let i = sources.length - 1; i >= 0; i--) {
+        plot.append(svg("path", { d: areaFor((point) => point.selectedLayers[i]), fill: sources[i][2],
+          stroke: sources[i][2], "stroke-width": .8, class: "migration-gross-layer", "data-source": sources[i][0] }));
       }
     } else {
       const defs = svg("defs");
@@ -2648,7 +2854,7 @@ function renderMigrationChart() {
     dot.setAttribute("visibility", point ? "visible" : "hidden");
     if (!point) return;
     const px = pointX(point);
-    const py = y(hourly ? point.row.net_sats / 1e8 : mode === "gross" ? point.gross : point.net);
+    const py = y(hourly ? point.hourlyNet : mode === "gross" ? point.selectedGross : point.net);
     crosshair.setAttribute("x1", px);
     crosshair.setAttribute("x2", px);
     dot.setAttribute("cx", px);
@@ -2658,9 +2864,15 @@ function renderMigrationChart() {
     state.migrationSelectedHour = series[index]?.row.hour_utc ?? null;
     const point = series[index];
     target.setAttribute("aria-valuenow", point ? index + 1 : series.length);
-    target.setAttribute("aria-valuetext", point ? dateLabel(point.row.hour_utc) + (hourly
-      ? ", hourly converted " + migrationBtc(point.row.converted_sats / 1e8) + ", newly exposed " + migrationBtc(point.row.newly_exposed_sats / 1e8) + ", net " + migrationBtc(point.row.net_sats / 1e8, true)
-      : ", net " + migrationBtc(point.net, true)) : "Window summary");
+    target.setAttribute("aria-valuetext", point ? dateLabel(point.row.hour_utc) + (!all && mode !== "net"
+      ? ", " + migrationSourceLabel() + " cumulative " + migrationExact(point.selectedGross)
+        + ", " + migrationSourceLabel() + " hourly " + migrationExact(point.selectedHourly)
+        + ", All-source gross " + migrationExact(point.gross)
+        + (taprootOnly ? ", entering Taproot " + migrationExact(point.hourlyExposed) + ", net Taproot outflow " + migrationExact(point.hourlyNet) : "")
+      : hourly ? ", hourly converted " + migrationBtc(point.row.converted_sats / 1e8) + ", newly exposed " + migrationBtc(point.row.newly_exposed_sats / 1e8) + ", net " + migrationBtc(point.row.net_sats / 1e8, true)
+      : ", net " + migrationBtc(point.net, true)) : !all && mode !== "net"
+        ? "Window summary, " + migrationSourceLabel() + " cumulative " + migrationExact(migrationSelectedAmount(migrationSummary()))
+          + ", All-source gross " + migrationExact(migrationSummary().converted_btc ?? 0) : "Window summary");
     show(index);
   }
   function pointerIndex(event) {
@@ -2689,8 +2901,10 @@ function renderMigrationChart() {
 }
 
 function updateMigrationStatus() {
+  const filtered = state.migrationMode !== "net" && !allMigrationSourcesEnabled();
   byId("migration-status").textContent = migrationRows().length
-    ? "Tracked flows only · coverage is limited to observed blocks, not all wallet activity."
+    ? (filtered ? "Chart: " + migrationSourceLabel() + " · comparison and secondary totals include all sources. " : "")
+      + "Tracked flows only · coverage is limited to observed blocks, not all wallet activity."
     : "No scanned blocks in the selected window.";
 }
 
@@ -3441,7 +3655,87 @@ async function loadControl() {
   renderControl();
 }
 
+// Public address snapshot supplied for Dec 7, 2026. Balances are not live quotes.
+const atRiskWallets = [
+["3M219KR5vEneNb47ewrPfWyb5jQ2DjxRP6",183083.27,"single_mega","P2SH-P2WPKH (reused)","1 key","Binance Cold #2","Active exchange cold","Largest single-key exposed address on Bitcoin after Binance Cold #1 (248,598 BTC) rotated to fresh bc1q on Dec 6, 2026."],
+["bc1ql49ydapnjafl5t2cp9zqpjwe6pdgmxy98859v2",140849.99,"single_mega","P2WPKH (reused)","1 key","Robinhood Cold","Active custodial cold","600 prior outgoing spends exposed its single public key on-chain."],
+["1Ay8vMC7R1UbyCCZRVULMV7iQpHSAbguJP",87002.24,"single_mega","P2PKH (reused)","1 key","Upbit / Mr. 100 Cold","Active exchange cold","896 prior outgoing spends; single-key legacy address."],
+["3LYJfcfHPXYJreMsASk2jkn69LWEYKzexb",68200.01,"single_mega","P2SH-P2WPKH (reused)","1 key","Binance BTCB Reserve","Active exchange reserve","59 prior outgoing spends; single-key SegWit-in-P2SH."],
+["bc1q0ymzksy046tv4z88ts5nmu7s574umnwmdev3rt",60657.51,"single_mega","P2WPKH (reused)","1 key","Single-key P2WPKH whale","Active whale","4 prior outgoing spends (last spend Nov 2026); single public key on-chain."],
+["12ib7dApVFvg82TXKycWBNpN8kFyiAN1dr",31000.08,"dormant_lost","P2PKH (reused)","1 key","Dormant 2010 whale #21","Dormant 16+ yrs (likely lost)","Last spend Jul 2010 (4 early spends revealed key); Tier 4A audited whale with zero defense likely."],
+["17rm2dvb439dZqyMe2d4D6AQJSgg6yeNRn",20008,"dormant_lost","P2PKH (reused)","1 key","Dormant 2010 whale #31","Dormant 16 yrs (likely lost)","Key exposed by 1 early spend; principal untouched since 2010 (Tier 4A)."],
+["1GR9qNz7zgtaW5HwwVpEJWMnGWhsbsieCG",15745.56,"dormant_lost","P2PKH (reused)","1 key","Dormant 2010 whale #36","Dormant 16 yrs (likely lost)","Key exposed by 1 early spend; principal untouched since 2010 (Tier 4A)."],
+["15Z5YJaaNSxeynvr6uW6jQZLwq3n1Hu6RX",7941.07,"dormant_lost","P2PKH (reused)","1 key","Dormant 2011 whale","Dormant 15 yrs (likely lost)","Exposed single-key P2PKH untouched since 2011 (Tier 4D)."],
+["1FvUkW8thcqG6HP7gAvAjcR52fR7CYodBx",3350,"dormant_lost","P2PKH (reused)","1 key","Dormant 2011 whale","Dormant 15 yrs (likely lost)","Key exposed by 2 early spends; untouched since 2011 (Tier 4D)."],
+["1PTYXwamXXgQoAhDbmUf98rY2Pg1pYXhin",3233.17,"p2pk","Early P2PK","1 key","Largest single P2PK address","Dormant 16 yrs (likely lost)","Raw public key exposed from creation (zero spends); largest individual P2PK balance on Bitcoin (Tier 4D)."],
+["16mEzobs4wQPuAMq1C8QSQafcDHvzczVcs",875,"p2pk","Early P2PK","1 key","Early 2010 P2PK miner","Dormant 16 yrs","Zero outgoing spends; second-largest individual P2PK address on Bitcoin."],
+["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",57.77,"p2pk","Early P2PK / P2PKH twin","1 key","Satoshi Genesis address","Confirmed Satoshi (Tier 2A)","Original 50 BTC genesis coinbase is consensus-unspendable, but its public key is on-chain, exposing ~57.77 BTC in donations."],
+["12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S",18.44,"p2pk","Early P2PK","1 key","Satoshi Block 9 (Hal Finney tx)","Confirmed Satoshi (Tier 2A)","Jan 2009 Satoshi address. Patoshi's ~1.10M BTC is split across ~22,000 separate 50 BTC P2PK keys."],
+["bc1pdwu79dady576y3fupmm82m3g7p2p9f6hgyeqy0tdg7ztxg7xrayqlkl8j9",12318.95,"taproot","Taproot P2TR","1 output key","Largest active Taproot wallet","Active Taproot whale","Taproot places the 32-byte x-only public key directly on-chain at funding."],
+["bc1pwcvv84zd3736ukd44p7drhgf79qlmk2tlxrqcytmx30a9asezuzqg84xy9",1480,"taproot","Taproot P2TR (BIP-341 NUMS)","1 impossible key","BIP-341 NUMS Vault #1","Proof-of-break vault (Tier 6A)","Script-only Taproot vault whose internal key has no classical private key. Any key-path spend proves ECC is broken."],
+["bc1ppjgtr9vnszzl9qcusukye4lehqu32vg7rxulccxgwrzjvlllzyws7wgs97",875.70,"taproot","Taproot P2TR (BIP-341 NUMS)","1 impossible key","BIP-341 NUMS Vault #2","Proof-of-break vault (Tier 6A)","Funded BIP-341 NUMS vault. Two larger NUMS vaults (11,255 and 8,420 BTC) rotated safely via script path on Dec 4."],
+["bc1qgdjqv0av3q56jvd82tkdjpy7gdp9ut8tlqmgrpmv24sq90ecnvqqjwvw97",157010.08,"multisig","P2WSH (3-of-6 multisig)","3 keys","Bitfinex Cold","Active exchange multisig","Largest exposed multisig balance, but attacker must crack 3 distinct keys (~52,337 BTC per key)."],
+["bc1qjasf9z3h7w3jspkhtgatgpyvvzgpa2wwd2lr0eh5tx44reyn2k7sfc27a4",96932.41,"multisig","P2WSH (3-of-5 multisig)","3 keys","Tether Treasury","Active custodial multisig","Exposed via prior spends; requires cracking 3 keys (~32,311 BTC per key)."],
+["bc1qd4ysezhmypwty5dnw7c8nqy5h5nxg0xqsvaefd0qn5kq32vwnwqqgv4rzr",91850.12,"multisig","P2WSH (3-of-5 multisig)","3 keys","3-of-5 P2WSH cold whale","Active multisig whale","Exposed via 242 prior spends; requires cracking 3 keys (~30,617 BTC per key)."]
+].map(([address, btc, category, script, keys, label, status, fact]) => ({
+  address, btc, category, script, keys, label, status, fact, keys_needed: category === "multisig" ? 3 : 1
+})).sort((a, b) => b.btc - a.btc);
+
+function renderAtRiskWallets() {
+  const container = byId("at-risk-table-wrap");
+  if (!container) return;
+  const price = state.liveBtcUsd ?? state.heartbeat?.btc_usd_live
+    ?? state.exposure?.economic_risk?.btc_usd_reference ?? 49342.39;
+  const priceLabel = state.liveBtcUsd != null ? "live price" : state.heartbeat?.btc_usd_live != null
+    ? "last hourly price" : "snapshot price";
+  const targets = atRiskWallets.filter((row) => state.atRiskFilter === "all" || row.category === state.atRiskFilter);
+  const total = targets.reduce((sum, row) => sum + Math.round(row.btc * 1e8), 0) / 1e8;
+  byId("at-risk-summary").textContent = targets.length + " public targets · " + migrationBtc(total)
+    + " · " + format(total * price, wholeDollars) + " (" + priceLabel + ") · snapshot verified Dec 7, 2026";
+  const columns = ["Wallet / Address", "Single size", "Key type", "Status / context", "Inspect"];
+  const rows = targets.map((row) => {
+    const link = el("a", "explorer-link mono", row.address.slice(0, 12) + "…" + row.address.slice(-6));
+    link.href = "https://mempool.space/address/" + row.address;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.title = row.address;
+    const size = append(el("td", "num"), el("strong", "", migrationBtc(row.btc)),
+      el("span", "subline", format(row.btc * price, wholeDollars)));
+    if (row.keys_needed > 1) size.append(el("span", "subline", "~" + format(row.btc / row.keys_needed) + " BTC / key"));
+    if (row.address === "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa") {
+      size.append(el("span", "subline", "57.77 BTC spendable · 107.77 BTC total"));
+    }
+    const inspect = button("Check live", () => {
+      switchTab("wallet");
+      byId("wallet-address").value = row.address;
+      byId("wallet-submit").focus();
+    }, "button");
+    inspect.setAttribute("aria-label", "Check live: " + row.label);
+    const cells = [
+      append(el("td"), el("strong", "", row.label), append(el("span", "subline"), link)),
+      size,
+      el("td", "", row.script + " · " + row.keys),
+      append(el("td"), el("span", "at-risk-status", row.status), el("span", "subline", row.fact)),
+      append(el("td"), inspect)
+    ];
+    cells.forEach((cell, index) => { cell.dataset.label = columns[index]; });
+    return append(el("tr"), ...cells);
+  });
+  container.replaceChildren(dataTable("at-risk-table", "Most at-risk public wallets", columns, rows));
+}
+
+byId("at-risk-filters").addEventListener("click", (event) => {
+  const control = event.target.closest("button[data-filter]");
+  if (!control || !["all", "single_mega", "dormant_lost", "p2pk", "taproot", "multisig"].includes(control.dataset.filter)) return;
+  state.atRiskFilter = control.dataset.filter;
+  for (const item of byId("at-risk-filters").querySelectorAll("button")) {
+    item.setAttribute("aria-pressed", String(item === control));
+  }
+  renderAtRiskWallets();
+});
+
 function renderControl() {
+  renderAtRiskWallets();
   const control = state.control;
   const container = byId("control-chart");
   if (!control || !container.clientWidth) return;

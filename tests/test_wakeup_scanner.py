@@ -364,9 +364,9 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
     async def test_rawblock_retry_and_gzip(self):
         session = MagicMock()
         session.request.side_effect = [response_context({}, 429), response_context({}, 503),
-                                       response_context({"tx": []})]
+                                       response_context({"hash": "a" * 64, "tx": []})]
         with patch("backend.wakeup_scanner.asyncio.sleep", new_callable=AsyncMock):
-            self.assertEqual(await fetch_rawblock(session, "a" * 64), {"tx": []})
+            self.assertEqual(await fetch_rawblock(session, "a" * 64), {"hash": "a" * 64, "tx": []})
         self.assertEqual(session.request.call_count, 3)
         self.assertEqual(session.request.call_args.kwargs["headers"], {"Accept-Encoding": "gzip"})
         self.assertEqual(session.request.call_args.kwargs["timeout"].total, 25)
@@ -374,9 +374,62 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
     async def test_decompressed_body_cap_before_json_decode(self):
         session = MagicMock()
         session.request.return_value = response_context({"data": "oversized"})
+        session.post.return_value = response_context({"data": "oversized"})
         with patch("backend.wakeup_scanner.MAX_RESPONSE_BYTES", 8):
-            with self.assertRaisesRegex(ValueError, "Oversized public chain response"):
+            with self.assertRaisesRegex(ValueError, "Oversized RPC block response"):
                 await fetch_rawblock(session, "a" * 64)
+
+    async def test_rawblock_rpc_fallback_and_conversion(self):
+        digest = "a" * 64
+        # The genesis public key has this known Base58Check alias.
+        pubkey = ("04678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61de"
+                  "b649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5f")
+        p2pk = {"hex": "41" + pubkey + "ac"}
+        segwit = {"hex": "0014" + "ab" * 20, "address": "bc1q" + "a" * 38}
+        tx = {"txid": "b" * 64, "vin": [{"coinbase": "00"}],
+              "vout": [{"value": 50, "scriptPubKey": p2pk}]}
+        spend = {"txid": "c" * 64, "vin": [
+            {"prevout": {"value": 1.00000001, "scriptPubKey": p2pk}},
+            {"prevout": {"value": 0.00000003, "scriptPubKey": segwit}}],
+            "vout": [{"value": 1.00000002, "scriptPubKey": segwit},
+                     {"value": 0.00000001, "scriptPubKey": p2pk}]}
+        rpc = {"result": {"hash": digest, "tx": [tx, spend]}, "error": None}
+        for failed in ([response_context({}, 429) for _ in range(3)],
+                       [TimeoutError() for _ in range(3)],
+                       [response_context({"hash": "d" * 64})]):
+            with self.subTest(failed=len(failed)):
+                session = MagicMock()
+                session.request.side_effect = failed
+                session.post.return_value = response_context(rpc)
+                with patch("backend.wakeup_scanner.asyncio.sleep", new_callable=AsyncMock):
+                    raw = await fetch_rawblock(session, digest)
+                genesis = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
+                self.assertEqual(raw["tx"][0]["inputs"], [{"prev_out": None}])
+                self.assertEqual(raw["tx"][0]["out"], [
+                    {"addr": genesis, "script": p2pk["hex"], "value": 5_000_000_000}])
+                self.assertEqual(raw["tx"][1]["inputs"], [
+                    {"prev_out": {"addr": genesis, "script": p2pk["hex"], "value": 100_000_001}},
+                    {"prev_out": {"addr": segwit["address"], "script": segwit["hex"], "value": 3}}])
+                self.assertEqual(raw["tx"][1]["out"], [
+                    {"addr": segwit["address"], "script": segwit["hex"], "value": 100_000_002},
+                    {"addr": genesis, "script": p2pk["hex"], "value": 1}])
+                args, kwargs = session.post.call_args
+                self.assertEqual(args, ("https://bitcoin-rpc.publicnode.com",))
+                self.assertEqual(kwargs["json"]["params"], [digest, 3])
+                self.assertFalse(kwargs["allow_redirects"])
+                self.assertEqual(kwargs["headers"], {"Accept-Encoding": "gzip"})
+
+    async def test_rawblock_rpc_rejects_wrong_hash(self):
+        session = MagicMock()
+        session.request.return_value = response_context({"hash": "b" * 64, "tx": []})
+        session.post.return_value = response_context({"result": {"hash": "c" * 64, "tx": []}})
+        with self.assertRaisesRegex(ValueError, "Mismatched RPC block hash"):
+            await fetch_rawblock(session, "a" * 64)
+        session.reset_mock()
+        with self.assertRaises(ValueError):
+            await fetch_rawblock(session, "invalid")
+        session.request.assert_not_called()
+        session.post.assert_not_called()
 
     async def test_witness_fallback_and_annex(self):
         session = MagicMock()

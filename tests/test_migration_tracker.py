@@ -330,6 +330,18 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             state = validate_migration_state(json.loads(migration_path.read_bytes()))
             self.assertEqual(state["last_height"], 100)
 
+    async def test_canonical_metadata_rpc_fallback(self):
+        client = MagicMock()
+        client.request = AsyncMock(side_effect=ValueError("unavailable"))
+        client._blocks_rpc = AsyncMock(side_effect=[
+            [block(h) | {"timestamp": TIME + h - 20} for h in range(20, 38)],
+            [block(h) | {"timestamp": TIME + h - 20} for h in range(2, 20)]])
+        blocks = await canonical_blocks(client, TIME - 1)
+        self.assertEqual([b["height"] for b in blocks], list(range(20, 38)))
+        self.assertEqual(client.request.await_count, 4)
+        self.assertEqual([c.kwargs for c in client._blocks_rpc.await_args_list],
+                         [{"end_height": None}, {"end_height": 19}])
+
     async def test_metadata_fallback_and_verified_selection(self):
         client = MagicMock()
         client.request = AsyncMock(side_effect=[ValueError("unavailable"),
