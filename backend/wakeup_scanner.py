@@ -390,10 +390,10 @@ def classify_wakeup(raw_hit, *, witness_info=None, nonce_lsb=None, burn_corrobor
     elif tier == "0A":
         description = "Spending this registered burn contradicts its invalid spending script and warrants urgent protocol review."
     elif tier == "0B":
-        description = "This registered hash-only burn moved, warranting checks for a hash or elliptic-curve break or a protocol bug."
+        description = "This registered cryptographic burn moved, warranting checks for a hash or elliptic-curve break or a protocol bug."
     elif tier not in {"3A", "3B", "5A", "6A"}:
         cohort = {"0C": "suspected burn", "1A": "reported lost-key address", "1B": "reported lost-key address",
-                  "1C": "theft or defunct-service watch", "2A": "Satoshi-linked address",
+                  "1C": "theft, defunct-service or unresolved-access watch", "2A": "Satoshi-linked address",
                   "4A": "dormant whale", "4C": "seizure or sanctions watch", "4D": "dormant address",
                   "4P": "physical bitcoin", "6B": "puzzle reward"}[tier]
         reason = {"OWNER": "a pattern consistent with owner activity",

@@ -195,6 +195,14 @@ class WalletCheckerTests(unittest.TestCase):
         self.assert_assessment(offline, "EXPOSED_STRUCTURAL", "HIGH", None, "P2TR")
         self.assertIsNone(offline["balance_btc"])
 
+    def test_curated_nums_taproot_burn_has_exposed_key(self):
+        address = "bc1p2zffkaxp5py4fdutfdsrt6t6tcrc5ks09rkfd428hlhf4n5q8tqqwv7ahk"
+        offline = self.submit(address)
+        self.assert_assessment(offline, "EXPOSED_INDEXED", "HIGH", True, "P2TR")
+        self.assertEqual(offline["canary_match"]["subtier"], "0B")
+        live = self.check_btc(btc_stats(3, 0, 990), address=address)
+        self.assert_assessment(live, "EXPOSED_STRUCTURAL", "HIGH", True, "P2TR")
+
     def test_eth_eoa_safe(self):
         result = self.check_eth(10**18, 0)
         self.assert_assessment(result, "SAFE_AT_REST", "SAFE", False, "EOA")

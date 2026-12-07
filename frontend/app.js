@@ -784,12 +784,12 @@ async function inspectProof(event) {
 const tierLabels = {
   "0": "Burns and possible burns",
   "0A": "Invalid spending scripts",
-  "0B": "Hash-only burn addresses (no public key on-chain)",
+  "0B": "Cryptographic burns and burn candidates",
   "0C": "Published burn candidates",
   "1": "Reported losses and thefts",
   "1A": "Reported losses with visible keys",
   "1B": "Reported losses with hashed outputs",
-  "1C": "Theft and defunct-service records",
+  "1C": "Theft, defunct-service and unresolved access records",
   "2": "Outputs linked to Satoshi",
   "2A": "First block and block 9 records",
   "3": "Early rewards grouped by the Patoshi mining pattern",
@@ -2841,7 +2841,7 @@ function unmatchedActivations(wakeups, includeControllers = false) {
 
 const wakeupCohorts = {
   "0A": "Burn address", "0B": "Burn address", "0C": "Possible burn",
-  "1A": "Lost-key watch", "1B": "Lost-key watch", "1C": "Theft or service watch",
+  "1A": "Lost-key watch", "1B": "Lost-key watch", "1C": "Theft, service or access watch",
   "2A": "Satoshi-linked coin", "3A": "Published Patoshi list", "3B": "Published Patoshi list",
   "4A": "Dormant whale", "4C": "Seizure or sanctions watch", "4D": "Dormant wallet",
   "4P": "Physical bitcoin", "5A": "2009-2010 coin", "6A": "Taproot NUMS vault", "6B": "Puzzle reward"
@@ -4104,7 +4104,7 @@ async function staticWalletCheck(address, shape, live, signal) {
   const rows = await staticNotableIndex().catch(() => null);
   const match = rows?.find((item) => item.chain === chain && normalize(item.address) === normalized);
   const exposed = match?.exposure_class?.startsWith("EXPOSED") ?? false;
-  const burn = match?.exposure_class === "BURN" || match?.subtier === "0B";
+  const burn = scriptType !== "P2TR" && (match?.exposure_class === "BURN" || match?.subtier === "0B");
   const local = {
     chain, script_type: burn ? scriptType ?? null : scriptType ?? match?.script_type, ...(match ? { canary_match: match } : {}),
     safety_status: exposed ? "EXPOSED_INDEXED" : scriptType === "P2TR" ? "EXPOSED_STRUCTURAL" : "UNKNOWN_OFFLINE",

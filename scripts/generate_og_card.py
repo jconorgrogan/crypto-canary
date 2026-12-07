@@ -47,7 +47,7 @@ def generate():
         (exposure.get("exposed_reuse_pct", 26.30), AMBER, "Reused / P2PK"),
         (exposure.get("exposed_structural_pct", 9.60), RED, "Exposed by design"),
     ]
-    btc_watches = heartbeat.get("block_scan_watches", heartbeat.get("btc_watches", 43053))
+    btc_watches = heartbeat.get("block_scan_watches", heartbeat.get("btc_watches", 43109))
     eth_watches = heartbeat.get("eth_watches", 8)
     status = "Live block-by-block monitor"
     status_color = GREEN

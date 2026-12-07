@@ -21,10 +21,10 @@ from backend.exposure_analytics import (
 )
 
 
-COUNTS = {"0": 7996, "1": 29, "2": 11, "3": 21915, "4": 656, "5": 12375,
+COUNTS = {"0": 8043, "1": 38, "2": 11, "3": 21915, "4": 656, "5": 12375,
           "6": 81, "7": 117423, "ETH-0": 2246, "ETH-1": 2, "ETH-2": 6}
 PUBLIC_P11_COUNT = 117423
-TOTAL = 162740
+TOTAL = 162796
 RAIN_LOHMUS = "0x2B6eD29A95753C3Ad948348e3e7b1A251080Ffb9"
 RAIN_LOHMUS_TYPO = "0x2B6eD29A957C3Ad948348e3e7b1A251080Ffb9"
 BINANCE = "34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo"
@@ -53,7 +53,7 @@ class CanaryV2Tests(unittest.TestCase):
         """), [(TOTAL, TOTAL, TOTAL)])
         self.assertEqual(self.query("""
             SELECT count(*) FROM canary_addresses WHERE chain = 'BTC' AND tier != '7'
-        """), [(43063,)])
+        """), [(43119,)])
         self.assertEqual(self.query("""
             SELECT tier, subtier, also_in_p11, count(*) FROM canary_addresses
             WHERE is_private GROUP BY tier, subtier, also_in_p11
@@ -77,7 +77,7 @@ class CanaryV2Tests(unittest.TestCase):
 
     def test_status_and_paginated_tiers(self):
         status = self.client.get("/api/status").json()
-        self.assertEqual(status["total_records"], 45063)
+        self.assertEqual(status["total_records"], 45119)
         self.assertEqual(status["db_indexed_addresses"], TOTAL)
         self.assertEqual({tier["tier"]: tier["count"] for tier in status["tiers"]}, {**COUNTS, "4": 2656})
         self.assertEqual(status["global_exposure_summary"], self.client.get("/api/exposure").json()["global_summary"])
@@ -236,7 +236,7 @@ class CanaryV2Tests(unittest.TestCase):
             with TestClient(create_app(settings)) as client:
                 response = client.get("/api/lookup", params={"q": address}).json()
                 self.assertEqual(response["matches"], [])
-                self.assertEqual(response["total_indexed"], 45319)
+                self.assertEqual(response["total_indexed"], 45375)
                 browse = client.get("/api/tiers/7").json()
                 self.assertEqual([row["address"] for row in browse["items"]], [BINANCE])
             with settings.p11_addresses_path.open("a", newline="") as stream:

@@ -61,7 +61,7 @@ class ScannerTests(unittest.TestCase):
 
     def test_registry_cache_and_allowlist(self):
         self.assertGreater(len(self.watches), 40_000)
-        self.assertEqual(len(self.watches), 43053)
+        self.assertEqual(len(self.watches), 43109)
         self.assertIs(self.watches, load_full_public_btc_watches(BUNDLE_DATA / "."))
         for address, tier in ((PATOSHI, "3B"), (VAULT, "6A"), (BURN, "0B")):
             self.assertEqual(self.watches[address]["tier"], tier)
@@ -85,6 +85,30 @@ class ScannerTests(unittest.TestCase):
             (registry / "tier4_dormant_whales.json").write_text(json.dumps({"records": [rogue, invalid]}))
             self.assertEqual(load_full_public_btc_watches(root), {})
 
+    def test_curated_december_7_import(self):
+        cases = {
+            "1HT7xU2Ngenf7D4yocz2SAcnNLW7rK8d4E": ("0B", False, True),
+            "1s2iywx94HudryMHsU2g1K9x8DB1cahGc": ("0B", False, False),
+            "bc1p2zffkaxp5py4fdutfdsrt6t6tcrc5ks09rkfd428hlhf4n5q8tqqwv7ahk": ("0B", True, True),
+            "3PHahUrQuAA7DPdVCxjCRhyqZPPxvjVa35": ("0A", False, True),
+            "1LZpj4zkgcGzGb9EuLLbwby1BPT3c1uRTy": ("1B", False, False),
+            "bc1qfdjlc5p92pxzvacgc5nhn3vgtt54e98472ymxgtejaa0ttdx8lkqgy3xdq": ("0B", False, False),
+            "17fQRjEudTVgexE8aDfhGyzDFEqSnnJJCA": ("0B", False, False),
+        }
+        for address, expected in cases.items():
+            with self.subTest(address=address):
+                watch = self.watches[address]
+                self.assertEqual((watch.tier, watch.pubkey_exposed_at_rest, watch.proof_burn), expected)
+                if watch.tier == "0B" and not watch.proof_burn:
+                    self.assertNotEqual(classify_wakeup(self.hit(address), burn_corroborated=True)["verdict"], "BREAK")
+        addresses = [address for address, _ in load_full_public_btc_watches(
+            BUNDLE_DATA, address_scripts_only=True)]
+        self.assertEqual(len(addresses), len(set(addresses)))
+        self.assertEqual(set(addresses), set(self.watches))
+        imported = [watch for watch in self.watches.values() if watch.canary_id.startswith("curated_")]
+        self.assertEqual(len(imported), 56)
+        self.assertEqual(sum(watch.pubkey_exposed_at_rest for watch in imported), 1)
+
     def test_public_watch_mapping_and_fresh_process_memory(self):
         watch = self.watches[PATOSHI]
         self.assertIsInstance(watch, PublicWatch)
@@ -107,7 +131,7 @@ from backend.config import BUNDLE_DATA
 from backend.wakeup_scanner import load_full_public_btc_watches
 tracemalloc.start()
 watches = load_full_public_btc_watches(BUNDLE_DATA)
-assert len(watches) == 43053
+assert len(watches) == 43109
 _, peak = tracemalloc.get_traced_memory()
 print(peak)
 """
@@ -333,7 +357,7 @@ print(peak)
                 self.assertTrue({"btc_tip_height", "last_scanned_btc_height", "scan_lag_blocks",
                                  "heartbeat_age_seconds", "wakeups_24h", "flagged_wakeups_24h",
                                  "registry_tip_height"} <= body.keys())
-                self.assertEqual(client.get("/api/wakeups").json()["block_scan_watches"], 43053)
+                self.assertEqual(client.get("/api/wakeups").json()["block_scan_watches"], 43109)
 
 
 class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
@@ -795,7 +819,13 @@ class AsyncScannerTests(unittest.IsolatedAsyncioTestCase):
             previous = read_heartbeat(HEARTBEAT_PATH.read_bytes(), load_public_watches(BUNDLE_DATA))
             now = datetime.now(UTC)
             previous["generated_utc"] = (now - timedelta(minutes=6)).isoformat()
+            # This synthetic current-generation heartbeat uses current registry coverage.
+            previous["block_scan_watches"] = len(load_full_public_btc_watches(BUNDLE_DATA))
             previous["hourly"][-1]["checked_at_utc"] = previous["generated_utc"]
+            # Advancing the fixture timestamp must also expire historical wakeups.
+            recent = merge_wakeups(previous["recent_wakeups"], [], now - timedelta(minutes=6))
+            previous.update(recent_wakeups=recent, wakeups_24h=len(recent),
+                            flagged_wakeups_24h=sum(w["concern"] in {"high", "critical"} for w in recent))
             path.write_bytes(encode(previous))
             heartbeat = LiveHeartbeat(path, live_approved=True)
             started = asyncio.Event()

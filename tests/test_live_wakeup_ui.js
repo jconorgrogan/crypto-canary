@@ -28,7 +28,7 @@ const makeWakeup = (i, concern, tier) => ({
   tx_url: "https://mempool.space/tx/" + hash(i), address_url: "https://mempool.space/address/" + address
 });
 const heartbeat = (minutes = 1, wakeups = []) => ({
-  generated_utc: at(minutes), source: "live_scan", btc_tip_height: 978890, block_scan_watches: 43053,
+  generated_utc: at(minutes), source: "live_scan", btc_tip_height: 978890, block_scan_watches: 43109,
   btc_watches: 127, eth_watches: 8, last_scanned_btc_height: 978890, hourly: [],
   activated_moves: [], new_activations_24h: 0, recent_verified_moves: [], blocks: makeBlocks(978890), btc_usd_live: 44000,
   wakeups_24h: wakeups.length, flagged_wakeups_24h: wakeups.filter((w) => ["high", "critical"].includes(w.concern)).length,
@@ -212,7 +212,7 @@ test("hero distinguishes routine moves, scan gaps, review and elevated assessmen
   context.payload = heartbeat(1);
   run("state.assessment = { level: 0 }; applyLiveHeartbeat(payload)");
   assert.equal(get("confidence-label").textContent, "No credible key-break signal");
-  assert.match(get("confidence-summary").textContent, /0 break alerts across 43,053 Bitcoin and 8 Ethereum watches/);
+  assert.match(get("confidence-summary").textContent, /0 break alerts across 43,109 Bitcoin and 8 Ethereum watches/);
   const moves = Array.from({ length: 20 }, (_, i) => ({
     ...makeWakeup(i, "low", "5A"), address: address + (i % 19), verdict: "OWNER"
   }));
@@ -334,7 +334,7 @@ test("Pages selects newest valid generation and reports stale scanner data indep
   await run("loadLiveHeartbeat()");
   assert.equal(run("state.heartbeat.generated_utc"), pages.generated_utc);
   assert.equal(get("live-freshness").classList.contains("is-stale"), true);
-  assert.equal(get("live-watch-coverage").textContent, "43,053 BTC · 8 ETH");
+  assert.equal(get("live-watch-coverage").textContent, "43,109 BTC · 8 ETH");
   assert.equal(get("live-wakeup-status").textContent, "No moves in this scan window.");
   assert.equal(requests[0].options.cache, "no-store");
   assert.equal(requests[0].options.credentials, "omit");

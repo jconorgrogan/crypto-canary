@@ -111,7 +111,7 @@ class RegistryTests(unittest.TestCase):
     def test_summary(self):
         s = self.store.get_summary()
         self.assertEqual((s["total_records"], s["total_btc"], s["total_usd"], s["tip_height"],
-                          s["btc_usd_reference"]), (45063, 2679087.32017498, 132192571396.13, 978792, 49342.39))
+                          s["btc_usd_reference"]), (45119, 2679195.61588283, 132197914965.18, 978792, 49342.39))
         self.assertEqual(s["proof_canaries_count"], 81)
         self.assertEqual(sum(t["count"] for t in s["tiers"]), s["total_records"])
         self.assertEqual(len(s["eth_watch"]["sample_addresses"]), 4)

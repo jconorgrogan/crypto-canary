@@ -268,7 +268,8 @@ async def check_wallet(index, address, chain, script_type, approve_live_lookup):
             )
     if not live_checked:
         assessment = _offline_assessment(script_type, canary_match, approved)
-    if canary_match and (canary_match["exposure_class"] == "BURN" or canary_match["subtier"] == "0B"):
+    if script_type != "P2TR" and canary_match and (
+            canary_match["exposure_class"] == "BURN" or canary_match["subtier"] == "0B"):
         if not details.get("is_contract"):
             outgoing = details.get("nonce" if chain == "ETH" else "outgoing_count", 0)
             if not live_checked or outgoing == 0:

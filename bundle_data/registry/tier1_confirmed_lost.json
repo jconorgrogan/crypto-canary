@@ -31,6 +31,13 @@
   ],
   "balance_audit": {
     "checked_utc": "2026-12-04T21:08:47Z",
+    "curated_intake": {
+      "reported_loss_count": 4,
+      "scope": "Supplied funded zero-spent snapshot; no independent proof of permanent key loss or new block height.",
+      "snapshot_date": "2026-12-07",
+      "source": "canary_prime_curated_2026_12_07.json",
+      "unresolved_access_count": 5
+    },
     "earlier_dec4_loss_records": 10,
     "latest_loss_records": 17,
     "latest_source": "data/canary_live_tier1b_and_leads_2026-12-04.json",
@@ -152,10 +159,10 @@
     }
   ],
   "confirmed_loss_totals": {
-    "btc_balance": "10008.39466205",
-    "count": 27,
+    "btc_balance": "10009.49465742",
+    "count": 31,
     "unknown_balances": 0,
-    "usd_value_ref": "493838112.69"
+    "usd_value_ref": "493892389.09"
   },
   "records": [
     {
@@ -1051,6 +1058,299 @@
       "subtier": "1C",
       "tier": 1,
       "usd_value_ref": "68904327.06"
+    },
+    {
+      "address_or_locator": "15hfPj8aR2vsFTw34zFkiCxbAhdxWAvcJZ",
+      "btc_balance": "0.77466021",
+      "canary_id": "curated_electrum-4891-mrtschi_15hfPj8aR2vsFTw34zFkiCxbAhdxWAvcJZ",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "15hfPj8aR2vsFTw34zFkiCxbAhdxWAvcJZ",
+        "balance_basis": "live_address",
+        "campaign_tagged": false,
+        "funded_sats": 77466021,
+        "intake_snapshot": "2026-12-07",
+        "ny_suit_tagged": false,
+        "reported_btc": null,
+        "source_case": "electrum-4891-mrtschi",
+        "source_classification": "reported_unanchored_unquantified",
+        "spent_sats": 0,
+        "tx_count": 3
+      },
+      "evidence_source": [
+        "canary_prime_curated_2026_12_07.json",
+        "https://github.com/spesmilo/electrum/issues/4891",
+        "https://github.com/spesmilo/electrum/issues/5082"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Electrum mixed wallet seed: MrTschi",
+      "notes": "Reporter identified the funded address and later stated the old seed and wallet files were unavailable. Reported loss, not independently proven key destruction. Supplied December 7 curated snapshot reports a funded address with zero spent satoshis; balance is not proof of permanent loss.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "38223.59"
+    },
+    {
+      "address_or_locator": "15BMx8UbMK1dmb2eDXcjMJAXLhrMmKeSFa",
+      "btc_balance": "0.05025439",
+      "canary_id": "curated_haihong8787_btcguild_payout_missing_wallet_15BMx8UbMK1dmb2eDXcjMJAXLhrMmKeSFa",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "15BMx8UbMK1dmb2eDXcjMJAXLhrMmKeSFa",
+        "balance_basis": "live_address",
+        "campaign_tagged": false,
+        "funded_sats": 5025439,
+        "intake_snapshot": "2026-12-07",
+        "ny_suit_tagged": false,
+        "reported_btc": "0.05025438",
+        "source_case": "haihong8787_btcguild_payout_missing_wallet",
+        "source_classification": "reported_unverified",
+        "spent_sats": 0,
+        "tx_count": 2
+      },
+      "evidence_source": [
+        "canary_prime_curated_2026_12_07.json",
+        "https://bitcointalk.org/index.php?topic=5561038.msg65874128"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "haihong8787: missing wallet after BTC Guild payout",
+      "notes": "Owner reports missing wallet.dat or seed for a 2013 mining payout; no recovery reported. Balance does not prove key loss. Supplied December 7 curated snapshot reports a funded address with zero spent satoshis; balance is not proof of permanent loss.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "2479.67"
+    },
+    {
+      "address_or_locator": "1LZpj4zkgcGzGb9EuLLbwby1BPT3c1uRTy",
+      "btc_balance": "0.25072077",
+      "canary_id": "curated_peter_schiff_pin_password_loss_1LZpj4zkgcGzGb9EuLLbwby1BPT3c1uRTy",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "1LZpj4zkgcGzGb9EuLLbwby1BPT3c1uRTy",
+        "balance_basis": "live_address",
+        "campaign_tagged": false,
+        "funded_sats": 25072077,
+        "intake_snapshot": "2026-12-07",
+        "ny_suit_tagged": false,
+        "reported_btc": null,
+        "source_case": "peter_schiff_pin_password_loss",
+        "source_classification": "reported_unanchored_unquantified",
+        "spent_sats": 0,
+        "tx_count": 124
+      },
+      "evidence_source": [
+        "canary_prime_curated_2026_12_07.json",
+        "https://decrypt.co/17427/peter-schiff-admits-foolish-error-c",
+        "https://cryptoslate.com/irs-conducting-electronic-surveillance-in-attempt-to-clampdown-on-bitcoin-tax-crime/",
+        "https://www.reddit.com/r/Bitcoin/comments/esl3p9/"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Peter Schiff - missing wallet password and recovery phrase",
+      "notes": "Owner reported confusing PIN and wallet password and lacking a recovery phrase. Address attribution is based on a public donation address; linkage to the full reported loss is unconfirmed. Supplied December 7 curated snapshot reports a funded address with zero spent satoshis; balance is not proof of permanent loss.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "12371.16"
+    },
+    {
+      "address_or_locator": "bc1q3wv607l25uymxudl4r0ueg359zq4r92llkyf53",
+      "btc_balance": "0.02436000",
+      "canary_id": "curated_se_98865_bc1q3wv6_bc1q3wv607l25uymxudl4r0ueg359zq4r92llkyf53",
+      "default_severity": "HIGH",
+      "details": {
+        "address": "bc1q3wv607l25uymxudl4r0ueg359zq4r92llkyf53",
+        "balance_basis": "live_address",
+        "campaign_tagged": false,
+        "funded_sats": 2436000,
+        "intake_snapshot": "2026-12-07",
+        "ny_suit_tagged": false,
+        "reported_btc": "0.02000000",
+        "source_case": "se_98865_bc1q3wv6",
+        "source_classification": "reported_unverified",
+        "spent_sats": 0,
+        "tx_count": 1
+      },
+      "evidence_source": [
+        "canary_prime_curated_2026_12_07.json",
+        "https://bitcoin.stackexchange.com/questions/98865/help-me-please-restore-a-deleted-bitcoin-wallet"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Deleted Android Bitcoin wallet and backup",
+      "notes": "Reporter accidentally deleted wallet and backup while clearing phone; attempted recovery unsuccessful. Reported key loss, not independently proven. Supplied December 7 curated snapshot reports a funded address with zero spent satoshis; balance is not proof of permanent loss.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2WPKH",
+      "subtier": "1B",
+      "tier": 1,
+      "usd_value_ref": "1201.98"
+    },
+    {
+      "address_or_locator": "1A3rvBfd48efYgrgXeXmvLgTmZiSQjyKPE",
+      "btc_balance": "0.36437147",
+      "canary_id": "curated_electrum-4462-guaji61_1A3rvBfd48efYgrgXeXmvLgTmZiSQjyKPE",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1A3rvBfd48efYgrgXeXmvLgTmZiSQjyKPE",
+        "balance_basis": "live_address",
+        "campaign_tagged": false,
+        "funded_sats": 36437147,
+        "intake_snapshot": "2026-12-07",
+        "ny_suit_tagged": false,
+        "reported_btc": null,
+        "source_case": "electrum-4462-guaji61",
+        "source_classification": "reported_unanchored_unquantified",
+        "spent_sats": 0,
+        "tx_count": 2
+      },
+      "evidence_source": [
+        "canary_prime_curated_2026_12_07.json",
+        "https://github.com/spesmilo/electrum/issues/4462",
+        "https://github.com/spesmilo/electrum/issues/5082"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Electrum portable missing funded address: guaji61",
+      "notes": "Reporter identified the missing funded address. Wallet corruption was suggested; issue closed as explained, not recovered. Permanent loss is unproven. Supplied December 7 curated snapshot reports a funded address with zero spent satoshis; balance is not proof of permanent loss.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1C",
+      "tier": 1,
+      "usd_value_ref": "17978.96"
+    },
+    {
+      "address_or_locator": "1DcuwtWQ66FV39AJNcY6SpvbiMoVqWdoer",
+      "btc_balance": "0.00621076",
+      "canary_id": "curated_se_answer_78243_copay_password_restore_1DcuwtWQ66FV39AJNcY6SpvbiMoVqWdoer",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "1DcuwtWQ66FV39AJNcY6SpvbiMoVqWdoer",
+        "balance_basis": "live_address",
+        "campaign_tagged": false,
+        "funded_sats": 621076,
+        "intake_snapshot": "2026-12-07",
+        "ny_suit_tagged": false,
+        "reported_btc": "0.00621076",
+        "source_case": "se_answer_78243_copay_password_restore",
+        "source_classification": "unresolved_access_lead",
+        "spent_sats": 0,
+        "tx_count": 1
+      },
+      "evidence_source": [
+        "canary_prime_curated_2026_12_07.json",
+        "https://bitcoin.stackexchange.com/questions/69508",
+        "https://bitcoin.stackexchange.com/a/78243"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Copay reinstall after forgotten spending password restores empty wallet",
+      "notes": "Reporter forgot spending password and restored an empty wallet after reinstalling Copay. Seed retained; no confirmed permanent loss or recovery. Supplied December 7 curated snapshot reports a funded address with zero spent satoshis; balance is not proof of permanent loss.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1C",
+      "tier": 1,
+      "usd_value_ref": "306.45"
+    },
+    {
+      "address_or_locator": "3CGphwQHf5QvK6dMrLcLQvQNCuBsc85T5k",
+      "btc_balance": "0.17440125",
+      "canary_id": "curated_se_86240_3CGphwQH_3CGphwQHf5QvK6dMrLcLQvQNCuBsc85T5k",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "3CGphwQHf5QvK6dMrLcLQvQNCuBsc85T5k",
+        "balance_basis": "live_address",
+        "campaign_tagged": false,
+        "funded_sats": 17440125,
+        "intake_snapshot": "2026-12-07",
+        "ny_suit_tagged": false,
+        "reported_btc": null,
+        "source_case": "se_86240_3CGphwQH",
+        "source_classification": "reported_unverified",
+        "spent_sats": 0,
+        "tx_count": 1
+      },
+      "evidence_source": [
+        "canary_prime_curated_2026_12_07.json",
+        "https://bitcoin.stackexchange.com/questions/86240/recover-bitcoin-wallet-info"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Forgotten wallet holding roughly$1,000",
+      "notes": "Owner reports forgetting which wallet software holds the funds. No resolution or permanent key loss established. Supplied December 7 curated snapshot reports a funded address with zero spent satoshis; balance is not proof of permanent loss.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2SH",
+      "subtier": "1C",
+      "tier": 1,
+      "usd_value_ref": "8605.37"
+    },
+    {
+      "address_or_locator": "bc1q70shswq68tx5p2e2mms34up5jpxeqfyzp3let6",
+      "btc_balance": "0.01712686",
+      "canary_id": "curated_se_expanded_102661_bc1q70shswq68tx5p2e2mms34up5jpxeqfyzp3let6",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "bc1q70shswq68tx5p2e2mms34up5jpxeqfyzp3let6",
+        "balance_basis": "live_address",
+        "campaign_tagged": false,
+        "funded_sats": 1712686,
+        "intake_snapshot": "2026-12-07",
+        "ny_suit_tagged": false,
+        "reported_btc": null,
+        "source_case": "se_expanded_102661",
+        "source_classification": "unresolved_access_lead",
+        "spent_sats": 0,
+        "tx_count": 5
+      },
+      "evidence_source": [
+        "canary_prime_curated_2026_12_07.json",
+        "https://bitcoin.stackexchange.com/questions/102661/how-can-a-seed-generate-the-wrong-addresses"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Coinbase Wallet seed restores different addresses",
+      "notes": "Reported seed restoration did not reproduce funded address. Wrong seed or address rotation remains possible; no confirmed key destruction. Supplied December 7 curated snapshot reports a funded address with zero spent satoshis; balance is not proof of permanent loss.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2WPKH",
+      "subtier": "1C",
+      "tier": 1,
+      "usd_value_ref": "845.08"
+    },
+    {
+      "address_or_locator": "157gZExbGA27R33AFHmQS41EzFxXoUpBjP",
+      "btc_balance": "0.00395704",
+      "canary_id": "curated_se_expanded_65209_157gZExbGA27R33AFHmQS41EzFxXoUpBjP",
+      "default_severity": "WATCH",
+      "details": {
+        "address": "157gZExbGA27R33AFHmQS41EzFxXoUpBjP",
+        "balance_basis": "live_address",
+        "campaign_tagged": false,
+        "funded_sats": 395704,
+        "intake_snapshot": "2026-12-07",
+        "ny_suit_tagged": false,
+        "reported_btc": null,
+        "source_case": "se_expanded_65209",
+        "source_classification": "unresolved_access_lead",
+        "spent_sats": 0,
+        "tx_count": 1
+      },
+      "evidence_source": [
+        "canary_prime_curated_2026_12_07.json",
+        "https://bitcoin.stackexchange.com/questions/65209/lost-bitcoin-on-electrum-wallet-closed-after-transaction-went-through"
+      ],
+      "failure_mode_if_spent": "ECDLP_OR_KEY_RECOVERY",
+      "label": "Electrum receiving address absent after wallet closes",
+      "notes": "Reported restored seed did not reproduce funded address. No final resolution or proof of key destruction. Supplied December 7 curated snapshot reports a funded address with zero spent satoshis; balance is not proof of permanent loss.",
+      "ny_suit_or_campaign_tagged": false,
+      "pubkey_exposed_at_rest": false,
+      "script_type": "P2PKH",
+      "subtier": "1C",
+      "tier": 1,
+      "usd_value_ref": "195.25"
     }
   ],
   "unanchored_watch_notes": [
