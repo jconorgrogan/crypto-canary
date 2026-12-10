@@ -112,6 +112,34 @@ test("the hero reports the same snapshot as its three supply segments", () => {
   ]);
 });
 
+test("the hero splits exposed supply into > 20 BTC viable vs <= 20 BTC uneconomical segments when present", () => {
+  const { get, context, run } = client();
+  context.snapshot = { snapshot_block: 978177, global_summary: {
+    exposed_pct: 35.9, exposed_btc: 7222124.85, secure_pct: 64.1, secure_btc: 12897131.4,
+    exposed_reuse_pct: 26.3, exposed_reuse_btc: 5290032.47, exposed_structural_pct: 9.6, exposed_structural_btc: 1932092.38,
+    exposed_viable_reuse_btc: 4842897.43, exposed_viable_reuse_pct: 24.07,
+    exposed_viable_structural_btc: 1860045.06, exposed_viable_structural_pct: 9.25,
+    exposed_viable_btc: 6702942.49, exposed_viable_pct: 33.32, exposed_viable_addresses: 45715,
+    exposed_uneconomical_btc: 519182.36, exposed_uneconomical_pct: 2.58, exposed_uneconomical_addresses: 18788132,
+    exposed_uneconomical_threshold_btc: 20
+  } };
+  run("renderSupply(snapshot)");
+  assert.equal(get("synthesis-exposed-total").textContent, "35.90% exposed · 7.22M BTC");
+  const [bar, legend, note] = get("supply-map").children;
+  assert.deepEqual(bar.children.map((segment) => segment.style.flexGrow), [64.1, 24.07, 9.25, 2.58]);
+  assert.equal(bar.children[3].className, "swatch uneconomical");
+  assert.equal(legend.className, "supply-legend is-four");
+  assert.deepEqual(legend.children.map((column) => column.children.map((item) => item.textContent)), [
+    ["Hidden at rest", "64.10%", "12.90M BTC"],
+    ["Reused (> 20 BTC)", "24.07%", "4.84M BTC"],
+    ["Visible when funded (> 20 BTC)", "9.25%", "1.86M BTC"],
+    ["Small keys (≤ 20 BTC)", "2.58%", "519.18K BTC", "Likely uneconomical to crack individually"]
+  ]);
+  assert.equal(note.className, "supply-viability-note");
+  assert.equal(note.textContent,
+    "33.32% (6.70M BTC) sits in 45,715 keys above 20 BTC; 2.58% (519k BTC) sits across 18.79M small keys (≤ 20 BTC), unlikely economical to crack one by one.");
+});
+
 test("history links reveal the chart before scrolling and both table modes restore their columns", () => {
   const { get, context, run } = client();
   context.location = { hash: "" };

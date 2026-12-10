@@ -438,7 +438,7 @@
         <div class="panel-head">
           <div>
             <h2 id="at-risk-title">Most at-risk public wallets</h2>
-            <p class="subtitle">Largest publicly known Bitcoin addresses with exposed secp256k1 public keys on-chain, ranked by single-address size and keys needed. Public targets only.</p>
+            <p class="subtitle">Largest publicly known Bitcoin addresses with exposed secp256k1 public keys on-chain, ranked by single-address size, keys needed, and cross-chain BCH/BSV key movement. Public targets only.</p>
           </div>
         </div>
         <div id="at-risk-filters" class="segments" role="group" aria-label="Filter at-risk public wallets">
@@ -454,7 +454,33 @@
         <div class="at-risk-notes">
           <p><strong>Why famous confirmed-lost wallets are not listed above:</strong> Confirmed-lost hash-locked wallets like 1FeexV6b... (79,957 BTC Mt. Gox theft), 167ZWTT8... (8,999 BTC Stone Man), and 198aMn6Z... (8,000 BTC landfill drive) have zero outgoing spends (P2PKH), so their public keys are hidden behind a 160-bit hash and Shor's algorithm alone cannot crack them.</p>
           <p><strong>Why Satoshi is not target #1 economically:</strong> Satoshi's ~1.10M BTC is split across ~22,000 separate 50 BTC P2PK keys (~50 BTC per crack), whereas single-key exposed wallets above hold 3,233 to 183,083 BTC behind one key. Binance Cold #1 (34xp4vRo..., 248,598 BTC) already rotated to fresh bc1q addresses on Dec 6, 2026.</p>
+          <p><strong>Why Bitcoin Cash (BCH) movement matters:</strong> BCH forked from Bitcoin on Aug 1, 2017 (block 478,558) sharing the exact same private keys for pre-fork legacy addresses. Sweeping BCH proves the owner still controlled the key after 2017 (for example, exposed whale 18eY9oWL... holding 3,700 BTC claimed its BCH on Aug 5, 2017, and then rotated out all 3,700 BTC on Dec 4, 2026 right after the quantum rumor). Zero movement across BTC, BCH, and BSV is much stronger evidence that a key is abandoned or lost.</p>
         </div>
+      </section>
+      <section id="complexity-ladder-section" class="panel" aria-labelledby="puzzle-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="puzzle-title">Cryptographic Complexity Ladder</h2>
+            <p class="subtitle">Public on-chain bounties ordered from weakest to strongest cryptographic barrier. Acts as a live bobber: intact rungs mean either the tech has not cleared that bit level economically, or a capable party is staying quiet.</p>
+          </div>
+          <span class="muted">Weakest to strongest</span>
+        </div>
+        <p id="bobber-summary" class="subline bobber-summary" role="status">Loading complexity ladder…</p>
+        <div class="table-wrap">
+          <table class="puzzle-table ladder-table" aria-labelledby="puzzle-title">
+            <thead>
+              <tr>
+                <th scope="col">Rung / Target</th>
+                <th scope="col">Bit barrier</th>
+                <th scope="col">Classical vs. Quantum work</th>
+                <th scope="col" class="num">Live bounty</th>
+                <th scope="col">Bobber status</th>
+              </tr>
+            </thead>
+            <tbody id="puzzle-rows"><tr><td colspan="5" class="empty">Loading Bitcoin puzzles…</td></tr></tbody>
+          </table>
+        </div>
+        <p class="puzzle-note"><strong>How to read the bobber:</strong> Intact rungs above Puzzle #135 mean one of two things: either no attacker has cleared that complexity level economically, or a capable party is staying silent rather than tipping off the market for a 14-16 BTC puzzle when exposed single-key wallets above hold up to 183,083 BTC. Moving multiple puzzle rewards together can indicate the original creator rather than a crack.</p>
       </section>
       <section id="verdicts-section" class="panel" aria-labelledby="feed-title">
         <div class="panel-head">
@@ -525,24 +551,12 @@
         </div>
       </section>
 
-      <div class="analytics">
-        <section class="panel" aria-labelledby="control-title">
-          <div class="panel-head"><div><h2 id="control-title" tabindex="-1">Dormant Bitcoin spending comparison</h2><p class="subtitle">Fixed quarterly example ratios for coins of similar age.</p></div><span id="control-current" class="badge mono">–</span></div>
-          <div id="control-chart" class="chart"><p class="empty">Loading control index…</p></div>
-          <div class="chart-legend"><span><i class="legend-band"></i>Example reference range</span><span><i class="legend-line"></i><span id="control-series-key">Illustrative baseline</span></span><span><i class="legend-threshold"></i>Elevated range threshold</span></div>
-          <details id="control-methodology" class="methodology" hidden><summary>Methodology</summary><p></p></details>
-        </section>
-        <section class="panel" aria-labelledby="puzzle-title">
-          <div class="panel-head"><div><h2 id="puzzle-title">Bitcoin Puzzles</h2><p class="subtitle">Published key-range puzzles and classical search cost.</p></div><span class="muted">Log scale</span></div>
-          <div class="table-wrap">
-            <table class="puzzle-table" aria-labelledby="puzzle-title">
-              <thead><tr><th scope="col">Puzzle</th><th scope="col">Difficulty</th><th scope="col" class="num">Estimated GPU-years</th><th scope="col" class="num">Estimated computing cost</th><th scope="col" class="num">Recorded reward</th></tr></thead>
-              <tbody id="puzzle-rows"><tr><td colspan="5" class="empty">Loading Bitcoin puzzles…</td></tr></tbody>
-            </table>
-          </div>
-          <p class="puzzle-note">The source reports 200 GPUs for five months on puzzle 135. Estimates for puzzles 140 and above use 15,000 GPU-years at puzzle 150 and about 5.7 times more work per additional five bits at $3,000 per GPU-year.</p>
-        </section>
-      </div>
+      <section class="panel" aria-labelledby="control-title">
+        <div class="panel-head"><div><h2 id="control-title" tabindex="-1">Dormant Bitcoin spending comparison</h2><p class="subtitle">Fixed quarterly example ratios for coins of similar age.</p></div><span id="control-current" class="badge mono">–</span></div>
+        <div id="control-chart" class="chart"><p class="empty">Loading control index…</p></div>
+        <div class="chart-legend"><span><i class="legend-band"></i>Example reference range</span><span><i class="legend-line"></i><span id="control-series-key">Illustrative baseline</span></span><span><i class="legend-threshold"></i>Elevated range threshold</span></div>
+        <details id="control-methodology" class="methodology" hidden><summary>Methodology</summary><p></p></details>
+      </section>
     </div>
   </main>
   <footer class="site-footer">

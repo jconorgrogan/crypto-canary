@@ -186,13 +186,19 @@ tbody tr:last-child > td { border-bottom: 0; }
 .secure { --series-color: var(--green); }
 .reuse { --series-color: var(--amber-bar); }
 .structural, .exposed { --series-color: var(--red-bar); }
+.uneconomical { --series-color: #64748b; }
 .swatch { background: var(--series-color); }
+.swatch.uneconomical,
+.supply-item.uneconomical .supply-name::before { background: repeating-linear-gradient(135deg, #64748b 0 4px, #94a3b8 4px 8px); }
 .supply-legend { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px 0 14px; }
+.supply-legend.is-four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px; }
 .supply-item { display: grid; align-content: start; gap: 2px; font-variant-numeric: tabular-nums; }
 .supply-name::before { content: ""; display: inline-block; margin-right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--series-color); vertical-align: 1px; }
 .supply-name { color: var(--ink-secondary); font-size: 11px; line-height: 1.3; }
 .supply-item strong { font: 500 clamp(18px, 1.6vw, 24px)/1.4 var(--font-mono); }
 .supply-amount { color: var(--muted); font: 11px/1.4 var(--font-mono); }
+.supply-subline { color: var(--muted); font-size: 10px; line-height: 1.3; }
+.supply-viability-note { margin: 0 0 12px; color: var(--muted); font-size: 11px; line-height: 1.45; }
 .exposure-legend { display: flex; flex-wrap: wrap; gap: 12px; padding: 4px 12px 9px; color: var(--ink-secondary); font-size: 11px; }
 .exposure-key { display: inline-flex; align-items: center; gap: 5px; }
 .exposure-key .swatch { width: 10px; height: 3px; }
@@ -636,6 +642,7 @@ dialog::backdrop { background: var(--backdrop); }
   .pulse-panel .segments { margin-left: 0; }
 }
 @media (max-width: 700px) {
+  .supply-legend.is-four { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px; }
   .topbar-inner nav { order: 3; width: 100%; }
   #header-action { min-height: 40px; }
   .view-tabs button { flex: 1; padding-inline: 6px; min-height: 40px; }
@@ -874,22 +881,44 @@ dialog::backdrop { background: var(--backdrop); }
 #at-risk-table-wrap { max-width: 100%; }
 .at-risk-table { table-layout: fixed; width: 100%; }
 .at-risk-table th, .at-risk-table td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
-.at-risk-table th:first-child { width: 23%; }
-.at-risk-table th:nth-child(2) { width: 17%; }
-.at-risk-table th:nth-child(3) { width: 19%; }
-.at-risk-table th:last-child { width: 94px; }
+.at-risk-table th:first-child { width: 19%; }
+.at-risk-table th:nth-child(2) { width: 14%; }
+.at-risk-table th:nth-child(3) { width: 14%; }
+.at-risk-table th:nth-child(4) { width: 15%; }
+.at-risk-table th:last-child { width: 88px; }
 .at-risk-table .subline { margin-top: 5px; }
 .at-risk-table strong { font-weight: 600; }
 .at-risk-status { display: inline-block; padding: 2px 5px; background: var(--subtle); color: var(--ink-secondary); font-size: 11px; font-weight: 600; }
+.fork-signal { display: inline-block; padding: 2px 6px; border-radius: 3px; font-size: 11px; font-weight: 600; line-height: 1.3; }
+.fork-signal.untouched { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+.fork-signal.na { background: var(--subtle); color: var(--muted); font-weight: 500; }
+.at-risk-dossier { margin-top: 6px; font-size: 11.5px; color: var(--ink-secondary); }
+.at-risk-dossier summary { cursor: pointer; font-weight: 600; color: var(--ink); font-size: 11px; }
+.at-risk-dossier p { margin-top: 5px; line-height: 1.5; }
 .at-risk-notes { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-secondary); font-size: 12px; }
 .at-risk-notes p + p { margin-top: 10px; }
+#complexity-ladder-section .subtitle { max-width: 100ch; }
+.bobber-summary { padding: 10px var(--panel-x); background: var(--subtle); border-bottom: 1px solid var(--line); color: var(--ink-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.ladder-table { min-width: 0; table-layout: fixed; width: 100%; font-size: 12px; }
+.ladder-table th, .ladder-table td { padding: 10px var(--panel-x); white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.ladder-table td:first-child { white-space: normal; }
+.ladder-table th:first-child { width: 22%; }
+.ladder-table th:nth-child(2) { width: 14%; }
+.ladder-table th:nth-child(3) { width: 24%; }
+.ladder-table th:nth-child(4) { width: 14%; }
+.ladder-table th:nth-child(5) { width: 26%; }
+.ladder-table .subline { margin-top: 4px; }
+.ladder-table .badge { margin-left: 0; font-size: 10px; }
+.ladder-links { display: flex; flex-wrap: wrap; gap: 3px 8px; margin-top: 4px; }
 @media (max-width: 640px) {
   #at-risk-filters button { flex: 1 1 30%; min-width: 0; }
-  .at-risk-table, .at-risk-table tbody { display: block; width: 100%; }
-  .at-risk-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .at-risk-table, .at-risk-table tbody, .ladder-table, .ladder-table tbody { display: block; width: 100%; }
+  .at-risk-table thead, .ladder-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .at-risk-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 14px 0; border-top: 1px solid var(--line); }
-  .at-risk-table td { display: block; min-width: 0; padding: 0; border: 0; text-align: left; }
-  .at-risk-table td:first-child, .at-risk-table td:nth-child(4) { grid-column: 1 / -1; }
-  .at-risk-table td::before { content: attr(data-label); display: block; color: var(--muted); font-size: 10px; font-weight: 600; margin-bottom: 3px; }
-  .at-risk-table td:last-child { grid-column: 1 / -1; }
+  .ladder-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 14px var(--panel-x); border-top: 1px solid var(--line); }
+  .at-risk-table td, .ladder-table td { display: block; min-width: 0; padding: 0; border: 0; text-align: left; }
+  .at-risk-table td:first-child, .at-risk-table td:nth-child(5), .at-risk-table td:last-child { grid-column: 1 / -1; }
+  .ladder-table td:first-child, .ladder-table td:nth-child(3), .ladder-table td:nth-child(5) { grid-column: 1 / -1; }
+  .at-risk-table td::before, .ladder-table td::before { content: attr(data-label); display: block; color: var(--muted); font-size: 10px; font-weight: 600; margin-bottom: 3px; text-transform: uppercase; }
+  .ladder-table .num { text-align: left; }
 }

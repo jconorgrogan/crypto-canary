@@ -33,6 +33,10 @@ SCRIPT_DETAILS = {
 }
 SINGLE_KEY_SCRIPTS = ("P2PK", "P2PKH", "P2WPKH", "P2TR")
 P11_SINGLE_KEY_SCRIPTS = {"PUBKEY", "PUBKEYHASH", "WITNESS_V0_KEYHASH", "WITNESS_V1_TAPROOT"}
+EXPOSED_VIABLE_MIN_BTC = 20
+EXPOSED_VIABLE_MIN_SATS = EXPOSED_VIABLE_MIN_BTC * SATOSHIS
+REUSE_P11_SCRIPTS = frozenset({"PUBKEYHASH", "WITNESS_V0_KEYHASH", "SCRIPTHASH", "WITNESS_V0_SCRIPTHASH"})
+STRUCTURAL_P11_SCRIPTS = frozenset({"PUBKEY", "WITNESS_V1_TAPROOT", "MULTISIG"})
 RISK_BTC_MILESTONES = (200_000, 100_000, 50_000, 10_000, 5_000, 1_000, 500, 100,
                        Decimal("50.1"), 50, 10, 5, 1)
 RISK_USD_MILESTONES = (1_000_000_000, 100_000_000, 10_000_000, 1_000_000, 100_000)
@@ -309,6 +313,44 @@ def _empirical_risk_curve(path, price, supply, exposed):
     return curve, dict(types=list(RISK_SCRIPT_TYPES), rows=script_rows)
 
 
+def _viable_exposure_split(path, supply, exposed, address_count):
+    """Split exposed supply at > 20 BTC per address between viable and small keys."""
+    viable_reuse_sats = viable_structural_sats = viable_addresses = 0
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", newline="", encoding="utf-8-sig") as stream:
+        rows = csv.reader(stream)
+        header = next(rows)
+        balance_column = header.index("balance_btc")
+        script_column = header.index("script_type")
+        for row in rows:
+            sats = _sats(row[balance_column])
+            if sats <= EXPOSED_VIABLE_MIN_SATS:
+                continue
+            script = row[script_column].upper()
+            if script in REUSE_P11_SCRIPTS:
+                viable_reuse_sats += sats
+            elif script in STRUCTURAL_P11_SCRIPTS:
+                viable_structural_sats += sats
+            else:
+                continue
+            viable_addresses += 1
+    viable_sats = viable_reuse_sats + viable_structural_sats
+    uneconomical_sats = exposed - viable_sats
+    return dict(
+        exposed_viable_reuse_btc=_btc(viable_reuse_sats),
+        exposed_viable_reuse_pct=_pct(viable_reuse_sats, supply),
+        exposed_viable_structural_btc=_btc(viable_structural_sats),
+        exposed_viable_structural_pct=_pct(viable_structural_sats, supply),
+        exposed_viable_btc=_btc(viable_sats),
+        exposed_viable_pct=_pct(viable_sats, supply),
+        exposed_viable_addresses=viable_addresses,
+        exposed_uneconomical_btc=_btc(uneconomical_sats),
+        exposed_uneconomical_pct=_pct(uneconomical_sats, supply),
+        exposed_uneconomical_addresses=address_count - viable_addresses,
+        exposed_uneconomical_threshold_btc=EXPOSED_VIABLE_MIN_BTC,
+    )
+
+
 def _economic_risk(census, correction, supply, exposed, single_key, p11_csv_path):
     price = census["references"]["btc_usd"]
     dollars_per_btc = Decimal(str(price))
@@ -421,6 +463,8 @@ def load_exposure(metrics_path, census_path, p11_csv_path=None):
         ytd_delta_exposed_pp=round(100 * (exposed / supply - baseline_exposed / baseline_supply), 2),
         ytd_baseline_date=baseline["date_est"],
     )
+    if p11_csv_path is not None and p11_csv_path.is_file():
+        summary.update(_viable_exposure_split(p11_csv_path, supply, exposed, address_count))
     accounting = dict(
         version="Accounting Adjustment", date=history[-1]["date_est"], title="First block and duplicate mining reward adjustment",
         summary=f"{CORRECTION_NOTE} The adjusted total is {summary['exposed_btc']:,.2f} BTC "

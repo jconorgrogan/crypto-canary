@@ -366,6 +366,39 @@ class CanaryV2Tests(unittest.TestCase):
         self.assertEqual((summary["exposed_pct"], summary["secure_pct"]), (35.90, 64.10))
         self.assertEqual(summary["exposed_structural_btc"], 1932092.38)
         self.assertEqual(summary["exposed_reuse_btc"], 5290032.47)
+        self.assertEqual(summary["exposed_viable_reuse_btc"], 4842897.43)
+        self.assertEqual(summary["exposed_viable_reuse_pct"], 24.07)
+        self.assertEqual(summary["exposed_viable_structural_btc"], 1860045.06)
+        self.assertEqual(summary["exposed_viable_structural_pct"], 9.25)
+        self.assertEqual(summary["exposed_viable_btc"], 6702942.49)
+        self.assertEqual(summary["exposed_viable_pct"], 33.32)
+        self.assertEqual(summary["exposed_viable_addresses"], 45715)
+        self.assertEqual(summary["exposed_uneconomical_btc"], 519182.36)
+        self.assertEqual(summary["exposed_uneconomical_pct"], 2.58)
+        self.assertEqual(summary["exposed_uneconomical_addresses"], 18788132)
+        self.assertEqual(summary["exposed_uneconomical_threshold_btc"], 20)
+        self.assertEqual(
+            round(summary["exposed_viable_reuse_btc"] + summary["exposed_viable_structural_btc"], 2),
+            summary["exposed_viable_btc"],
+        )
+        self.assertEqual(
+            round(summary["exposed_viable_btc"] + summary["exposed_uneconomical_btc"], 2),
+            summary["exposed_btc"],
+        )
+        self.assertEqual(
+            round(
+                summary["secure_pct"]
+                + summary["exposed_viable_reuse_pct"]
+                + summary["exposed_viable_structural_pct"]
+                + summary["exposed_uneconomical_pct"],
+                2,
+            ),
+            100.0,
+        )
+        self.assertEqual(
+            summary["exposed_viable_addresses"] + summary["exposed_uneconomical_addresses"],
+            summary["exposed_addresses_total"],
+        )
         self.assertEqual(summary["ytd_delta_exposed_btc"], 435319.0)
         self.assertEqual(summary["ytd_delta_exposed_pp"], 1.91)
 

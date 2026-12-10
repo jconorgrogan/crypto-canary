@@ -107,6 +107,7 @@ const state = {
   announced: new Set(),
   tiers: [],
   exposure: null,
+  puzzles: null,
   migration: null,
   migrationWindow: "since_rumor",
   atRiskFilter: "all",
@@ -1235,26 +1236,66 @@ function renderExposureMethodology(exposure) {
   }
 }
 
+function compactViableBtc(value) {
+  const n = number(value);
+  if (!Number.isFinite(n)) return missing;
+  if (n >= 1e6) return format(n, compactBtc) + " BTC";
+  if (n >= 1e3) return Math.round(n / 1e3) + "k BTC";
+  return format(n, whole) + " BTC";
+}
+
+function compactKeyCount(value) {
+  const n = number(value);
+  if (!Number.isFinite(n)) return missing;
+  return n >= 1e6 ? format(n, compactBtc) : format(n, whole);
+}
+
 function renderSupply(exposure) {
   const summary = exposure.global_summary;
   byId("synthesis-exposed-total").textContent = percent(summary.exposed_pct) + " exposed · "
     + format(summary.exposed_btc, compactBtc) + " BTC";
   const bar = el("div", "supply-bar");
   bar.setAttribute("aria-hidden", "true");
-  const legend = el("div", "supply-legend");
-  for (const [category, key] of [["secure", "secure"], ["reuse", "exposed_reuse"], ["structural", "exposed_structural"]]) {
-    const pct = summary[key + "_pct"];
-    const name = exposureNames[category];
-    const details = nativeAmount(summary[key + "_btc"], "BTC") + " · " + percent(pct);
+  const hasViabilitySplit = Number.isFinite(number(summary.exposed_uneconomical_btc))
+    && Number.isFinite(number(summary.exposed_viable_reuse_btc))
+    && Number.isFinite(number(summary.exposed_viable_structural_btc));
+  const threshold = number(summary.exposed_uneconomical_threshold_btc) || 20;
+  const legend = el("div", hasViabilitySplit ? "supply-legend is-four" : "supply-legend");
+  const segments = hasViabilitySplit ? [
+    ["secure", exposureNames.secure, summary.secure_pct, summary.secure_btc, null],
+    ["reuse", "Reused (> " + threshold + " BTC)", summary.exposed_viable_reuse_pct, summary.exposed_viable_reuse_btc, null],
+    ["structural", "Visible when funded (> " + threshold + " BTC)", summary.exposed_viable_structural_pct, summary.exposed_viable_structural_btc, null],
+    ["uneconomical", "Small keys (≤ " + threshold + " BTC)", summary.exposed_uneconomical_pct, summary.exposed_uneconomical_btc, "Likely uneconomical to crack individually"]
+  ] : [
+    ["secure", exposureNames.secure, summary.secure_pct, summary.secure_btc, null],
+    ["reuse", exposureNames.reuse, summary.exposed_reuse_pct, summary.exposed_reuse_btc, null],
+    ["structural", exposureNames.structural, summary.exposed_structural_pct, summary.exposed_structural_btc, null]
+  ];
+  for (const [category, name, pct, btc, note] of segments) {
+    const details = nativeAmount(btc, "BTC") + " · " + percent(pct);
     const segment = el("span", "swatch " + category);
     segment.style.flexGrow = Math.max(0, number(pct) || 0);
-    segment.title = name + " · " + details;
+    segment.title = name + " · " + details + (note ? " · " + note : "");
     bar.append(segment);
-    legend.append(append(el("div", "supply-item " + category),
+    const item = append(el("div", "supply-item " + category),
       el("span", "supply-name", name), el("strong", "", percent(pct)),
-      el("span", "supply-amount", format(summary[key + "_btc"], compactBtc) + " BTC")));
+      el("span", "supply-amount", format(btc, compactBtc) + " BTC"));
+    if (note) {
+      item.title = note;
+      item.append(el("span", "supply-subline", note));
+    }
+    legend.append(item);
   }
-  byId("supply-map").replaceChildren(bar, legend);
+  const nodes = [bar, legend];
+  if (hasViabilitySplit && Number.isFinite(number(summary.exposed_viable_btc))) {
+    nodes.push(el("p", "supply-viability-note",
+      percent(summary.exposed_viable_pct) + " (" + compactViableBtc(summary.exposed_viable_btc) + ") sits in "
+      + format(summary.exposed_viable_addresses) + " keys above " + threshold + " BTC; "
+      + percent(summary.exposed_uneconomical_pct) + " (" + compactViableBtc(summary.exposed_uneconomical_btc)
+      + ") sits across " + compactKeyCount(summary.exposed_uneconomical_addresses) + " small keys (≤ " + threshold
+      + " BTC), unlikely economical to crack one by one."));
+  }
+  byId("supply-map").replaceChildren(...nodes);
   const foot = byId("exposure-snapshot");
   foot.textContent = "Snapshot #" + format(exposure.snapshot_block);
   foot.title = exposure.correction_note ?? "";
@@ -1310,6 +1351,7 @@ function renderEconomicRiskPriceModes() {
 
 function renderEconomicRisk() {
   renderAtRiskWallets();
+  renderComplexityLadder();
   if (state.migration) renderMigrationKpis();
   renderEconomicRiskPriceModes();
   if (!state.exposure) return;
@@ -3655,55 +3697,71 @@ async function loadControl() {
   renderControl();
 }
 
-// Public address snapshot supplied for Dec 7, 2026. Balances are not live quotes.
+function addressLink(address, text = address.slice(0, 12) + "…" + address.slice(-6)) {
+  const link = el("a", "explorer-link mono", text);
+  link.href = "https://mempool.space/address/" + address;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.title = address;
+  return link;
+}
+
+function activeBtcPrice() {
+  const value = state.liveBtcUsd ?? state.heartbeat?.btc_usd_live
+    ?? state.exposure?.economic_risk?.btc_usd_reference ?? 49342.39;
+  const labelText = state.liveBtcUsd != null ? "live price" : state.heartbeat?.btc_usd_live != null
+    ? "last hourly price" : "snapshot price";
+  return { price: value, priceLabel: labelText };
+}
+
+// Public address snapshot verified Dec 9, 2026. Balances are not live quotes.
 const atRiskWallets = [
-["3M219KR5vEneNb47ewrPfWyb5jQ2DjxRP6",183083.27,"single_mega","P2SH-P2WPKH (reused)","1 key","Binance Cold #2","Active exchange cold","Largest single-key exposed address on Bitcoin after Binance Cold #1 (248,598 BTC) rotated to fresh bc1q on Dec 6, 2026."],
-["bc1ql49ydapnjafl5t2cp9zqpjwe6pdgmxy98859v2",140849.99,"single_mega","P2WPKH (reused)","1 key","Robinhood Cold","Active custodial cold","600 prior outgoing spends exposed its single public key on-chain."],
-["1Ay8vMC7R1UbyCCZRVULMV7iQpHSAbguJP",87002.24,"single_mega","P2PKH (reused)","1 key","Upbit / Mr. 100 Cold","Active exchange cold","896 prior outgoing spends; single-key legacy address."],
-["3LYJfcfHPXYJreMsASk2jkn69LWEYKzexb",68200.01,"single_mega","P2SH-P2WPKH (reused)","1 key","Binance BTCB Reserve","Active exchange reserve","59 prior outgoing spends; single-key SegWit-in-P2SH."],
-["bc1q0ymzksy046tv4z88ts5nmu7s574umnwmdev3rt",60657.51,"single_mega","P2WPKH (reused)","1 key","Single-key P2WPKH whale","Active whale","4 prior outgoing spends (last spend Nov 2026); single public key on-chain."],
-["12ib7dApVFvg82TXKycWBNpN8kFyiAN1dr",31000.08,"dormant_lost","P2PKH (reused)","1 key","Dormant 2010 whale #21","Dormant 16+ yrs (likely lost)","Last spend Jul 2010 (4 early spends revealed key); Tier 4A audited whale with zero defense likely."],
-["17rm2dvb439dZqyMe2d4D6AQJSgg6yeNRn",20008,"dormant_lost","P2PKH (reused)","1 key","Dormant 2010 whale #31","Dormant 16 yrs (likely lost)","Key exposed by 1 early spend; principal untouched since 2010 (Tier 4A)."],
-["1GR9qNz7zgtaW5HwwVpEJWMnGWhsbsieCG",15745.56,"dormant_lost","P2PKH (reused)","1 key","Dormant 2010 whale #36","Dormant 16 yrs (likely lost)","Key exposed by 1 early spend; principal untouched since 2010 (Tier 4A)."],
-["15Z5YJaaNSxeynvr6uW6jQZLwq3n1Hu6RX",7941.07,"dormant_lost","P2PKH (reused)","1 key","Dormant 2011 whale","Dormant 15 yrs (likely lost)","Exposed single-key P2PKH untouched since 2011 (Tier 4D)."],
-["1FvUkW8thcqG6HP7gAvAjcR52fR7CYodBx",3350,"dormant_lost","P2PKH (reused)","1 key","Dormant 2011 whale","Dormant 15 yrs (likely lost)","Key exposed by 2 early spends; untouched since 2011 (Tier 4D)."],
-["1PTYXwamXXgQoAhDbmUf98rY2Pg1pYXhin",3233.17,"p2pk","Early P2PK","1 key","Largest single P2PK address","Dormant 16 yrs (likely lost)","Raw public key exposed from creation (zero spends); largest individual P2PK balance on Bitcoin (Tier 4D)."],
-["16mEzobs4wQPuAMq1C8QSQafcDHvzczVcs",875,"p2pk","Early P2PK","1 key","Early 2010 P2PK miner","Dormant 16 yrs","Zero outgoing spends; second-largest individual P2PK address on Bitcoin."],
-["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",57.77,"p2pk","Early P2PK / P2PKH twin","1 key","Satoshi Genesis address","Confirmed Satoshi (Tier 2A)","Original 50 BTC genesis coinbase is consensus-unspendable, but its public key is on-chain, exposing ~57.77 BTC in donations."],
-["12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S",18.44,"p2pk","Early P2PK","1 key","Satoshi Block 9 (Hal Finney tx)","Confirmed Satoshi (Tier 2A)","Jan 2009 Satoshi address. Patoshi's ~1.10M BTC is split across ~22,000 separate 50 BTC P2PK keys."],
-["bc1pdwu79dady576y3fupmm82m3g7p2p9f6hgyeqy0tdg7ztxg7xrayqlkl8j9",12318.95,"taproot","Taproot P2TR","1 output key","Largest active Taproot wallet","Active Taproot whale","Taproot places the 32-byte x-only public key directly on-chain at funding."],
-["bc1pwcvv84zd3736ukd44p7drhgf79qlmk2tlxrqcytmx30a9asezuzqg84xy9",1480,"taproot","Taproot P2TR (BIP-341 NUMS)","1 impossible key","BIP-341 NUMS Vault #1","Proof-of-break vault (Tier 6A)","Script-only Taproot vault whose internal key has no classical private key. Any key-path spend proves ECC is broken."],
-["bc1ppjgtr9vnszzl9qcusukye4lehqu32vg7rxulccxgwrzjvlllzyws7wgs97",875.70,"taproot","Taproot P2TR (BIP-341 NUMS)","1 impossible key","BIP-341 NUMS Vault #2","Proof-of-break vault (Tier 6A)","Funded BIP-341 NUMS vault. Two larger NUMS vaults (11,255 and 8,420 BTC) rotated safely via script path on Dec 4."],
-["bc1qgdjqv0av3q56jvd82tkdjpy7gdp9ut8tlqmgrpmv24sq90ecnvqqjwvw97",157010.08,"multisig","P2WSH (3-of-6 multisig)","3 keys","Bitfinex Cold","Active exchange multisig","Largest exposed multisig balance, but attacker must crack 3 distinct keys (~52,337 BTC per key)."],
-["bc1qjasf9z3h7w3jspkhtgatgpyvvzgpa2wwd2lr0eh5tx44reyn2k7sfc27a4",96932.41,"multisig","P2WSH (3-of-5 multisig)","3 keys","Tether Treasury","Active custodial multisig","Exposed via prior spends; requires cracking 3 keys (~32,311 BTC per key)."],
-["bc1qd4ysezhmypwty5dnw7c8nqy5h5nxg0xqsvaefd0qn5kq32vwnwqqgv4rzr",91850.12,"multisig","P2WSH (3-of-5 multisig)","3 keys","3-of-5 P2WSH cold whale","Active multisig whale","Exposed via 242 prior spends; requires cracking 3 keys (~30,617 BTC per key)."]
-].map(([address, btc, category, script, keys, label, status, fact]) => ({
-  address, btc, category, script, keys, label, status, fact, keys_needed: category === "multisig" ? 3 : 1
+  ["3M219KR5vEneNb47ewrPfWyb5jQ2DjxRP6", 183083.27, "single_mega", "P2SH-P2WPKH (reused)", "1 key", "Binance Cold #2", "Post-2017 (0 BCH)", "na", null, "Active exchange cold", "Largest single-key exposed address on Bitcoin after Binance Cold #1 (248,598 BTC) rotated to fresh bc1q on Dec 6, 2026.", null, null],
+  ["bc1qgdjqv0av3q56jvd82tkdjpy7gdp9ut8tlqmgrpmv24sq90ecnvqqjwvw97", 157010.08, "multisig", "P2WSH (3-of-6 multisig)", "3 keys", "Bitfinex Cold", "N/A (SegWit)", "na", null, "Active exchange multisig", "Largest exposed multisig balance, but attacker must crack 3 distinct keys (~52,337 BTC per key).", null, null],
+  ["bc1ql49ydapnjafl5t2cp9zqpjwe6pdgmxy98859v2", 140849.99, "single_mega", "P2WPKH (reused)", "1 key", "Robinhood Cold", "N/A (SegWit)", "na", null, "Active custodial cold", "600 prior outgoing spends exposed its single public key on-chain.", null, null],
+  ["bc1qjasf9z3h7w3jspkhtgatgpyvvzgpa2wwd2lr0eh5tx44reyn2k7sfc27a4", 96932.41, "multisig", "P2WSH (3-of-5 multisig)", "3 keys", "Tether Treasury", "N/A (SegWit)", "na", null, "Active custodial multisig", "Exposed via prior spends; requires cracking 3 keys (~32,311 BTC per key).", null, null],
+  ["bc1qd4ysezhmypwty5dnw7c8nqy5h5nxg0xqsvaefd0qn5kq32vwnwqqgv4rzr", 91850.12, "multisig", "P2WSH (3-of-5 multisig)", "3 keys", "3-of-5 P2WSH cold whale", "N/A (SegWit)", "na", null, "Active multisig whale", "Exposed via 242 prior spends; requires cracking 3 keys (~30,617 BTC per key).", null, null],
+  ["1Ay8vMC7R1UbyCCZRVULMV7iQpHSAbguJP", 86862.18, "single_mega", "P2PKH (reused)", "1 key", "Upbit / Mr. 100 Cold", "Post-2017 (0 BCH)", "na", null, "Active exchange cold", "Active single-key legacy address with hundreds of outgoing spends (last spend Dec 7, 2026).", null, null],
+  ["3LYJfcfHPXYJreMsASk2jkn69LWEYKzexb", 68200.01, "single_mega", "P2SH-P2WPKH (reused)", "1 key", "Binance BTCB Reserve", "Post-2017 (0 BCH)", "na", null, "Active exchange reserve", "Created Jun 2019; 59 prior outgoing spends exposed its single SegWit-in-P2SH key.", null, null],
+  ["bc1q0ymzksy046tv4z88ts5nmu7s574umnwmdev3rt", 60657.51, "single_mega", "P2WPKH (reused)", "1 key", "Single-key P2WPKH whale", "N/A (SegWit)", "na", null, "Active whale", "4 prior outgoing spends (last spend Nov 2026); single public key on-chain.", null, null],
+  ["12ib7dApVFvg82TXKycWBNpN8kFyiAN1dr", 31000.08, "dormant_lost", "P2PKH (reused)", "1 key", "Dormant 2010 whale #21", "31,000 BCH untouched", "untouched", "0 post-fork spends", "Dormant 16.4 yrs (likely lost)", "Last BTC spend Jul 24, 2010; 31,000.07 BCH also untouched since the 2017 fork (Tier 4A).", "First funded May 13, 2010; 4 early spends (21,700 BTC out) ended Jul 24, 2010, with largest UTXO from Jun 19, 2010. Zero post-fork BCH spends confirm the private key has never signed on BTC or BCH in 16.4 years. Cataloged on dormant whale lists since 2014 (Roger Ripple, Unchained, Crystal). In 2020, Craig Wright's lawyers falsely claimed ownership alongside Mt. Gox's 1Feex (rejected in UK High Court COPA v. Wright, 2024). Named in the Jun 2025 NY \"Noah Doe\" / Salomon Brothers OP_RETURN abandoned-property dust notice campaign. No verified owner; strong lost-key candidate.", null],
+  ["17rm2dvb439dZqyMe2d4D6AQJSgg6yeNRn", 20008.00, "dormant_lost", "P2PKH (reused)", "1 key", "Dormant 2017 whale #31", "20,008 BCH & BSV untouched", "untouched", "0 post-fork spends", "Dormant 9.7 yrs (unclaimed forks)", "Funded and last spent Mar 28, 2017 (0.66 BTC out); 20,008 BCH and 20,008 BSV untouched (Tier 4A).", "First seen Mar 28, 2017 (block 459,341), four months before the Aug 2017 BCH fork; a single 0.66 BTC outgoing spend on Mar 28, 2017 revealed its public key. Neither BTC, 20,008.02 BCH, nor 20,008.02 BSV has moved in 9.7 years, leaving tens of millions in peak fork value unclaimed. Included in the Jun 2025 NY \"Noah Doe\" OP_RETURN dust campaign. Unattributed; zero fork claims strengthen dormancy/loss risk, though disciplined cold storage cannot be ruled out.", null],
+  ["1GR9qNz7zgtaW5HwwVpEJWMnGWhsbsieCG", 15745.56, "dormant_lost", "P2PKH (reused)", "1 key", "Dormant 2018 whale #36", "Post-2017 (no BCH)", "na", "Created Jan 2018", "Dormant 8.9 yrs (unattributed)", "Created Jan 22, 2018 (0.01 BTC test spend exposed key); principal untouched since May 2018 (Tier 4A).", "First active Jan 22, 2018 (post-dating the Aug 2017 BCH fork, so no BCH balance exists). A 0.01 BTC outgoing spend on Jan 22, 2018 exposed the public key before 15,745 BTC arrived on May 17, 2018. NBER research (Makarov & Schoar) traced that inflow to parent cluster 1MzG9Gx5 dating back to 2014. Named in the Jun 2025 NY \"Noah Doe\" OP_RETURN dust campaign. Unattributed; long-term cold storage vs. key loss cannot be separated via BCH.", null],
+  ["bc1pdwu79dady576y3fupmm82m3g7p2p9f6hgyeqy0tdg7ztxg7xrayqlkl8j9", 12583.50, "taproot", "Taproot P2TR", "1 output key", "Largest active Taproot wallet", "N/A (Taproot)", "na", null, "Active Taproot whale", "Taproot places the 32-byte x-only public key directly on-chain at funding.", null, null],
+  ["15Z5YJaaNSxeynvr6uW6jQZLwq3n1Hu6RX", 7941.07, "dormant_lost", "P2PKH (reused)", "1 key", "Dormant 2010 whale", "7,941 BCH & BSV untouched", "untouched", "0 post-fork spends", "Dormant 16.2 yrs (likely lost)", "Active Apr-Oct 2010; 7,941.06 BCH and 7,941.06 BSV untouched for 16+ years (Tier 4D).", "First funded Apr 10, 2010 (block 49,995); early spends (6,347 BTC out) ended Oct 15, 2010, with largest UTXO from Apr 24, 2010. Zero post-fork movement on BTC, BCH (7,941.06), or BSV (7,941.06). Named in the Jun 2025 NY \"Noah Doe\" OP_RETURN dust campaign. Unverified early forum lore links the address to an early 2010 community contributor, but ownership and key recovery status remain unconfirmed.", null],
+  ["1FvUkW8thcqG6HP7gAvAjcR52fR7CYodBx", 3350.00, "dormant_lost", "P2PKH (reused)", "1 key", "Dormant 2010-2011 whale", "3,350 BCH & BSV untouched", "untouched", "0 post-fork spends", "Dormant 15.6 yrs (likely lost)", "Two early spends (400 BTC out) ended Apr 24, 2011; 3,350 BCH and BSV untouched (Tier 4D).", "First funded Aug 7, 2010 (block 72,785), largest UTXO Oct 27, 2010, last outgoing BTC spend Apr 24, 2011. All 3,350.00 BCH and 3,350.00 BSV remain unspent with zero post-fork signatures. Listed on public dormant tables and received June 2025 dust outputs; unattributed, strong lost-key candidate.", null],
+  ["1PTYXwamXXgQoAhDbmUf98rY2Pg1pYXhin", 3233.17, "p2pk", "Early P2PK", "1 key", "Largest single P2PK address", "3,233 BCH & BSV untouched", "untouched", "0 spends ever", "Dormant 16.8 yrs (likely lost)", "Funded Feb 2010 with zero outgoing spends ever; largest individual P2PK balance on Bitcoin (Tier 4D).", "First funded Feb 17, 2010 directly to raw Pay-to-Public-Key scripts before P2PKH became standard. Has never executed a single outgoing transaction on BTC, BCH (3,233.17 untouched on P2PK script), or BSV (3,233.17 untouched). Largest single P2PK key on the blockchain; unattributed.", null],
+  ["1EgH7EUfgjr8gAK9t1BeHLDC1ijrVvdec3", 3081.59, "dormant_lost", "P2PKH (reused)", "1 key", "Dormant 2014 whale", "3,082 BCH & BSV untouched", "untouched", "0 post-fork spends", "Dormant 12.4 yrs (likely lost)", "Last BTC spend Jul 22, 2014; 3,081.58 BCH and 3,081.58 BSV untouched (Tier 4D).", "First funded Apr 16, 2014; 354.58 BTC sent out by Jul 22, 2014 and largest UTXO arrived Aug 6, 2014. Zero outgoing movement on BTC, BCH (3,081.58), or BSV (3,081.58) in 12.4 years. Cataloged on dormant rich lists and tagged by June 2025 dust campaigns; owner unknown.", null],
+  ["16mEzobs4wQPuAMq1C8QSQafcDHvzczVcs", 875.00, "p2pk", "Early P2PK", "1 key", "Early 2010 P2PK miner", "875 BCH & BSV untouched", "untouched", "0 spends ever", "Dormant 16.5 yrs (likely lost)", "Funded Jun 2010 with zero outgoing spends ever; second-largest single P2PK address on Bitcoin.", "First funded Jun 23, 2010 via early mining P2PK outputs. Never spent on BTC, BCH (875.00 untouched), or BSV (875.00 untouched) across 16.5 years. Unattributed early miner consolidation.", null],
+  ["bc1ppjgtr9vnszzl9qcusukye4lehqu32vg7rxulccxgwrzjvlllzyws7wgs97", 847.65, "taproot", "Taproot P2TR (BIP-341 NUMS)", "1 impossible key", "BIP-341 NUMS Vault", "N/A (Taproot)", "na", null, "Proof-of-break vault (Tier 6A)", "Script-only Taproot vault whose internal key has no classical private key. Any key-path spend proves ECC is broken. Three larger NUMS vaults (11,255, 8,420, and 1,480 BTC) rotated safely via script path on Dec 4-8.", null, null],
+  ["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", 57.80, "p2pk", "Early P2PK / P2PKH twin", "1 key", "Satoshi Genesis address", "27+ BCH / 73.8 BSV untouched", "untouched", "0 spends ever", "Confirmed Satoshi (Tier 2A)", "Original 50 BTC genesis coinbase is consensus-unspendable, but its public key is on-chain, exposing ~57.80 BTC in donations.", "Genesis block (Jan 3, 2009). The original 50 BTC coinbase output is excluded from Bitcoin's UTXO set by consensus, but subsequent P2PKH donations share the exposed Genesis secp256k1 public key. Zero outgoing spends ever on BTC, BCH, or BSV.", "57.80 BTC spendable · 107.80 BTC total"],
+  ["12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S", 18.44, "p2pk", "Early P2PK", "1 key", "Satoshi Block 9 (Hal Finney tx)", "18.26 BCH & BSV untouched", "untouched", "0 post-fork spends", "Confirmed Satoshi (Tier 2A)", "Jan 2009 Satoshi address (sent 10 BTC to Hal Finney). Patoshi's ~1.10M BTC is split across ~22,000 separate 50 BTC P2PK keys.", "Block 9 coinbase (Jan 9, 2009); last outgoing spend Jan 12, 2009 (first peer-to-peer Bitcoin transaction to Hal Finney). All remaining 18.44 BTC, 18.26 BCH, and 18.27 BSV remain untouched for nearly 18 years.", null]
+].map(([address, btc, category, script, keys, label, bchText, bchTone, bchSub, status, fact, dossier, spendableNote]) => ({
+  address, btc, category, script, keys, label, bchText, bchTone, bchSub, status, fact, dossier,
+  spendable_note: spendableNote, keys_needed: category === "multisig" ? 3 : 1
 })).sort((a, b) => b.btc - a.btc);
 
 function renderAtRiskWallets() {
   const container = byId("at-risk-table-wrap");
   if (!container) return;
-  const price = state.liveBtcUsd ?? state.heartbeat?.btc_usd_live
-    ?? state.exposure?.economic_risk?.btc_usd_reference ?? 49342.39;
-  const priceLabel = state.liveBtcUsd != null ? "live price" : state.heartbeat?.btc_usd_live != null
-    ? "last hourly price" : "snapshot price";
+  const { price, priceLabel } = activeBtcPrice();
   const targets = atRiskWallets.filter((row) => state.atRiskFilter === "all" || row.category === state.atRiskFilter);
   const total = targets.reduce((sum, row) => sum + Math.round(row.btc * 1e8), 0) / 1e8;
   byId("at-risk-summary").textContent = targets.length + " public targets · " + migrationBtc(total)
-    + " · " + format(total * price, wholeDollars) + " (" + priceLabel + ") · snapshot verified Dec 7, 2026";
-  const columns = ["Wallet / Address", "Single size", "Key type", "Status / context", "Inspect"];
+    + " · " + format(total * price, wholeDollars) + " (" + priceLabel + ") · snapshot verified Dec 9, 2026";
+  const columns = ["Wallet / Address", "Single size", "Key type", "BCH / Fork", "Status / context", "Inspect"];
   const rows = targets.map((row) => {
-    const link = el("a", "explorer-link mono", row.address.slice(0, 12) + "…" + row.address.slice(-6));
-    link.href = "https://mempool.space/address/" + row.address;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.title = row.address;
+    const link = addressLink(row.address);
     const size = append(el("td", "num"), el("strong", "", migrationBtc(row.btc)),
       el("span", "subline", format(row.btc * price, wholeDollars)));
     if (row.keys_needed > 1) size.append(el("span", "subline", "~" + format(row.btc / row.keys_needed) + " BTC / key"));
-    if (row.address === "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa") {
-      size.append(el("span", "subline", "57.77 BTC spendable · 107.77 BTC total"));
+    if (row.spendable_note) size.append(el("span", "subline", row.spendable_note));
+    const bchCell = append(el("td"), el("span", "fork-signal " + row.bchTone, row.bchText));
+    if (row.bchSub) bchCell.append(el("span", "subline", row.bchSub));
+    const statusCell = append(el("td"), el("span", "at-risk-status", row.status), el("span", "subline", row.fact));
+    if (row.dossier) {
+      statusCell.append(append(el("details", "at-risk-dossier"),
+        el("summary", "", "Research & timeline"), el("p", "", row.dossier)));
     }
     const inspect = button("Check live", () => {
       switchTab("wallet");
@@ -3715,7 +3773,8 @@ function renderAtRiskWallets() {
       append(el("td"), el("strong", "", row.label), append(el("span", "subline"), link)),
       size,
       el("td", "", row.script + " · " + row.keys),
-      append(el("td"), el("span", "at-risk-status", row.status), el("span", "subline", row.fact)),
+      bchCell,
+      statusCell,
       append(el("td"), inspect)
     ];
     cells.forEach((cell, index) => { cell.dataset.label = columns[index]; });
@@ -3736,6 +3795,7 @@ byId("at-risk-filters").addEventListener("click", (event) => {
 
 function renderControl() {
   renderAtRiskWallets();
+  renderComplexityLadder();
   const control = state.control;
   const container = byId("control-chart");
   if (!control || !container.clientWidth) return;
@@ -3805,36 +3865,215 @@ function renderControl() {
   container.replaceChildren(chart, tooltip);
 }
 
-function scientific(value, currency = false) {
-  const amount = number(value);
-  if (!Number.isFinite(amount)) return missing;
-  if (Math.abs(amount) >= 1e6) return (currency ? "$" : "") + amount.toExponential(2).replace("e+", "e");
-  return format(amount, currency ? usd : decimal);
+function ladderBadgeStyle(status) {
+  if (status === "INTACT") return "clear";
+  if (status === "SOLVED") return "watch";
+  return "break";
+}
+
+function renderComplexityLadder() {
+  const tbody = byId("puzzle-rows");
+  if (!tbody) return;
+  const { price, priceLabel } = activeBtcPrice();
+  const byNumber = new Map((state.puzzles ?? []).map((item) => [number(item.number), item]));
+  const puzzleInfo = (num, fallbackBtc, fallbackAddress, fallbackStatus = "INTACT") => {
+    const item = byNumber.get(num);
+    const rawBtc = item?.bounty_btc != null ? number(item.bounty_btc) : fallbackBtc;
+    return {
+      number: num,
+      status: String(item?.status ?? fallbackStatus).toUpperCase(),
+      bounty: Number.isFinite(rawBtc) ? rawBtc : fallbackBtc,
+      address: item?.address || fallbackAddress
+    };
+  };
+  const p71 = puzzleInfo(71, 7.1020, "1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU", "INTACT");
+  const p135 = puzzleInfo(135, 13.50, "16RGFo6hjq9ym6Pj7N5H7L1NR1rVPJyw2v", "SOLVED");
+  const p140 = puzzleInfo(140, 14.0000288, "1QKBaU6WAeycb3DbKbLBkX7vJiaS8r42Xo", "INTACT");
+  const p145 = puzzleInfo(145, 14.500006, "19GpszRNUej5yYqxXoLnbZWKew3KdVLkXg", "INTACT");
+  const p150 = puzzleInfo(150, 15.000016, "1MUJSJYtGPVGkBCTqGspnxyHahpt5Te8jy", "INTACT");
+  const p155 = puzzleInfo(155, 15.500116, "1AoeP37TmHdFh8uN72fu9AqgtLrUwcv2wJ", "INTACT");
+  const p160 = puzzleInfo(160, 16.00123082, "1NBC8uXJy1GiJ6drkiZa1WuKn51ps7EPTv", "INTACT");
+  const combined155_160 = (p155.bounty || 15.5) + (p160.bounty || 16.0);
+  const combinedStatus = p155.status === p160.status ? p155.status : "WATCH";
+  const shortUsd = (value) => format(value, compactRiskCost).replace(/K$/, "k");
+
+  const solvedCeiling = [p160, p155, p150, p145, p140, p135, p71].find((item) => item.status === "SOLVED") ?? p135;
+  const firstIntactEcdlp = [p140, p145, p150, p155, p160].find((item) => item.status === "INTACT");
+  const highestIntact = [p160, p155, p150, p145, p140, p71].find((item) => item.status === "INTACT");
+  const summaryNode = byId("bobber-summary");
+  if (summaryNode) {
+    const firstPart = firstIntactEcdlp
+      ? "First intact ECDLP bobber: Puzzle #" + firstIntactEcdlp.number + " (" + format(firstIntactEcdlp.bounty, hundredths) + " BTC / ~" + shortUsd(firstIntactEcdlp.bounty * price) + ")"
+      : "All tracked ECDLP puzzles (#140-#160) solved";
+    const highPart = highestIntact
+      ? "Highest intact puzzle: #" + highestIntact.number + " (" + format(highestIntact.bounty, hundredths) + " BTC)"
+      : "Highest intact puzzle: None";
+    summaryNode.textContent = "Classical ceiling: Puzzle #" + solvedCeiling.number + " (solved) · "
+      + firstPart + " · " + highPart + " (" + priceLabel + ")";
+  }
+
+  const columns = ["Rung / Target", "Bit barrier", "Classical vs. Quantum work", "Live bounty", "Bobber status"];
+  const rungs = [
+    {
+      title: "Rung 1 · Weak RNG & Brainwallets",
+      subtitle: "Milk Sad 32-bit, Randstorm, Profanity, low-entropy passphrases",
+      addresses: [],
+      bits: "≤ 32-48 bits",
+      bitsSub: "entropy flaw",
+      classical: "Classical: Seconds-hours (1 GPU)",
+      quantum: "Quantum: Trivial",
+      bounty: "Swept continuously",
+      bountySub: null,
+      status: "BROKEN (Baseline)",
+      statusTone: "break",
+      note: "Baseline floor: bad-crypto keys are drained in seconds by commodity bots today."
+    },
+    {
+      title: "Rung 2 · Bitcoin Puzzle #71",
+      subtitle: null,
+      addresses: [[p71.address, p71.address.slice(0, 10) + "…" + p71.address.slice(-6)]],
+      bits: "71-bit key range",
+      bitsSub: "HASH160 only, pubkey hidden",
+      classical: "Classical: ~2^70 hash+EC ops",
+      quantum: "Quantum: ~2^35.5 Grover (no Shor)",
+      bounty: format(p71.bounty, hundredths) + " BTC",
+      bountySub: format(p71.bounty * price, wholeDollars),
+      status: p71.status,
+      statusTone: ladderBadgeStyle(p71.status),
+      note: "Classical brute-force frontier (Puzzles #69 and #70 solved). Pubkey is hidden, so Shor's algorithm alone cannot solve it."
+    },
+    {
+      title: "Rung 3 · Bitcoin Puzzle #135",
+      subtitle: null,
+      addresses: [[p135.address, p135.address.slice(0, 10) + "…" + p135.address.slice(-6)]],
+      bits: "135-bit ECDLP",
+      bitsSub: "pubkey exposed",
+      classical: "Classical: ~2^67.5 Kangaroo (~83 GPU-yrs)",
+      quantum: "Quantum: Poly-time Shor",
+      bounty: p135.status === "SOLVED" ? "13.50 BTC (claimed)" : format(p135.bounty, hundredths) + " BTC",
+      bountySub: p135.status === "SOLVED" ? null : format(p135.bounty * price, wholeDollars),
+      status: p135.status,
+      statusTone: ladderBadgeStyle(p135.status),
+      note: "Proven classical ECDLP ceiling (~200 GPUs for 5 months)."
+    },
+    {
+      title: "Rung 4 · Bitcoin Puzzle #140",
+      subtitle: null,
+      addresses: [[p140.address, p140.address.slice(0, 10) + "…" + p140.address.slice(-6)]],
+      bits: "140-bit ECDLP",
+      bitsSub: "pubkey exposed",
+      classical: "Classical: ~2^70 Kangaroo (~469 GPU-yrs · ~$1.4M)",
+      quantum: "Quantum: Poly-time Shor",
+      bounty: format(p140.bounty, hundredths) + " BTC",
+      bountySub: format(p140.bounty * price, wholeDollars),
+      status: p140.status,
+      statusTone: ladderBadgeStyle(p140.status),
+      note: "First live bobber above rented-GPU break-even. Draining signals cheaper ECDLP speedup or early quantum ECC."
+    },
+    {
+      title: "Rung 5 · Bitcoin Puzzle #145",
+      subtitle: null,
+      addresses: [[p145.address, p145.address.slice(0, 10) + "…" + p145.address.slice(-6)]],
+      bits: "145-bit ECDLP",
+      bitsSub: "pubkey exposed",
+      classical: "Classical: ~2^72.5 Kangaroo (~2,652 GPU-yrs · ~$8.0M)",
+      quantum: "Quantum: Poly-time Shor",
+      bounty: format(p145.bounty, hundredths) + " BTC",
+      bountySub: format(p145.bounty * price, wholeDollars),
+      status: p145.status,
+      statusTone: ladderBadgeStyle(p145.status),
+      note: "~11x above bounty classically. Solo solve is a strong early-warning tripwire."
+    },
+    {
+      title: "Rung 6 · Bitcoin Puzzle #150",
+      subtitle: null,
+      addresses: [[p150.address, p150.address.slice(0, 10) + "…" + p150.address.slice(-6)]],
+      bits: "150-bit ECDLP",
+      bitsSub: "pubkey exposed",
+      classical: "Classical: ~2^75 Kangaroo (~15,000 GPU-yrs · ~$45M)",
+      quantum: "Quantum: Poly-time Shor",
+      bounty: format(p150.bounty, hundredths) + " BTC",
+      bountySub: format(p150.bounty * price, wholeDollars),
+      status: p150.status,
+      statusTone: ladderBadgeStyle(p150.status),
+      note: "~60x beyond classical GPU economics. Solo solve points sharply to an algorithmic or quantum break."
+    },
+    {
+      title: "Rung 7 · Bitcoin Puzzles #155 & #160",
+      subtitle: null,
+      addresses: [
+        [p155.address, "#155 · " + p155.address.slice(0, 8) + "…" + p155.address.slice(-4)],
+        [p160.address, "#160 · " + p160.address.slice(0, 8) + "…" + p160.address.slice(-4)]
+      ],
+      bits: "155-160 bit ECDLP",
+      bitsSub: "pubkeys exposed",
+      classical: "Classical: ~2^77.5-2^80 Kangaroo (~85k-480k GPU-yrs · $255M-$1.44B)",
+      quantum: "Quantum: Poly-time Shor",
+      bounty: format(combined155_160, hundredths) + " BTC combined (15.5 + 16.0)",
+      bountySub: format(combined155_160 * price, wholeDollars),
+      status: combinedStatus,
+      statusTone: ladderBadgeStyle(combinedStatus),
+      note: "Effectively unreachable classically. Solo movement implies secp256k1 ECDLP is broken."
+    },
+    {
+      title: "Rung 8 · Full 256-bit Exposed Keys & BIP-341 NUMS Vault",
+      subtitle: null,
+      addresses: [["bc1ppjgtr9vnszzl9qcusukye4lehqu32vg7rxulccxgwrzjvlllzyws7wgs97", "bc1ppjgtr9…7wgs97"]],
+      bits: "256-bit secp256k1",
+      bitsSub: "full ECC",
+      classical: "Classical: 2^128 EC ops (impossible)",
+      quantum: "Quantum: Shor (~2,330 logical qubits)",
+      bounty: "847.65 BTC NUMS · 6.70M BTC (> 20 BTC keys)",
+      bountySub: format(847.65 * price, wholeDollars) + " (NUMS)",
+      status: "INTACT",
+      statusTone: "clear",
+      note: "Full ECC threshold. A key-path spend from the BIP-341 NUMS vault has zero false positives (no classical key exists)."
+    },
+    {
+      title: "Rung 9 · Hash-Locked HASH160 Burns",
+      subtitle: null,
+      addresses: [
+        ["1CounterpartyXXXXXXXXXXXXXXXUWLpVr", "1Counterparty…"],
+        ["1111111111111111111114oLvT2", "11111…4oLvT2"],
+        ["1BitcoinEaterAddressDontSendf59kuE", "1BitcoinEater…"]
+      ],
+      bits: "160-bit HASH160 preimage + ECC",
+      bitsSub: null,
+      classical: "Classical: 2^160 hashes (impossible)",
+      quantum: "Quantum: ~2^80 sequential Grover + Shor",
+      bounty: "2,954+ BTC burns · 12.90M BTC hidden",
+      bountySub: null,
+      status: "INTACT",
+      statusTone: "clear",
+      note: "Hardest barrier on Bitcoin. Shor alone cannot touch unspent hash-locked addresses; draining requires a hash preimage break or consensus bug."
+    }
+  ];
+
+  const rows = rungs.map((rung) => {
+    const targetCell = append(el("td"), el("strong", "", rung.title));
+    if (rung.subtitle) targetCell.append(el("span", "subline", rung.subtitle));
+    if (rung.addresses.length) {
+      const links = el("div", "ladder-links");
+      for (const [address, text] of rung.addresses) links.append(addressLink(address, text));
+      targetCell.append(links);
+    }
+    const barrierCell = append(el("td"), el("span", "mono", rung.bits));
+    if (rung.bitsSub) barrierCell.append(el("span", "subline", rung.bitsSub));
+    const workCell = append(el("td"), el("span", "mono", rung.classical), el("span", "subline mono", rung.quantum));
+    const bountyCell = append(el("td", "num"), el("strong", "", rung.bounty));
+    if (rung.bountySub) bountyCell.append(el("span", "subline", rung.bountySub));
+    const statusCell = append(el("td"), badge(rung.status, rung.statusTone), el("span", "subline", rung.note));
+    const cells = [targetCell, barrierCell, workCell, bountyCell, statusCell];
+    cells.forEach((cell, index) => { cell.dataset.label = columns[index]; });
+    return append(el("tr"), ...cells);
+  });
+  tbody.replaceChildren(...rows);
 }
 
 async function loadPuzzles() {
   const puzzles = await api("/api/puzzles");
-  const items = [...(puzzles.items ?? [])].sort((a, b) => number(a.number) - number(b.number));
-  const logValues = items.map((item) => number(item.classical_gpu_years) > 0
-    ? Math.log10(number(item.classical_gpu_years)) : NaN).filter(Number.isFinite);
-  const min = Math.min(...logValues);
-  const max = Math.max(...logValues);
-  const rows = items.map((item) => {
-    const years = number(item.classical_gpu_years);
-    const size = years > 0 ? 8 + 92 * (Math.log10(years) - min) / (max - min || 1) : 0;
-    const bar = svg("svg", { viewBox: "0 0 100 5", preserveAspectRatio: "none", "aria-hidden": "true" });
-    bar.append(svg("rect", { class: "track", width: 100, height: 5 }), svg("rect", { class: "bar", width: size, height: 5 }));
-    const title = append(el("td"), el("span", "mono", "#" + format(item.number)), badge(item.status === "SOLVED" ? "Reported solved" : "No solve recorded in snapshot", tone(item.status)));
-    const row = append(el("tr"),
-      title,
-      append(el("td"), append(el("span", "difficulty mono"), bar, format(item.bits) + " bit")),
-      el("td", "num", scientific(years)),
-      el("td", "num", scientific(item.est_gpu_cost_usd, true)),
-      el("td", "num", item.bounty_btc == null ? "Unknown" : format(item.bounty_btc, decimal) + " BTC"));
-    if (item.signal_note) row.title = item.signal_note;
-    return row;
-  });
-  byId("puzzle-rows").replaceChildren(...(rows.length ? rows : [emptyRow(5, "No puzzles in this snapshot")]));
+  state.puzzles = puzzles.items ?? [];
+  renderComplexityLadder();
 }
 
 function setMessage(text, error = false) {
@@ -4922,7 +5161,10 @@ loadControl().catch(() => {
   renderControlDial(null);
   byId("control-chart").replaceChildren(el("p", "empty", "Control index unavailable"));
 });
-loadPuzzles().catch(() => byId("puzzle-rows").replaceChildren(emptyRow(5, "Bitcoin puzzles could not be loaded")));
+loadPuzzles().catch(() => {
+  state.puzzles = [];
+  renderComplexityLadder();
+});
 loadPulse();
 loadMigration();
 loadExposure().catch(() => {

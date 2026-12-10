@@ -513,39 +513,54 @@ test("cohort progress uses verified fallbacks and loaded exposure heatmap values
   assert.doesNotMatch(sources(), /NaN|Infinity/);
 });
 
-test("public wallet table renders all targets with prices, scripts, context and safe links", () => {
+test("public wallet table renders all targets with prices, scripts, BCH signal, dossiers and safe links", () => {
   const { get, run } = client();
   run("renderControl()");
   const rows = () => get("at-risk-table-wrap").children[0].children[1].children;
   assert.equal(rows().length, 20);
-  assert.match(get("at-risk-summary").textContent, /20 public targets.*snapshot verified Dec 7, 2026/);
-  const balances = [183083.27, 140849.99, 87002.24, 68200.01, 60657.51, 31000.08, 20008,
-    15745.56, 7941.07, 3350, 3233.17, 875, 57.77, 18.44, 12318.95, 1480, 875.70, 157010.08, 96932.41, 91850.12].sort((a,b) => b-a);
+  assert.match(get("at-risk-summary").textContent, /20 public targets.*snapshot verified Dec 9, 2026/);
+  const balances = [183083.27, 157010.08, 140849.99, 96932.41, 91850.12, 86862.18, 68200.01,
+    60657.51, 31000.08, 20008.00, 15745.56, 12583.50, 7941.07, 3350.00, 3233.17, 3081.59,
+    875.00, 847.65, 57.80, 18.44].sort((a, b) => b - a);
+  let dossierCount = 0;
+  let untouchedCount = 0;
   rows().forEach((row, i) => {
     assert.match(row.cells[1].textContent, /BTC.*\$/);
     assert.equal(row.cells[1].children[0].textContent, balances[i].toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " BTC");
     assert.match(row.cells[2].textContent, /P2.*key/);
-    assert.ok(row.cells[3].textContent.length > 30);
+    const forkPill = row.cells[3].children[0];
+    assert.match(forkPill.className, /^fork-signal (untouched|na)$/);
+    if (forkPill.className.includes("untouched")) untouchedCount++;
+    assert.ok(row.cells[4].textContent.length > 30);
+    if (row.cells[4].children.some((node) => node.tagName === "DETAILS" && node.className === "at-risk-dossier")) {
+      dossierCount++;
+    }
     const link = descendants(row).find((node) => node.tagName === "A");
     assert.equal(link.href, "https://mempool.space/address/" + link.title);
     assert.equal(link.target, "_blank");
     assert.equal(link.rel, "noopener noreferrer");
+    assert.notEqual(link.title, "bc1pwcvv84zd3736ukd44p7drhgf79qlmk2tlxrqcytmx30a9asezuzqg84xy9");
   });
-  assert.match(get("at-risk-table-wrap").textContent, /57.77 BTC spendable · 107.77 BTC total/);
+  assert.equal(dossierCount, 10);
+  assert.equal(untouchedCount, 9);
+  assert.match(get("at-risk-table-wrap").textContent, /57.80 BTC spendable · 107.80 BTC total/);
+  assert.match(get("at-risk-table-wrap").textContent, /1EgH7EUfgjr8/);
   run("state.liveBtcUsd = 50000; renderEconomicRisk()");
   assert.match(get("at-risk-summary").textContent, /live price/);
   assert.match(rows()[0].cells[1].textContent, /\$9,154,163,500/);
   assert.doesNotMatch(get("at-risk-table-wrap").textContent, /NaN|Infinity/);
-  const section = html.slice(html.indexOf('<section id="at-risk-wallets-section"'), html.indexOf('<section id="verdicts-section"'));
+  const section = html.slice(html.indexOf('<section id="at-risk-wallets-section"'), html.indexOf('<section id="complexity-ladder-section"'));
   assert.ok(section.includes("Why Satoshi is not target #1 economically"));
   assert.ok(section.includes("Why famous confirmed-lost wallets are not listed above"));
+  assert.ok(section.includes("Why Bitcoin Cash (BCH) movement matters"));
+  assert.ok(section.includes("18eY9oWL..."));
   assert.doesNotMatch(section + run("JSON.stringify(atRiskWallets)"), new RegExp("4" + "B|stealth|private cohort", "i"));
 });
 
 test("public wallet filters update counts, totals and pressed state; inspection fills the checker", () => {
   const { get, run, context, pickRisk } = client();
-  const expected = {single_mega: [5, 539793.02], dormant_lost: [5, 78044.71],
-    p2pk: [4, 4184.38], taproot: [3, 14674.65], multisig: [3, 345792.61], all: [20, 982489.37]};
+  const expected = {single_mega: [5, 539652.96], dormant_lost: [6, 81126.30],
+    p2pk: [4, 4184.41], taproot: [2, 13431.15], multisig: [3, 345792.61], all: [20, 984187.43]};
   for (const [filter, [count, btc]] of Object.entries(expected)) {
     pickRisk(filter);
     const rows = get("at-risk-table-wrap").children[0].children[1].children;
@@ -562,8 +577,63 @@ test("public wallet filters update counts, totals and pressed state; inspection 
   context.navigate = [];
   run("switchTab = (name) => navigate.push(name)");
   const first = get("at-risk-table-wrap").children[0].children[1].children[0];
-  first.cells[4].children[0].listeners.click();
+  first.cells[5].children[0].listeners.click();
   assert.equal(context.navigate[0], "wallet");
   assert.equal(get("wallet-address").value, "3M219KR5vEneNb47ewrPfWyb5jQ2DjxRP6");
   assert.equal(get("wallet-submit").focused, true);
+});
+
+test("cryptographic complexity ladder renders all 9 rungs below at-risk wallets with live puzzle statuses", async () => {
+  const atRiskIdx = html.indexOf('<section id="at-risk-wallets-section"');
+  const ladderIdx = html.indexOf('<section id="complexity-ladder-section"');
+  const verdictsIdx = html.indexOf('<section id="verdicts-section"');
+  const registryIdx = html.indexOf('<section id="registry-section"');
+  assert.ok(atRiskIdx > 0 && ladderIdx > atRiskIdx && verdictsIdx > ladderIdx && registryIdx > verdictsIdx);
+  const ladderHtml = html.slice(ladderIdx, verdictsIdx);
+  assert.ok(ladderHtml.includes("Cryptographic Complexity Ladder"));
+  assert.ok(ladderHtml.includes("How to read the bobber:"));
+  assert.doesNotMatch(ladderHtml, new RegExp("4" + "B|stealth|private cohort", "i"));
+
+  const { get, context, run } = client({ staticMode: false });
+  context.local = { items: [
+    { number: 71, bits: 71, address: "1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU", bounty_btc: null, status: "INTACT" },
+    { number: 135, bits: 135, address: "16RGFo6hjq9ym6Pj7N5H7L1NR1rVPJyw2v", bounty_btc: null, status: "SOLVED" },
+    { number: 140, bits: 140, address: "1QKBaU6WAeycb3DbKbLBkX7vJiaS8r42Xo", bounty_btc: 14.0000288, status: "INTACT" },
+    { number: 145, bits: 145, address: "19GpszRNUej5yYqxXoLnbZWKew3KdVLkXg", bounty_btc: 14.500006, status: "INTACT" },
+    { number: 150, bits: 150, address: "1MUJSJYtGPVGkBCTqGspnxyHahpt5Te8jy", bounty_btc: 15.000016, status: "INTACT" },
+    { number: 155, bits: 155, address: "1AoeP37TmHdFh8uN72fu9AqgtLrUwcv2wJ", bounty_btc: 15.500116, status: "INTACT" },
+    { number: 160, bits: 160, address: "1NBC8uXJy1GiJ6drkiZa1WuKn51ps7EPTv", bounty_btc: 16.00123082, status: "INTACT" }
+  ] };
+  await run("loadPuzzles()");
+  const rows = () => get("puzzle-rows").children;
+  assert.equal(rows().length, 9);
+  assert.match(rows()[0].cells[0].textContent, /Rung 1 · Weak RNG & Brainwallets/);
+  assert.match(rows()[0].cells[4].textContent, /BROKEN \(Baseline\)/);
+  assert.match(rows()[1].cells[0].textContent, /Rung 2 · Bitcoin Puzzle #71/);
+  assert.match(rows()[1].cells[3].textContent, /7\.10 BTC/);
+  assert.match(rows()[1].cells[4].textContent, /^INTACT/);
+  assert.match(rows()[2].cells[0].textContent, /Rung 3 · Bitcoin Puzzle #135/);
+  assert.match(rows()[2].cells[3].textContent, /13\.50 BTC \(claimed\)/);
+  assert.match(rows()[2].cells[4].textContent, /^SOLVED/);
+  assert.match(rows()[3].cells[0].textContent, /Rung 4 · Bitcoin Puzzle #140/);
+  assert.match(rows()[3].cells[3].textContent, /14\.00 BTC/);
+  assert.match(rows()[4].cells[0].textContent, /Rung 5 · Bitcoin Puzzle #145/);
+  assert.match(rows()[5].cells[0].textContent, /Rung 6 · Bitcoin Puzzle #150/);
+  assert.match(rows()[6].cells[0].textContent, /Rung 7 · Bitcoin Puzzles #155 & #160/);
+  assert.match(rows()[6].cells[3].textContent, /31\.50 BTC combined \(15\.5 \+ 16\.0\)/);
+  assert.match(rows()[7].cells[0].textContent, /Rung 8 · Full 256-bit Exposed Keys & BIP-341 NUMS Vault/);
+  assert.match(rows()[7].cells[3].textContent, /847\.65 BTC NUMS · 6\.70M BTC/);
+  assert.match(rows()[8].cells[0].textContent, /Rung 9 · Hash-Locked HASH160 Burns/);
+  assert.match(rows()[8].cells[3].textContent, /2,954\+ BTC burns · 12\.90M BTC hidden/);
+  assert.equal(descendants(rows()[8]).filter((node) => node.tagName === "A").length, 3);
+  assert.match(get("bobber-summary").textContent, /Classical ceiling: Puzzle #135 \(solved\) · First intact ECDLP bobber: Puzzle #140/);
+
+  run("state.liveBtcUsd = 100000; renderEconomicRisk()");
+  assert.match(rows()[3].cells[3].textContent, /\$1,400,003/);
+  assert.match(get("bobber-summary").textContent, /\$1\.4M/);
+
+  context.local.items[2].status = "SOLVED";
+  await run("loadPuzzles()");
+  assert.match(rows()[3].cells[4].textContent, /^SOLVED/);
+  assert.match(get("bobber-summary").textContent, /First intact ECDLP bobber: Puzzle #145/);
 });
