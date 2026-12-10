@@ -637,3 +637,77 @@ test("cryptographic complexity ladder renders all 9 rungs below at-risk wallets 
   assert.match(rows()[3].cells[4].textContent, /^SOLVED/);
   assert.match(get("bobber-summary").textContent, /First intact ECDLP bobber: Puzzle #145/);
 });
+
+test("bobber SVG chart renders finite geometry on desktop and mobile with live bounties and readout", async () => {
+  assert.ok(html.includes('id="overview-bobber-link"'));
+  assert.ok(html.includes('id="bobber-visual-wrap"'));
+  assert.ok(html.includes('id="bobber-chart-readout"'));
+  assert.ok(html.includes('id="bobber-chart"'));
+  assert.ok(html.indexOf('id="bobber-visual-wrap"') > html.indexOf('id="bobber-summary"'));
+  assert.ok(html.indexOf('id="bobber-visual-wrap"') < html.indexOf('<table class="puzzle-table ladder-table"'));
+
+  const puzzles = [
+    { number: 71, bits: 71, address: "1PWo3JeB9jrGwfHDNpdGK54CRas7fsVzXU", bounty_btc: null, status: "INTACT" },
+    { number: 135, bits: 135, address: "16RGFo6hjq9ym6Pj7N5H7L1NR1rVPJyw2v", bounty_btc: null, status: "SOLVED" },
+    { number: 140, bits: 140, address: "1QKBaU6WAeycb3DbKbLBkX7vJiaS8r42Xo", bounty_btc: 14.0000288, est_gpu_cost_usd: 1406250, status: "INTACT" },
+    { number: 145, bits: 145, address: "19GpszRNUej5yYqxXoLnbZWKew3KdVLkXg", bounty_btc: 14.500006, est_gpu_cost_usd: 7954951, status: "INTACT" },
+    { number: 150, bits: 150, address: "1MUJSJYtGPVGkBCTqGspnxyHahpt5Te8jy", bounty_btc: 15.000016, est_gpu_cost_usd: 45000000, status: "INTACT" },
+    { number: 155, bits: 155, address: "1AoeP37TmHdFh8uN72fu9AqgtLrUwcv2wJ", bounty_btc: 15.500116, est_gpu_cost_usd: 254558441, status: "INTACT" },
+    { number: 160, bits: 160, address: "1NBC8uXJy1GiJ6drkiZa1WuKn51ps7EPTv", bounty_btc: 16.00123082, est_gpu_cost_usd: 1440000000, status: "INTACT" }
+  ];
+
+  for (const width of [1200, 346]) {
+    const { get, context, run } = client({ width, staticMode: false });
+    get("bobber-chart").clientWidth = width;
+    context.local = { items: structuredClone(puzzles) };
+    await run("loadPuzzles()");
+
+    const svgNode = get("bobber-chart").children[0];
+    assert.equal(svgNode.tagName, "SVG");
+    const [, , vbW, vbH] = svgNode.getAttribute("viewBox").split(" ").map(Number);
+    assert.equal(vbW, width);
+    assert.ok(Number.isFinite(vbH) && vbH > 200);
+
+    const allNodes = descendants(svgNode);
+    for (const node of allNodes) {
+      for (const attr of ["x", "y", "width", "height", "x1", "x2", "y1", "y2", "cx", "cy"]) {
+        if (node.attributes[attr] !== undefined) {
+          assert.ok(Number.isFinite(Number(node.attributes[attr])), `${attr} must be finite on ${node.tagName} (${node.attributes[attr]})`);
+        }
+      }
+      if (node.attributes.points !== undefined) {
+        const coords = node.attributes.points.split(/[\s,]+/).map(Number);
+        assert.ok(coords.length === 8 && coords.every(Number.isFinite), "diamond points must be finite");
+      }
+    }
+
+    const groups = allNodes.filter((node) => node.getAttribute("data-milestone-id"));
+    assert.deepEqual(
+      groups.map((node) => node.getAttribute("data-milestone-id")),
+      ["weak_rng", "120", "125", "130", "135", "140", "145", "150", "155", "160", "ecc256", "hash160"]
+    );
+    assert.ok(svgNode.textContent.includes("PROVEN CEILING"));
+    assert.ok(allNodes.some((node) => node.getAttribute("data-frontier") === "135"));
+
+    const bountyMarkers = allNodes.filter((node) => node.getAttribute("data-bounty-marker"));
+    assert.deepEqual(
+      bountyMarkers.map((node) => node.getAttribute("data-bounty-marker")),
+      ["120", "125", "130", "135", "140", "145", "150", "155", "160"]
+    );
+
+    assert.match(get("bobber-chart-readout").textContent, /Puzzle #135.*~\$250K.*SOLVED/);
+    groups[5].listeners.click();
+    assert.match(get("bobber-chart-readout").textContent, /Puzzle #140.*~\$1\.41M.*INTACT/);
+    groups[10].listeners.keydown({ key: "ArrowRight", preventDefault() {} });
+    assert.match(get("bobber-chart-readout").textContent, /HASH160 Burns.*2,954\+ BTC/);
+    assert.doesNotMatch(svgNode.textContent + get("bobber-chart-readout").textContent, /NaN|Infinity/);
+  }
+
+  for (const file of ["frontend/index.html", "frontend/app.js", "frontend/styles.css"]) {
+    const content = read(file);
+    assert.ok(!content.includes("inner" + "HTML"), file);
+    assert.ok(!content.includes(String.fromCharCode(0x2014)), file);
+  }
+  const ladderSection = html.slice(html.indexOf('<section id="complexity-ladder-section"'), html.indexOf('<section id="verdicts-section"'));
+  assert.doesNotMatch(ladderSection, new RegExp("\\b4" + "B\\b", "i"));
+});

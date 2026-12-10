@@ -173,7 +173,7 @@
         <div class="panel-head">
           <div>
             <h2 id="economic-risk-title"><a class="panel-permalink" href="#economic-risk-panel">BTC at Risk by Cost per Key</a></h2>
-            <p class="subtitle">Exposed BTC worth more than each assumed cost to break one key (at <span id="economic-risk-price-label">snapshot</span> <span id="economic-risk-price">$49,342.39</span>/BTC).</p>
+            <p class="subtitle">Exposed BTC worth more than each assumed cost to break one key (at <span id="economic-risk-price-label">snapshot</span> <span id="economic-risk-price">$49,342.39</span>/BTC). <a href="#canaries" id="overview-bobber-link" class="text-button">Proven puzzle ceiling (#135, ~$250k) →</a></p>
           </div>
           <div class="economic-risk-price-bar">
             <span class="muted">BTC/USD scenario</span>
@@ -457,7 +457,7 @@
           <p><strong>Why Bitcoin Cash (BCH) movement matters:</strong> BCH forked from Bitcoin on Aug 1, 2017 (block 478,558) sharing the exact same private keys for pre-fork legacy addresses. Sweeping BCH proves the owner still controlled the key after 2017 (for example, exposed whale 18eY9oWL... holding 3,700 BTC claimed its BCH on Aug 5, 2017, and then rotated out all 3,700 BTC on Dec 4, 2026 right after the quantum rumor). Zero movement across BTC, BCH, and BSV is much stronger evidence that a key is abandoned or lost.</p>
         </div>
       </section>
-      <section id="complexity-ladder-section" class="panel" aria-labelledby="puzzle-title">
+      <section id="complexity-ladder-section" tabindex="-1" class="panel" aria-labelledby="puzzle-title">
         <div class="panel-head">
           <div>
             <h2 id="puzzle-title">Cryptographic Complexity Ladder</h2>
@@ -466,6 +466,21 @@
           <span class="muted">Weakest to strongest</span>
         </div>
         <p id="bobber-summary" class="subline bobber-summary" role="status">Loading complexity ladder…</p>
+        <div id="bobber-visual-wrap" class="bobber-visual-wrap">
+          <div class="bobber-visual-head">
+            <div>
+              <h3 class="bobber-visual-title">Demonstrated cryptographic work vs. classical GPU cost (log scale)</h3>
+              <p class="bobber-visual-sub">Baseline: $3,000 / GPU-year, Kangaroo O(2^(b/2)) = 5.657x per 5 bits</p>
+            </div>
+            <div class="bobber-legend" aria-label="Chart legend">
+              <span class="bobber-legend-item"><i class="bobber-swatch solved"></i><span>Proven / solved</span></span>
+              <span class="bobber-legend-item"><i class="bobber-swatch intact"></i><span>Intact (above GPU break-even)</span></span>
+              <span class="bobber-legend-item"><i class="bobber-swatch bounty"></i><span>Live puzzle bounty ($)</span></span>
+            </div>
+          </div>
+          <div id="bobber-chart-readout" class="migration-readout bobber-readout" role="status" aria-live="polite"></div>
+          <div id="bobber-chart" class="chart bobber-chart"></div>
+        </div>
         <div class="table-wrap">
           <table class="puzzle-table ladder-table" aria-labelledby="puzzle-title">
             <thead>

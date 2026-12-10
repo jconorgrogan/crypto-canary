@@ -108,6 +108,7 @@ const state = {
   tiers: [],
   exposure: null,
   puzzles: null,
+  bobberSelectedId: "135",
   migration: null,
   migrationWindow: "since_rumor",
   atRiskFilter: "all",
@@ -4068,6 +4069,490 @@ function renderComplexityLadder() {
     return append(el("tr"), ...cells);
   });
   tbody.replaceChildren(...rows);
+  renderBobberChart(state.puzzles, price);
+}
+
+function updateBobberReadout(item, btcUsd, priceLabel) {
+  const readout = byId("bobber-chart-readout");
+  if (!readout || !item) return;
+  const shortUsd = (value) => format(value, compactRiskCost).replace(/K$/, "k");
+  let bountyHead = item.bountyText ?? missing;
+  let bountySub = "";
+  if (item.bountyBtc != null) {
+    const usdStr = "~" + shortUsd(item.bountyBtc * btcUsd);
+    bountyHead = format(item.bountyBtc, hundredths) + " BTC (" + usdStr + ")";
+    bountySub = item.status === "SOLVED"
+      ? "Claimed (" + priceLabel + ")"
+      : "Live value (" + priceLabel + ")";
+  } else if (item.id === "weak_rng") {
+    bountySub = "Commodity bot sweeps";
+  } else {
+    bountySub = "Aggregate exposed / locked supply";
+  }
+  const statusDetail = item.status === "SOLVED" && item.id === "135"
+    ? "PROVEN CEILING"
+    : item.status === "INTACT" && item.id === "140"
+      ? "First bobber above GPU break-even"
+      : item.note;
+  readout.replaceChildren(
+    append(el("div"), el("span", "", "Milestone"), el("strong", "", item.title), el("small", "", item.barrier)),
+    append(el("div"), el("span", "", "Classical GPU cost"), el("strong", "mono", item.costDisplay), el("small", "mono", item.gpuYrsLabel)),
+    append(el("div"), el("span", "", "Live bounty"), el("strong", "mono", bountyHead), el("small", "", bountySub)),
+    append(el("div"), el("span", "", "Bobber status"), badge(item.status, ladderBadgeStyle(item.status)), el("small", "", statusDetail))
+  );
+}
+
+function renderBobberChart(liveItems = state.puzzles, price = activeBtcPrice().price) {
+  const container = byId("bobber-chart");
+  if (!container) return;
+  const { price: activePrice, priceLabel } = activeBtcPrice();
+  const btcUsd = Number.isFinite(number(price)) && number(price) > 0 ? number(price) : activePrice;
+  const items = Array.isArray(liveItems) ? liveItems : [];
+  const byNum = new Map(items.map((item) => [number(item.number), item]));
+  const livePuzzle = (num, fallbackBtc, fallbackStatus) => {
+    const item = byNum.get(num);
+    const rawBtc = item?.bounty_btc != null ? number(item.bounty_btc) : NaN;
+    const rawCost = item?.est_gpu_cost_usd != null ? number(item.est_gpu_cost_usd) : NaN;
+    const rawGpuYrs = item?.classical_gpu_years != null ? number(item.classical_gpu_years) : NaN;
+    return {
+      status: String(item?.status ?? fallbackStatus).toUpperCase(),
+      bountyBtc: Number.isFinite(rawBtc) ? rawBtc : fallbackBtc,
+      costUsd: Number.isFinite(rawCost) && rawCost > 0 ? rawCost : null,
+      gpuYrs: Number.isFinite(rawGpuYrs) && rawGpuYrs > 0 ? rawGpuYrs : null
+    };
+  };
+  const fmtCost = (val) => "~" + format(val, compactRiskCost).replace(/k$/i, "K");
+  const makePuzzle = (num, barrier, defaultCost, costLabel, gpuYrsLabel, defaultStatus, defaultBtc, note) => {
+    const live = livePuzzle(num, defaultBtc, defaultStatus);
+    const costUsd = live.costUsd ?? defaultCost;
+    const costDisplay = live.costUsd ? fmtCost(costUsd) : costLabel;
+    return {
+      id: String(num),
+      number: num,
+      label: "#" + num,
+      shortLabel: String(num),
+      title: "Puzzle #" + num,
+      barrier,
+      offScale: false,
+      costUsd,
+      costDisplay,
+      compactCostLabel: costDisplay.replace(/^~/, ""),
+      gpuYrsLabel,
+      status: live.status,
+      bountyBtc: live.bountyBtc,
+      note
+    };
+  };
+  const p71 = livePuzzle(71, 7.10, "INTACT");
+  const milestones = [
+    {
+      id: "weak_rng",
+      number: null,
+      label: "Weak RNG",
+      shortLabel: "Weak",
+      title: "Weak RNG (<=48b)",
+      barrier: "<=48-bit entropy flaw",
+      offScale: false,
+      costUsd: 100,
+      costDisplay: "<$1",
+      compactCostLabel: "<$1",
+      gpuYrsLabel: "Seconds-hours (1 GPU)",
+      status: "BROKEN",
+      bountyBtc: null,
+      bountyText: "Drained instantly",
+      note: "Continuous bot sweeps (Milk Sad, Randstorm, Profanity)."
+    },
+    makePuzzle(120, "120-bit ECDLP (2020, exposed pubkey)", 1381, "~$1.4K", "~0.46 GPU-yr", "SOLVED", 12.0, "Solved 2020 with Kangaroo."),
+    makePuzzle(125, "125-bit ECDLP (2022, exposed pubkey)", 7813, "~$7.8K", "~2.6 GPU-yrs", "SOLVED", 12.5, "Solved 2022 with Kangaroo."),
+    makePuzzle(130, "130-bit ECDLP (2024, exposed pubkey)", 44194, "~$44K", "~14.7 GPU-yrs", "SOLVED", 13.0, "Solved 2024 with Kangaroo."),
+    makePuzzle(135, "135-bit ECDLP (2025, exposed pubkey)", 250000, "~$250K", "83.3 GPU-yrs (200 GPUs x 5 mo)", "SOLVED", 13.5, "Proven classical ECDLP ceiling."),
+    makePuzzle(140, "140-bit ECDLP (exposed pubkey)", 1406250, "~$1.41M", "469 GPU-yrs", "INTACT", 14.0000288, "First bobber above GPU break-even."),
+    makePuzzle(145, "145-bit ECDLP (exposed pubkey)", 7954951, "~$7.95M", "2,652 GPU-yrs", "INTACT", 14.500006, "~11x above bounty classically."),
+    makePuzzle(150, "150-bit ECDLP (exposed pubkey)", 45000000, "~$45.0M", "15,000 GPU-yrs", "INTACT", 15.000016, "~60x beyond classical GPU economics."),
+    makePuzzle(155, "155-bit ECDLP (exposed pubkey)", 254558441, "~$255M", "84,853 GPU-yrs", "INTACT", 15.500116, "Effectively unreachable classically."),
+    makePuzzle(160, "160-bit ECDLP (exposed pubkey)", 1440000000, "~$1.44B", "480,000 GPU-yrs", "INTACT", 16.00123082, "Highest active ECDLP puzzle bobber."),
+    {
+      id: "ecc256",
+      number: null,
+      label: "256b ECC",
+      shortLabel: "256b",
+      title: "256-bit ECC / NUMS",
+      barrier: "Full secp256k1 (Shor only)",
+      offScale: true,
+      costUsd: null,
+      costDisplay: "Off-scale (2^128 · Shor only)",
+      compactCostLabel: "2^128",
+      gpuYrsLabel: "2^128 EC ops (Shor ~2,330 qubits)",
+      status: "INTACT",
+      bountyBtc: null,
+      bountyText: "847.65 BTC NUMS · 6.70M BTC (>20 BTC keys)",
+      note: "Full ECC threshold. Key-path spend requires Shor."
+    },
+    {
+      id: "hash160",
+      number: null,
+      label: "HASH160",
+      shortLabel: "H160",
+      title: "HASH160 Burns",
+      barrier: "160-bit preimage + ECC",
+      offScale: true,
+      costUsd: null,
+      costDisplay: "Off-scale (2^160 · ~2^80 Grover+Shor)",
+      compactCostLabel: "2^160",
+      gpuYrsLabel: "2^160 hashes (Grover + Shor)",
+      status: "INTACT",
+      bountyBtc: null,
+      bountyText: "2,954+ BTC burns · 12.90M BTC hidden",
+      note: "Hardest barrier on Bitcoin; Shor alone cannot touch hidden keys."
+    }
+  ];
+
+  const width = Math.max(240, container.clientWidth || 760);
+  const compact = width < 600;
+  const height = compact ? 292 : 346;
+  const left = compact ? 44 : 58;
+  const right = width - (compact ? 10 : 18);
+  const breakTop = 34;
+  const breakGapY = 58;
+  const plotTop = 74;
+  const plotBottom = height - (compact ? 38 : 42);
+  const logMin = 1.5;
+  const logMax = 10;
+  const yCost = (val) => {
+    const clamped = Math.max(Math.pow(10, logMin), Math.min(1e10, val));
+    return plotBottom - (Math.log10(clamped) - logMin) / (logMax - logMin) * (plotBottom - plotTop);
+  };
+  const slotW = (right - left) / milestones.length;
+  const barW = Math.max(10, Math.min(compact ? 22 : 42, slotW * (compact ? 0.62 : 0.60)));
+  const cx = (i) => left + (i + 0.5) * slotW;
+
+  let ceilingIdx = 0;
+  for (let i = 0; i < milestones.length; i++) {
+    if (!milestones[i].offScale && (milestones[i].status === "SOLVED" || milestones[i].status === "BROKEN")) {
+      ceilingIdx = i;
+    }
+  }
+  const ceilingItem = milestones[ceilingIdx];
+  const frontierX = left + (ceilingIdx + 1) * slotW;
+
+  const plot = svg("svg", {
+    viewBox: "0 0 " + width + " " + height,
+    height,
+    role: "group",
+    "aria-label": "Proof of cryptographic work demonstrated on Bitcoin vs. classical GPU cost"
+  });
+
+  const defs = svg("defs");
+  const addHatch = (id, bg, strokeColor) => {
+    const pat = svg("pattern", { id, width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
+    pat.append(
+      svg("rect", { x: 0, y: 0, width: 6, height: 6, fill: bg }),
+      svg("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: strokeColor, "stroke-width": 2 })
+    );
+    defs.append(pat);
+  };
+  addHatch("bobber-hatch-amber", "#fef3c7", "#d97706");
+  addHatch("bobber-hatch-orange", "#ffedd5", "#c2410c");
+  addHatch("bobber-hatch-red", "#fceceb", "#b91c1c");
+  addHatch("bobber-hatch-slate", "#f1f5f9", "#334155");
+  plot.append(defs);
+
+  // Solved region warm sage tint + off-scale band tint
+  plot.append(
+    svg("rect", {
+      x: left,
+      y: plotTop,
+      width: Math.max(0, frontierX - left),
+      height: plotBottom - plotTop,
+      fill: "#f3f6f2"
+    }),
+    svg("rect", {
+      x: left,
+      y: breakTop - 10,
+      width: Math.max(0, right - left),
+      height: plotTop - (breakTop - 10) - 4,
+      fill: "#faf9f6"
+    })
+  );
+
+  // Horizontal log10 gridlines ($100 .. $10B)
+  const ticks = [
+    [1e2, "$100"],
+    [1e4, "$10K"],
+    [1e6, "$1M"],
+    [1e8, "$100M"],
+    [1e10, "$10B"]
+  ];
+  for (const [val, text] of ticks) {
+    const ty = yCost(val);
+    plot.append(
+      svg("line", { x1: left, x2: right, y1: ty, y2: ty, class: "bobber-gridline" }),
+      svg("text", { x: left - 6, y: ty + 3, "text-anchor": "end" }, text)
+    );
+  }
+  plot.append(svg("line", { x1: left, x2: right, y1: plotBottom, y2: plotBottom, stroke: "#cfcbc2", "stroke-width": 1 }));
+
+  // Off-scale break band separator & label
+  const firstOffScaleEdge = cx(10) - barW / 2 - (compact ? 6 : 10);
+  plot.append(
+    svg("line", { x1: left, x2: right, y1: breakGapY + 6, y2: breakGapY + 6, stroke: "#d6d3cb", "stroke-dasharray": "2 3" }),
+    svg("text", {
+      x: Math.max(frontierX + 6, firstOffScaleEdge),
+      y: breakTop + 12,
+      "text-anchor": "end",
+      fill: "#666d77",
+      "font-size": compact ? 8.5 : 9.5,
+      "font-weight": 600
+    }, compact ? "Off-scale (2^128+)" : "Off-scale (2^128+ / Quantum only)")
+  );
+
+  // Puzzle #71 hash-only frontier callout pill in open upper-left quadrant
+  const pillW = Math.max(84, Math.min(compact ? 112 : 340, frontierX - left - (compact ? 10 : 18)));
+  const pillX = left + (compact ? 5 : 9);
+  const pillY = plotTop + (compact ? 6 : 8);
+  const pillH = compact ? 28 : 22;
+  plot.append(
+    svg("rect", {
+      x: pillX,
+      y: pillY,
+      width: pillW,
+      height: pillH,
+      rx: 3,
+      fill: "#ffffff",
+      stroke: "#cfcbc2",
+      "stroke-width": 1
+    })
+  );
+  if (compact) {
+    plot.append(
+      svg("text", { x: pillX + 6, y: pillY + 11, fill: "#161616", "font-size": 8, "font-weight": 600 },
+        "#71 hash · " + format(p71.bountyBtc, hundredths) + " BTC"),
+      svg("text", { x: pillX + 6, y: pillY + 22, fill: "#15803d", "font-size": 8, "font-weight": 700 },
+        "71-bit · " + p71.status)
+    );
+  } else {
+    plot.append(
+      svg("text", { x: pillX + 8, y: pillY + 14.5, fill: "#161616", "font-size": 9.5, "font-weight": 600 },
+        "Hash-only frontier: Puzzle #71 (71-bit, " + format(p71.bountyBtc, hundredths) + " BTC) · " + p71.status)
+    );
+  }
+
+  // Proven Classical Ceiling vertical dashed frontier line
+  const frontierLabelText = (compact ? "PROVEN CEILING · " : "PROVEN CEILING · ")
+    + ceilingItem.label + " (" + ceilingItem.costDisplay + ")";
+  const clampedFrontierTextX = Math.max(left + 78, Math.min(right - 78, frontierX));
+  plot.append(
+    svg("line", {
+      x1: frontierX,
+      x2: frontierX,
+      y1: 22,
+      y2: plotBottom,
+      class: "bobber-frontier-line",
+      "data-frontier": ceilingItem.id
+    }),
+    svg("text", {
+      x: clampedFrontierTextX,
+      y: 16,
+      "text-anchor": "middle",
+      class: "bobber-frontier-label"
+    }, frontierLabelText)
+  );
+
+  // Live puzzle bounty horizontal dashed reference line (14.5 * btcUsd)
+  const refBountyUsd = 14.5 * btcUsd;
+  const bountyLineY = yCost(refBountyUsd);
+  const bountyLineText = (compact ? "Bounty " : "Live puzzle bounty (")
+    + fmtCost(refBountyUsd) + (compact ? "" : ")");
+  const bountyTextY = Math.max(pillY + pillH + 14, Math.min(yCost(1e4) - 18, bountyLineY - 6));
+  plot.append(
+    svg("line", {
+      x1: left,
+      x2: cx(9) + barW / 2,
+      y1: bountyLineY,
+      y2: bountyLineY,
+      class: "bobber-bounty-line",
+      "data-bounty-line": "true"
+    }),
+    svg("text", {
+      x: left + (compact ? 6 : 10),
+      y: bountyTextY,
+      class: "bobber-bounty-label"
+    }, bountyLineText)
+  );
+
+  // Bar groups + diamond bounty markers
+  const selectionRings = new Map();
+  const barPalette = (item) => {
+    if (item.id === "weak_rng") return { fill: "#161616", stroke: "#161616" };
+    if (item.status === "SOLVED" || item.status === "BROKEN") return { fill: "#15803d", stroke: "#14532d" };
+    if (item.id === "140") return { fill: "url(#bobber-hatch-amber)", stroke: "#d97706" };
+    if (item.id === "145" || item.id === "150") return { fill: "url(#bobber-hatch-orange)", stroke: "#c2410c" };
+    if (item.id === "155" || item.id === "160") return { fill: "url(#bobber-hatch-red)", stroke: "#b91c1c" };
+    if (item.id === "ecc256") return { fill: "url(#bobber-hatch-slate)", stroke: "#334155" };
+    return { fill: "url(#bobber-hatch-red)", stroke: "#b91c1c" };
+  };
+
+  if (!milestones.some((m) => m.id === state.bobberSelectedId)) state.bobberSelectedId = "135";
+
+  const selectMilestone = (id) => {
+    const item = milestones.find((m) => m.id === id);
+    if (!item) return;
+    state.bobberSelectedId = id;
+    for (const [key, ring] of selectionRings.entries()) {
+      ring.setAttribute("visibility", key === id ? "visible" : "hidden");
+    }
+    updateBobberReadout(item, btcUsd, priceLabel);
+  };
+
+  const groups = [];
+  milestones.forEach((item, i) => {
+    const xCenter = cx(i);
+    const bx = xCenter - barW / 2;
+    const topY = item.offScale ? breakTop : yCost(item.costUsd);
+    const barH = Math.max(4, plotBottom - topY);
+    const { fill, stroke } = barPalette(item);
+    const group = svg("g", {
+      class: "bobber-bar-group",
+      tabindex: 0,
+      role: "button",
+      "aria-label": item.title + ", " + item.costDisplay + ", " + item.status,
+      "data-milestone-id": item.id
+    });
+
+    const ring = svg("rect", {
+      x: bx - 3,
+      y: topY - 3,
+      width: barW + 6,
+      height: barH + 5,
+      rx: 2,
+      class: "bobber-selection-ring",
+      visibility: item.id === state.bobberSelectedId ? "visible" : "hidden"
+    });
+    selectionRings.set(item.id, ring);
+
+    group.append(
+      svg("rect", {
+        x: bx,
+        y: topY,
+        width: barW,
+        height: barH,
+        rx: 1.5,
+        fill,
+        stroke,
+        "stroke-width": 1.5
+      })
+    );
+
+    if (item.offScale) {
+      // Diagonal break cutout across off-scale bar
+      const d = "M" + (bx - 2) + " " + (breakGapY + 5)
+        + " L" + (bx + barW + 2) + " " + (breakGapY - 2)
+        + " L" + (bx + barW + 2) + " " + (breakGapY + 5)
+        + " L" + (bx - 2) + " " + (breakGapY + 12) + " Z";
+      group.append(
+        svg("path", { d, fill: "#ffffff" }),
+        svg("line", { x1: bx - 1, x2: bx + barW + 1, y1: breakGapY + 5, y2: breakGapY - 2, stroke, "stroke-width": 1.4 }),
+        svg("line", { x1: bx - 1, x2: bx + barW + 1, y1: breakGapY + 12, y2: breakGapY + 5, stroke, "stroke-width": 1.4 })
+      );
+    }
+
+    let diamondY = null;
+    if (item.bountyBtc != null) {
+      diamondY = yCost(item.bountyBtc * btcUsd);
+      const r = compact ? 4.2 : 5.2;
+      const pts = [
+        xCenter + "," + (diamondY - r),
+        (xCenter + r) + "," + diamondY,
+        xCenter + "," + (diamondY + r),
+        (xCenter - r) + "," + diamondY
+      ].join(" ");
+      group.append(
+        svg("polygon", {
+          points: pts,
+          fill: "#1e4e79",
+          stroke: "#ffffff",
+          "stroke-width": 1.4,
+          "data-bounty-marker": String(item.number)
+        })
+      );
+    }
+
+    // Value label cleanly positioned above bar (or above diamond if diamond sits just above bar)
+    const barLabelText = compact ? item.compactCostLabel : item.costDisplay.replace("Off-scale (", "").replace(/ ·.*/, "");
+    const labelAnchorY = diamondY != null && diamondY < topY && topY - diamondY < 18
+      ? diamondY - 7
+      : topY - 6;
+    const safeLabelY = Math.max(item.offScale ? 26 : plotTop + 10, labelAnchorY);
+    group.append(
+      svg("text", {
+        x: xCenter,
+        y: safeLabelY,
+        "text-anchor": "middle",
+        class: "bobber-bar-value",
+        "font-size": compact ? 8 : 9.5
+      }, barLabelText)
+    );
+
+    // X-axis category label
+    group.append(
+      svg("text", {
+        x: xCenter,
+        y: plotBottom + (compact ? 15 : 17),
+        "text-anchor": "middle",
+        class: "bobber-x-label",
+        "font-size": compact ? 8.5 : 10
+      }, compact ? item.shortLabel : item.label)
+    );
+
+    // Full-column transparent hit target + focus ring
+    group.append(
+      ring,
+      svg("rect", {
+        x: left + i * slotW,
+        y: breakTop - 6,
+        width: slotW,
+        height: plotBottom - (breakTop - 6) + 24,
+        fill: "transparent",
+        class: "bobber-focus-ring"
+      })
+    );
+
+    const activate = () => selectMilestone(item.id);
+    group.addEventListener("mouseenter", activate);
+    group.addEventListener("focus", activate);
+    group.addEventListener("click", activate);
+    group.addEventListener("keydown", (event) => {
+      const nextIdx = {
+        ArrowLeft: (i - 1 + milestones.length) % milestones.length,
+        ArrowRight: (i + 1) % milestones.length,
+        Home: 0,
+        End: milestones.length - 1
+      }[event.key];
+      if (nextIdx != null) {
+        event.preventDefault();
+        groups[nextIdx].focus();
+        selectMilestone(milestones[nextIdx].id);
+      } else if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        activate();
+      }
+    });
+    groups.push(group);
+    plot.append(group);
+  });
+
+  if (!compact) {
+    plot.append(
+      svg("text", { x: left + 8, y: plotBottom + 33, fill: "#15803d", "font-size": 9.5, "font-weight": 600 },
+        "PROVEN / SOLVED CLASSICAL WORK"),
+      svg("text", { x: frontierX + 8, y: plotBottom + 33, fill: "#b45309", "font-size": 9.5, "font-weight": 600 },
+        "INTACT BOBBERS (ABOVE RENTED-GPU BREAK-EVEN)")
+    );
+  }
+
+  container.replaceChildren(plot);
+  container.bobberChart = { plot, milestones, select: selectMilestone };
+  selectMilestone(state.bobberSelectedId);
 }
 
 async function loadPuzzles() {
@@ -4934,6 +5419,13 @@ for (const link of document.querySelectorAll('a[href="#canaries"]')) {
   link.addEventListener("click", (event) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    if (link.id === "overview-bobber-link") {
+      switchTab("canaries");
+      const target = byId("complexity-ladder-section");
+      target?.focus?.({ preventScroll: true });
+      target?.scrollIntoView?.();
+      return;
+    }
     byId("tab-canaries").click();
     byId("tab-canaries").focus();
   });
@@ -4951,6 +5443,7 @@ if (window.ResizeObserver) {
     [byId("supply-history"), renderHistory],
     [byId("economic-risk-chart"), renderEconomicRiskChart],
     [byId("control-chart"), renderControl],
+    [byId("bobber-chart"), () => renderBobberChart()],
     [byId("pulse-chart"), renderPulse],
     [byId("migration-chart"), renderMigrationChart]
   ]);
@@ -4968,6 +5461,7 @@ if (window.ResizeObserver) {
   window.addEventListener("resize", renderHistory);
   window.addEventListener("resize", renderPulse);
   window.addEventListener("resize", renderEconomicRiskChart);
+  window.addEventListener("resize", () => renderBobberChart());
   window.addEventListener("resize", renderMigrationChart);
 }
 
