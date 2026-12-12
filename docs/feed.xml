@@ -2,16 +2,16 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Crypto Canary | Live Key-Compromise Watch</title>
   <id>https://jconorgrogan.github.io/crypto-canary/feed.xml</id>
-  <updated>2026-12-11T21:20:39.482324Z</updated>
+  <updated>2026-12-12T11:28:31.027964Z</updated>
   <link rel="self" href="https://jconorgrogan.github.io/crypto-canary/feed.xml" />
   <link rel="alternate" href="https://jconorgrogan.github.io/crypto-canary/" />
   <author>
     <name>Crypto Canary</name>
   </author>
   <entry>
-    <id>urn:crypto-canary:heartbeat:2026-12-11T21:20:39.482324Z</id>
-    <title>Canary sweep: 0 new activations across 135 watches (BTC #979722)</title>
-    <updated>2026-12-11T21:20:39.482324Z</updated>
+    <id>urn:crypto-canary:heartbeat:2026-12-12T11:28:31.027964Z</id>
+    <title>Canary sweep: 0 new activations across 135 watches (BTC #979805)</title>
+    <updated>2026-12-12T11:28:31.027964Z</updated>
     <link rel="alternate" href="https://jconorgrogan.github.io/crypto-canary/#live-activity-strip" />
     <summary>0 flagged wakeups and 0 total wakeups in the last 24 hours.</summary>
   </entry>
